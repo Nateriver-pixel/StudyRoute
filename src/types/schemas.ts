@@ -1,0 +1,133 @@
+import { z } from "zod";
+
+export const SubjectSchema = z.enum(["english", "math", "japanese", "science", "social", "info", "other"]);
+export type Subject = z.infer<typeof SubjectSchema>;
+
+export const MaterialUnitSchema = z.enum(["page", "question", "word", "section", "minute"]);
+export type MaterialUnit = z.infer<typeof MaterialUnitSchema>;
+
+export const UnderstandingSchema = z.enum(["perfect", "ok", "shaky", "ng"]);
+export type Understanding = z.infer<typeof UnderstandingSchema>;
+
+export const StudyLogSchema = z.object({
+  id: z.string(),
+  appId: z.enum(["tagetomo", "studyroute", "kobun", "chemistry", "other"]),
+  subject: SubjectSchema,
+  materialId: z.string().optional(),
+  materialName: z.string(),
+  durationSec: z.number().min(0),
+  amount: z.number().min(0).optional(),
+  unit: MaterialUnitSchema.optional(),
+  isUnplanned: z.boolean().default(false),
+  memo: z.string().optional(),
+  date: z.string(),
+  timestamp: z.number(),
+  externalSource: z.string().optional(),
+});
+export type StudyLog = z.infer<typeof StudyLogSchema>;
+
+export const MaterialSectionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  startUnit: z.number(),
+  endUnit: z.number(),
+  understanding: UnderstandingSchema.optional(),
+  eventIds: z.array(z.string()).default([]),
+  memo: z.string().optional(),
+  lastStudiedAt: z.number().optional(),
+  updatedAt: z.number().optional(),
+});
+export type MaterialSection = z.infer<typeof MaterialSectionSchema>;
+
+export const MaterialSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  subject: SubjectSchema,
+  unit: MaterialUnitSchema,
+  totalAmount: z.number().min(1),
+  completedAmount: z.number().min(0).default(0),
+  currentLap: z.number().min(1).default(1),
+  minutesPerUnit: z.number().positive(),
+  priority: z.enum(["high", "medium", "low"]).default("medium"),
+  reviewRule: z.string().optional(),
+  sections: z.array(MaterialSectionSchema).default([]),
+  eventIds: z.array(z.string()).default([]),
+  updatedAt: z.number(),
+});
+export type Material = z.infer<typeof MaterialSchema>;
+
+export const StudyEventSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  type: z.enum(["exam", "mock", "eiken", "vacation_end", "admission", "other"]),
+  targetDate: z.string(),
+  manualPriority: z.enum(["high", "medium", "low"]).optional(),
+  isArchived: z.boolean().default(false),
+  reflectionMemo: z.string().optional(),
+  scoreResult: z.string().optional(),
+  targetScores: z.record(z.string(), z.string()).optional(),
+  actualResults: z
+    .record(
+      z.string(),
+      z.object({
+        score: z.string().optional(),
+        deviation: z.string().optional(),
+      }),
+    )
+    .optional(),
+  resultMemo: z.string().optional(),
+  resultPdf: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      size: z.number(),
+      uploadedAt: z.number(),
+    })
+    .optional(),
+});
+export type StudyEvent = z.infer<typeof StudyEventSchema>;
+
+export const HomeworkSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  subject: SubjectSchema,
+  materialId: z.string().optional(),
+  rangeText: z.string(),
+  dueDate: z.string(),
+  estimatedMinutes: z.number().min(1).default(30),
+  isDone: z.boolean().default(false),
+  priority: z.enum(["high", "medium"]).default("high"),
+  createdAt: z.number(),
+});
+export type Homework = z.infer<typeof HomeworkSchema>;
+
+export const StudyTaskSchema = z.object({
+  id: z.string(),
+  date: z.string(),
+  title: z.string(),
+  subject: SubjectSchema,
+  materialId: z.string().optional(),
+  homeworkId: z.string().optional(),
+  plannedAmount: z.number().optional(),
+  unit: MaterialUnitSchema.optional(),
+  estimatedMinutes: z.number().min(1),
+  isCompleted: z.boolean().default(false),
+  isBufferSlot: z.boolean().default(false),
+});
+export type StudyTask = z.infer<typeof StudyTaskSchema>;
+
+export const DayCapacitySchema = z.object({
+  profileName: z.enum(["regular", "vacation"]),
+  weekdayMinutes: z.object({
+    mon: z.number().min(0),
+    tue: z.number().min(0),
+    wed: z.number().min(0),
+    thu: z.number().min(0),
+    fri: z.number().min(0),
+    sat: z.number().min(0),
+    sun: z.number().min(0),
+  }),
+  overrides: z.record(z.string(), z.number().min(0)).default({}),
+  bufferWeekdays: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).default(["sun"]),
+});
+export type DayCapacity = z.infer<typeof DayCapacitySchema>;

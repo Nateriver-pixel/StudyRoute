@@ -1,0 +1,238 @@
+import { useEffect, useRef, useState } from "react";
+import { useStudyStore } from "../store/useStudyStore";
+import type { Subject } from "../types/schemas";
+import { extractHomeworkFromImage, type ExtractedHomeworkItem } from "../services/gemini";
+import { compressImageToBase64, extractImageFromClipboard, type CompressedImage } from "../utils/imageUtils";
+
+const SUBJECTS: Record<Subject, string> = {
+  english: "英語",
+  math: "数学",
+  japanese: "国語",
+  science: "理科",
+  social: "社会",
+  info: "情報",
+  other: "その他",
+};
+
+const getTodayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+export function HomeworkImageModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { addHomework } = useStudyStore();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState<CompressedImage | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<ExtractedHomeworkItem[] | null>(null);
+
+  const resetAndClose = () => {
+    setImage(null);
+    setLoading(false);
+    setError(null);
+    setDrafts(null);
+    onClose();
+  };
+
+  const handleFile = async (file: File | Blob) => {
+    setError(null);
+    try {
+      setImage(await compressImageToBase64(file, 1600, 0.8));
+      setDrafts(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "画像の処理に失敗しました。");
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const pasted = extractImageFromClipboard(e);
+      if (pasted) {
+        e.preventDefault();
+        void handleFile(pasted);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleExtract = async () => {
+    if (!image) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setDrafts(await extractHomeworkFromImage(image.base64, image.mimeType, getTodayKey()));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "宿題の抽出に失敗しました。");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateDraft = <K extends keyof ExtractedHomeworkItem>(i: number, k: K, v: ExtractedHomeworkItem[K]) => setDrafts((p) => (p ? p.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)) : p));
+
+  const handleRegister = () => {
+    if (!drafts) return;
+    const valid = drafts.filter((d) => d.title.trim().length > 0);
+    if (!valid.length) return setError("登録する宿題のタイトルを入力してください。");
+    for (const d of valid) {
+      addHomework({
+        title: d.title.trim(),
+        subject: d.subject,
+        rangeText: d.rangeText.trim(),
+        dueDate: d.dueDate,
+        estimatedMinutes: Math.max(1, Number(d.estimatedMinutes) || 30),
+        isDone: false,
+        priority: "high",
+      });
+    }
+    resetAndClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-black flex items-center gap-2">
+            <i className="fa-solid fa-camera text-indigo-500"></i>画像から宿題を読み込む
+          </h3>
+          <button type="button" onClick={resetAndClose} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
+            <i className="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div
+          onClick={() => fileInputRef.current?.click()}
+          className="rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#181d2c] p-4 text-center cursor-pointer hover:border-indigo-500 transition"
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleFile(f);
+              e.target.value = "";
+            }}
+          />
+          {image ? (
+            <div className="space-y-1">
+              <img src={image.dataUrl} alt="宿題プレビュー" className="max-h-44 mx-auto rounded-lg object-contain" />
+              <p className="text-[10px] text-slate-500">クリックで変更 / Ctrl+V で貼り付け</p>
+            </div>
+          ) : (
+            <div className="space-y-1 py-2">
+              <i className="fa-regular fa-image text-2xl text-slate-400"></i>
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300">画像を選択 / カメラ起動</p>
+              <p className="text-[10px] text-slate-500">または Ctrl+V で貼り付け</p>
+            </div>
+          )}
+        </div>
+
+        {error && <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2 text-xs text-rose-600 dark:text-rose-400">{error}</div>}
+
+        {drafts === null ? (
+          <button
+            type="button"
+            disabled={!image || loading}
+            onClick={() => void handleExtract()}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
+          >
+            {loading ? (
+              <>
+                <i className="fa-solid fa-spinner fa-spin"></i>抽出中...
+              </>
+            ) : (
+              <>
+                <i className="fa-solid fa-wand-magic-sparkles"></i>AIで宿題を抽出
+              </>
+            )}
+          </button>
+        ) : (
+          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-black">確認・修正（{drafts.length}件）</p>
+              <button
+                type="button"
+                onClick={() => setDrafts((p) => [...(p ?? []), { title: "", subject: "other", rangeText: "", dueDate: getTodayKey(), estimatedMinutes: 30 }])}
+                className="text-[11px] font-bold text-indigo-500 cursor-pointer"
+              >
+                ＋ 行を追加
+              </button>
+            </div>
+            {drafts.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-2">宿題が見つかりませんでした</p>
+            ) : (
+              drafts.map((d, i) => (
+                <div key={i} className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={d.title}
+                      onChange={(e) => updateDraft(i, "title", e.target.value)}
+                      placeholder="タイトル"
+                      className="flex-1 min-w-0 px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                    />
+                    <button type="button" onClick={() => setDrafts((p) => (p ? p.filter((_, idx) => idx !== i) : p))} className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer">
+                      <i className="fa-solid fa-trash text-xs"></i>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={d.subject}
+                      onChange={(e) => updateDraft(i, "subject", e.target.value as Subject)}
+                      className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                    >
+                      {(Object.keys(SUBJECTS) as Subject[]).map((k) => (
+                        <option key={k} value={k}>
+                          {SUBJECTS[k]}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={d.rangeText}
+                      onChange={(e) => updateDraft(i, "rangeText", e.target.value)}
+                      placeholder="範囲"
+                      className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="date"
+                      value={d.dueDate}
+                      onChange={(e) => updateDraft(i, "dueDate", e.target.value)}
+                      className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                    />
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={1}
+                        value={d.estimatedMinutes}
+                        onChange={(e) => updateDraft(i, "estimatedMinutes", Number(e.target.value))}
+                        className="w-full px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                      />
+                      <span className="text-[11px] text-slate-500">分</span>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => void handleExtract()} disabled={loading} className="flex-1 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold cursor-pointer">
+                再抽出
+              </button>
+              <button type="button" onClick={handleRegister} className="flex-1 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+                登録
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

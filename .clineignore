@@ -1,0 +1,5 @@
+node_modules/
+dist/
+src/data/words.ts
+legacy/words.js
+legacy/localstorage-backup.txt
