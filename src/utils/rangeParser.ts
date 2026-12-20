@@ -146,7 +146,6 @@ export function resolveMaxUnitsPerSlot(unit?: string, prefix?: string): number {
   const normUnit = (unit ?? "").toLowerCase().trim();
   const normPrefix = (prefix ?? "").toLowerCase().trim();
 
-  // 単語・語
   if (
     normUnit.includes("word") ||
     normUnit.includes("単語") ||
@@ -154,39 +153,17 @@ export function resolveMaxUnitsPerSlot(unit?: string, prefix?: string): number {
     normPrefix.includes("no.") ||
     normPrefix.includes("番号")
   ) {
-    return 80;
+    return 500;
   }
 
-  // ページ
   if (
     normUnit.includes("page") ||
     normUnit.includes("ページ") ||
     normPrefix.startsWith("p") ||
     normPrefix.includes("ページ")
   ) {
-    return 15;
+    return 200;
   }
 
-  // 問題・問・小問・題
-  if (
-    normUnit.includes("問") ||
-    normUnit.includes("question") ||
-    normUnit.includes("題") ||
-    normPrefix.includes("問") ||
-    normPrefix.includes("ex")
-  ) {
-    return 10;
-  }
-
-  // 章・セクション・レッスン
-  if (
-    normUnit.includes("章") ||
-    normUnit.includes("section") ||
-    normUnit.includes("chapter") ||
-    normUnit.includes("lesson")
-  ) {
-    return 3;
-  }
-
-  return 20;
+  return 500;
 }

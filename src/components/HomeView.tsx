@@ -182,8 +182,12 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
     const rangeText = hw?.rangeText?.trim() ?? "";
     const baseName =
       cleanedTitle || mat?.name?.trim() || hw?.title?.trim() || "";
+    const hasRangeInTitle =
+      /\([\d０-９〜〜〜\s\-ー〜～]+\)/.test(cleanedTitle) ||
+      (Boolean(rangeText) && cleanedTitle.includes(rangeText));
     const showRange =
       Boolean(rangeText) &&
+      !hasRangeInTitle &&
       !baseName.includes(rangeText) &&
       !hw?.title?.trim()?.includes(rangeText);
     const subjectLabel =

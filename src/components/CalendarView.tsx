@@ -162,11 +162,15 @@ export function CalendarView() {
     const mat = t.materialId ? materialById.get(t.materialId) : undefined;
     const cleanedTitle = t.title.replace(/^宿題:\s*/, "").trim();
     const rangeText = hw?.rangeText?.trim() ?? "";
-    // 分割済みの範囲が含まれている t.title を最優先で表示する
     const baseName =
       cleanedTitle || mat?.name?.trim() || hw?.title?.trim() || "";
+    // すでにタイトル（cleanedTitle）内に括弧付きの数値範囲や範囲文字が含まれている場合は二重で rangeText を付与しない
+    const hasRangeInTitle =
+      /\([\d０-９〜〜〜\s\-ー〜～]+\)/.test(cleanedTitle) ||
+      (Boolean(rangeText) && cleanedTitle.includes(rangeText));
     const showRange =
       Boolean(rangeText) &&
+      !hasRangeInTitle &&
       !baseName.includes(rangeText) &&
       !hw?.title?.trim()?.includes(rangeText);
     return {

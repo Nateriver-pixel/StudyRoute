@@ -529,6 +529,8 @@ ${itemsSummary}`;
     ? planPreview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0)
     : 0;
 
+  const [showPreviewTasks, setShowPreviewTasks] = useState(false);
+
   return (
     <div className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-3 min-h-105">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -695,6 +697,115 @@ ${itemsSummary}`;
                   ))}
                 </ul>
               )}
+
+              {/* 1. 溢れ分（unallocated）が1件以上ある場合 */}
+              {planPreview.unallocated &&
+                planPreview.unallocated.length > 0 && (
+                  <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5 space-y-1.5">
+                    <div className="text-[11px] font-black text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                      <span>⚠</span>
+                      <span>
+                        割り振りきれなかった分（{planPreview.unallocated.length}
+                        件）
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 pt-1">
+                      {planPreview.unallocated.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-white/60 dark:bg-slate-800/60 rounded p-2 text-[11px] space-y-0.5 border border-amber-500/20"
+                        >
+                          <div className="font-bold text-slate-800 dark:text-slate-200">
+                            {item.title}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-500 dark:text-slate-400 text-[10px]">
+                            <span>残り分数: 約{item.unallocatedMinutes}分</span>
+                            {item.unallocatedRangeText && (
+                              <span>残り範囲: {item.unallocatedRangeText}</span>
+                            )}
+                            <span>締切日: {item.deadlineKey}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {/* 2. 生成されるタスクの日付別プレビュー（折りたたみ式） */}
+              {planPreview.tasks.length > 0 &&
+                (() => {
+                  const groupedTasks = planPreview.tasks.reduce<
+                    Record<string, typeof planPreview.tasks>
+                  >((acc, task) => {
+                    if (!acc[task.date]) {
+                      acc[task.date] = [];
+                    }
+                    acc[task.date].push(task);
+                    return acc;
+                  }, {});
+
+                  const sortedDates = Object.keys(groupedTasks).sort();
+                  const totalTaskCount = planPreview.tasks.length;
+                  const totalDateCount = sortedDates.length;
+
+                  return (
+                    <div className="border border-slate-200 dark:border-slate-700/60 rounded-lg overflow-hidden bg-white/40 dark:bg-[#151924]/60">
+                      <button
+                        type="button"
+                        onClick={() => setShowPreviewTasks((prev) => !prev)}
+                        className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <i
+                            className={`fa-solid fa-chevron-${showPreviewTasks ? "down" : "right"} text-[10px] text-slate-400`}
+                          ></i>
+                          内容を確認する（{totalDateCount}日分・{totalTaskCount}
+                          件）
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-normal">
+                          {showPreviewTasks ? "閉じる" : "展開する"}
+                        </span>
+                      </button>
+
+                      {showPreviewTasks && (
+                        <div className="p-2.5 border-t border-slate-200 dark:border-slate-700/60 max-h-72 overflow-y-auto space-y-3 text-[11px]">
+                          {sortedDates.map((dateKey) => {
+                            const dayTasks = groupedTasks[dateKey];
+                            const dayMinutes = dayTasks.reduce(
+                              (sum, t) => sum + t.estimatedMinutes,
+                              0,
+                            );
+                            return (
+                              <div key={dateKey} className="space-y-1">
+                                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-700 pb-0.5">
+                                  <span>{dateKey}</span>
+                                  <span className="text-[10px] font-semibold">
+                                    {dayTasks.length}件 / 合計 {dayMinutes}分
+                                  </span>
+                                </div>
+                                <div className="space-y-1 pl-1">
+                                  {dayTasks.map((t, tidx) => (
+                                    <div
+                                      key={t.id ?? tidx}
+                                      className="flex items-center justify-between gap-2 py-0.5 px-1.5 rounded bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300"
+                                    >
+                                      <span className="truncate flex-1 font-medium">
+                                        {t.title}
+                                      </span>
+                                      <span className="shrink-0 text-slate-500 dark:text-slate-400 text-[10px]">
+                                        {t.estimatedMinutes}分
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               <div className="flex gap-2 justify-end pt-1 flex-wrap">
                 <button
                   type="button"
