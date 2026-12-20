@@ -238,6 +238,9 @@ export const useStudyStore = create<StudyStoreState>()(
           breaks: s.breaks.map((b) =>
             b.linkedEventId === id ? { ...b, linkedEventId: undefined } : b,
           ),
+          homeworks: s.homeworks.map((h) =>
+            h.linkedEventId === id ? { ...h, linkedEventId: undefined } : h,
+          ),
         })),
 
       addBreak: (input) => {

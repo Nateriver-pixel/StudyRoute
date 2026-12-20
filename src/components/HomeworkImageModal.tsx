@@ -11,9 +11,14 @@ import {
   readFileAsBase64,
   type CompressedImage,
 } from "../utils/imageUtils";
+import { DeadlineInput } from "./DeadlineInput";
 
 type AttachedHomeworkFile = CompressedImage & {
   fileName?: string;
+};
+
+type HomeworkDraft = ExtractedHomeworkItem & {
+  linkedEventId?: string;
 };
 
 const isPdfFile = (file: File | Blob): boolean =>
@@ -42,15 +47,17 @@ export function HomeworkImageModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { addHomework } = useStudyStore();
+  const { addHomework, events, breaks } = useStudyStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState<AttachedHomeworkFile | null>(null);
+  const [customInstruction, setCustomInstruction] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<ExtractedHomeworkItem[] | null>(null);
+  const [drafts, setDrafts] = useState<HomeworkDraft[] | null>(null);
 
   const resetAndClose = () => {
     setImage(null);
+    setCustomInstruction("");
     setLoading(false);
     setError(null);
     setDrafts(null);
@@ -103,6 +110,7 @@ export function HomeworkImageModal({
           image.base64,
           image.mimeType,
           getTodayKey(),
+          customInstruction,
         ),
       );
     } catch (err) {
@@ -114,13 +122,31 @@ export function HomeworkImageModal({
     }
   };
 
-  const updateDraft = <K extends keyof ExtractedHomeworkItem>(
+  const updateDraft = <K extends keyof HomeworkDraft>(
     i: number,
     k: K,
-    v: ExtractedHomeworkItem[K],
+    v: HomeworkDraft[K],
   ) =>
     setDrafts((p) =>
       p ? p.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)) : p,
+    );
+
+  const updateDraftDeadline = (
+    i: number,
+    next: { dueDate: string; linkedEventId?: string },
+  ) =>
+    setDrafts((p) =>
+      p
+        ? p.map((it, idx) =>
+            idx === i
+              ? {
+                  ...it,
+                  dueDate: next.dueDate,
+                  linkedEventId: next.linkedEventId,
+                }
+              : it,
+          )
+        : p,
     );
 
   const handleRegister = () => {
@@ -134,6 +160,7 @@ export function HomeworkImageModal({
         subject: d.subject,
         rangeText: d.rangeText.trim(),
         dueDate: d.dueDate,
+        linkedEventId: d.linkedEventId,
         estimatedMinutes: Math.max(1, Number(d.estimatedMinutes) || 30),
         isDone: false,
         priority: "high",
@@ -210,6 +237,19 @@ export function HomeworkImageModal({
             </div>
           )}
         </div>
+
+        <label className="block space-y-1">
+          <span className="text-[10px] font-bold text-slate-500">
+            備考・AIへの指示（任意）
+          </span>
+          <textarea
+            value={customInstruction}
+            onChange={(e) => setCustomInstruction(e.target.value)}
+            rows={2}
+            placeholder="例: 〜は無視していい / 練習問題ではなく例題のみ抽出 / 〇ページ〜〇ページだけ対象"
+            className="w-full px-2.5 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-700 resize-y"
+          />
+        </label>
 
         {error && (
           <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2 text-xs text-rose-600 dark:text-rose-400">
@@ -314,16 +354,16 @@ export function HomeworkImageModal({
                       className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      type="date"
-                      value={d.dueDate}
-                      onChange={(e) =>
-                        updateDraft(i, "dueDate", e.target.value)
-                      }
-                      className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                  <div className="space-y-1.5">
+                    <DeadlineInput
+                      dueDate={d.dueDate}
+                      linkedEventId={d.linkedEventId}
+                      events={events}
+                      breaks={breaks}
+                      onChange={(next) => updateDraftDeadline(i, next)}
+                      compact
                     />
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 max-w-[120px]">
                       <input
                         type="number"
                         min={1}

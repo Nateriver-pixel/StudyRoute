@@ -97,11 +97,23 @@ export async function extractHomeworkFromImage(
   imageBase64: string,
   mimeType: string,
   todayKey: string,
+  customInstruction?: string,
 ): Promise<ExtractedHomeworkItem[]> {
+  const trimmedInstruction = customInstruction?.trim() ?? "";
+  const instructionBlock = trimmedInstruction
+    ? [
+        "",
+        "【ユーザーからの補足指示（最優先）】",
+        "ユーザーからの以下の補足指示を最優先で反映して抽出すること：",
+        trimmedInstruction,
+      ].join("\n")
+    : "";
+
   const prompt = [
     "あなたは学習管理アプリ StudyRoute の宿題抽出アシスタントです。",
     "添付された画像またはPDF（課題一覧のスクリーンショット、黒板、プリント、ノート、PDF内のテキスト・表など）から宿題の項目をすべて抽出してください。",
     `今日の日付は ${todayKey} です。`,
+    instructionBlock,
     "",
     "【出力ルール】",
     "- 説明文やマークダウンのコードフェンスは付けず、JSON 配列のみを返してください。",

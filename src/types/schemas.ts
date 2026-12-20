@@ -129,6 +129,7 @@ export const HomeworkSchema = z.object({
   materialId: z.string().optional(),
   rangeText: z.string(),
   dueDate: z.string(),
+  linkedEventId: z.string().optional(),
   estimatedMinutes: z.number().min(1).default(30),
   isDone: z.boolean().default(false),
   priority: z.enum(["high", "medium"]).default("high"),
