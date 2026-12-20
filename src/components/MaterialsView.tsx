@@ -501,130 +501,137 @@ export function MaterialsView() {
                   {isOpen && (
                     <ul className="p-2 space-y-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121622]">
                       {group.items.map((h) => {
-              const linkedEv = h.linkedEventId
-                ? eventMap.get(h.linkedEventId)
-                : null;
-              if (editingHwId === h.id) {
-                return (
-                  <li
-                    key={h.id}
-                    className="p-3 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-400/50"
-                  >
-                    <form
-                      onSubmit={(e) => saveEditHomework(e, h.id)}
-                      className="space-y-2"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        <input
-                          type="text"
-                          required
-                          value={editHwTitle}
-                          onChange={(e) => setEditHwTitle(e.target.value)}
-                          placeholder="タイトル"
-                          className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
-                        />
-                        <input
-                          type="text"
-                          value={editHwRange}
-                          onChange={(e) => setEditHwRange(e.target.value)}
-                          placeholder="範囲・メモ"
-                          className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
-                        />
-                      </div>
-                      <DeadlineInput
-                        dueDate={editHwDueDate}
-                        linkedEventId={editHwLinkedEventId}
-                        events={events}
-                        breaks={breaks}
-                        required
-                        compact
-                        onChange={(next) => {
-                          setEditHwDueDate(next.dueDate);
-                          setEditHwLinkedEventId(next.linkedEventId);
-                        }}
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            min={1}
-                            value={editHwMinutes}
-                            onChange={(e) =>
-                              setEditHwMinutes(Number(e.target.value))
-                            }
-                            className="w-20 px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
-                          />
-                          <span className="text-[11px] text-slate-500">分</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setEditingHwId(null)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer"
+                        const linkedEv = h.linkedEventId
+                          ? eventMap.get(h.linkedEventId)
+                          : null;
+                        if (editingHwId === h.id) {
+                          return (
+                            <li
+                              key={h.id}
+                              className="p-3 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-400/50"
+                            >
+                              <form
+                                onSubmit={(e) => saveEditHomework(e, h.id)}
+                                className="space-y-2"
+                              >
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                  <input
+                                    type="text"
+                                    required
+                                    value={editHwTitle}
+                                    onChange={(e) =>
+                                      setEditHwTitle(e.target.value)
+                                    }
+                                    placeholder="タイトル"
+                                    className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editHwRange}
+                                    onChange={(e) =>
+                                      setEditHwRange(e.target.value)
+                                    }
+                                    placeholder="範囲・メモ"
+                                    className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                                  />
+                                </div>
+                                <DeadlineInput
+                                  dueDate={editHwDueDate}
+                                  linkedEventId={editHwLinkedEventId}
+                                  events={events}
+                                  breaks={breaks}
+                                  required
+                                  compact
+                                  onChange={(next) => {
+                                    setEditHwDueDate(next.dueDate);
+                                    setEditHwLinkedEventId(next.linkedEventId);
+                                  }}
+                                />
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={editHwMinutes}
+                                      onChange={(e) =>
+                                        setEditHwMinutes(Number(e.target.value))
+                                      }
+                                      className="w-20 px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                                    />
+                                    <span className="text-[11px] text-slate-500">
+                                      分
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingHwId(null)}
+                                      className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer"
+                                    >
+                                      キャンセル
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      保存
+                                    </button>
+                                  </div>
+                                </div>
+                              </form>
+                            </li>
+                          );
+                        }
+                        return (
+                          <li
+                            key={h.id}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
                           >
-                            キャンセル
-                          </button>
-                          <button
-                            type="submit"
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            保存
-                          </button>
-                        </div>
-                      </div>
-                    </form>
-                  </li>
-                );
-              }
-              return (
-                <li
-                  key={h.id}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleHomeworkDone(h.id)}
-                    className="flex items-start gap-2 flex-1 min-w-0 text-left cursor-pointer"
-                  >
-                    <i
-                      className={`fa-solid mt-0.5 ${h.isDone ? "fa-circle-check text-emerald-500" : "fa-regular fa-circle text-slate-400"}`}
-                    ></i>
-                    <div className="min-w-0">
-                      <div
-                        className={`text-xs font-bold truncate ${h.isDone ? "line-through text-slate-400" : ""}`}
-                      >
-                        {h.title}
-                      </div>
-                      <div className="text-[10px] text-slate-500 truncate">
-                        {SUBJECTS[h.subject]}
-                        {h.rangeText ? `・${h.rangeText}` : ""}・締切{" "}
-                        {h.dueDate}
-                        {linkedEv ? `（${linkedEv.title}）` : ""}・
-                        {h.estimatedMinutes}分
-                      </div>
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => startEditHomework(h)}
-                      className="p-1 text-slate-400 hover:text-indigo-500 cursor-pointer"
-                      aria-label="宿題を編集"
-                    >
-                      <i className="fa-solid fa-pen text-xs"></i>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteHomework(h.id)}
-                      className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
-                      aria-label="宿題を削除"
-                    >
-                      <i className="fa-solid fa-trash text-xs"></i>
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
+                            <button
+                              type="button"
+                              onClick={() => toggleHomeworkDone(h.id)}
+                              className="flex items-start gap-2 flex-1 min-w-0 text-left cursor-pointer"
+                            >
+                              <i
+                                className={`fa-solid mt-0.5 ${h.isDone ? "fa-circle-check text-emerald-500" : "fa-regular fa-circle text-slate-400"}`}
+                              ></i>
+                              <div className="min-w-0">
+                                <div
+                                  className={`text-xs font-bold truncate ${h.isDone ? "line-through text-slate-400" : ""}`}
+                                >
+                                  {h.title}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {SUBJECTS[h.subject]}
+                                  {h.rangeText
+                                    ? `・${h.rangeText}`
+                                    : ""}・締切 {h.dueDate}
+                                  {linkedEv ? `（${linkedEv.title}）` : ""}・
+                                  {h.estimatedMinutes}分
+                                </div>
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => startEditHomework(h)}
+                                className="p-1 text-slate-400 hover:text-indigo-500 cursor-pointer"
+                                aria-label="宿題を編集"
+                              >
+                                <i className="fa-solid fa-pen text-xs"></i>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteHomework(h.id)}
+                                className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                aria-label="宿題を削除"
+                              >
+                                <i className="fa-solid fa-trash text-xs"></i>
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
