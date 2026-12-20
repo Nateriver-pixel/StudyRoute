@@ -35,6 +35,7 @@ const BackupPayloadSchema = z.object({
   }),
   planMode: z.enum(["minimum", "balanced"]),
   theme: z.enum(["light", "dark"]),
+  showMajorGoalCountdown: z.boolean().optional(),
 });
 
 export type ImportBackupResult = { ok: true } | { ok: false; error: string };
@@ -82,6 +83,7 @@ export interface StudyStoreState {
   capacityProfiles: { regular: DayCapacity; vacation: DayCapacity };
   planMode: PlanMode;
   theme: ThemeMode;
+  showMajorGoalCountdown: boolean;
 
   addMaterial: (input: Omit<Material, "id" | "updatedAt">) => void;
   updateMaterial: (id: string, patch: Partial<Omit<Material, "id">>) => void;
@@ -137,6 +139,7 @@ export interface StudyStoreState {
   setPlanMode: (mode: PlanMode) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
+  setShowMajorGoalCountdown: (show: boolean) => void;
   importBackupData: (data: unknown) => ImportBackupResult;
 }
 
@@ -155,6 +158,7 @@ export const useStudyStore = create<StudyStoreState>()(
       },
       planMode: "balanced",
       theme: "dark",
+      showMajorGoalCountdown: true,
 
       addMaterial: (input) =>
         set((s) => ({
@@ -356,6 +360,8 @@ export const useStudyStore = create<StudyStoreState>()(
       setTheme: (theme) => set({ theme }),
       toggleTheme: () =>
         set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
+      setShowMajorGoalCountdown: (showMajorGoalCountdown) =>
+        set({ showMajorGoalCountdown }),
       importBackupData: (data) => {
         const parsed = BackupPayloadSchema.safeParse(data);
         if (!parsed.success) {

@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { useStudyStore, type WeekdayKey } from "../store/useStudyStore";
-import type { StudyLog, StudyTask } from "../types/schemas";
+import type { StudyEvent, StudyLog, StudyTask, Subject } from "../types/schemas";
 import { getStudyStreak } from "../utils/analytics";
 import { pickReviewCandidates } from "../utils/reviewPicker";
+import { EVENT_TYPE_LABELS, EventFormModal } from "./EventFormModal";
 import { LogModal } from "./LogModal";
-import {
-  getWeeklyReviewDismissKey,
-  WeeklyReviewCard,
-} from "./WeeklyReviewCard";
+import { WeeklyReviewCard } from "./WeeklyReviewCard";
 
 const WEEKDAY_KEYS: WeekdayKey[] = [
   "sun",
@@ -17,6 +15,16 @@ const WEEKDAY_KEYS: WeekdayKey[] = [
   "thu",
   "fri",
   "sat",
+];
+const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
+const SUBJECT_OPTIONS: { value: Subject; label: string }[] = [
+  { value: "other", label: "教科なし" },
+  { value: "english", label: "英語" },
+  { value: "math", label: "数学" },
+  { value: "japanese", label: "国語" },
+  { value: "science", label: "理科" },
+  { value: "social", label: "社会" },
+  { value: "info", label: "情報" },
 ];
 const fmtDur = (sec: number) => {
   const m = Math.floor(sec / 60);
@@ -38,6 +46,12 @@ const daysUntil = (target: string) =>
         86400000,
     ),
   );
+const fmtEventDate = (target: string) => {
+  const [y, m, d] = target.split("-").map(Number);
+  if (!y || !m || !d) return target;
+  const date = new Date(y, m - 1, d);
+  return `${m}/${d}(${WEEKDAY_LABELS[date.getDay()]})`;
+};
 
 export function HomeView() {
   const {
@@ -54,12 +68,21 @@ export function HomeView() {
     planMode,
     addEvent,
     updateEvent,
+    deleteEvent,
+    showMajorGoalCountdown,
+    setShowMajorGoalCountdown,
   } = useStudyStore();
+  const [taskMode, setTaskMode] = useState<"material" | "adHoc">("material");
+  const [selectedMaterialId, setSelectedMaterialId] = useState("");
+  const [materialMemo, setMaterialMemo] = useState("");
   const [title, setTitle] = useState("");
+  const [adHocSubject, setAdHocSubject] = useState<Subject>("other");
   const [minutes, setMinutes] = useState(30);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [modalTask, setModalTask] = useState<StudyTask | null>(null);
   const [editingLog, setEditingLog] = useState<StudyLog | null>(null);
+  const [editingEvent, setEditingEvent] = useState<StudyEvent | null>(null);
+  const [eventModalOpen, setEventModalOpen] = useState(false);
   const [isEditingMajorGoal, setIsEditingMajorGoal] = useState(false);
   const [goalTitle, setGoalTitle] = useState("");
   const [goalDate, setGoalDate] = useState("");
@@ -69,14 +92,6 @@ export function HomeView() {
   const profile = capacityProfiles[activeProfile];
   const isBufferDay = profile.bufferWeekdays.includes(todayWeekday);
   const [showReview, setShowReview] = useState(isBufferDay);
-  const [showWeeklyCard, setShowWeeklyCard] = useState(() => {
-    if (!isBufferDay) return false;
-    try {
-      return localStorage.getItem(getWeeklyReviewDismissKey(todayKey)) !== "1";
-    } catch {
-      return true;
-    }
-  });
 
   const todayCapacity =
     profile.overrides[todayKey] ?? profile.weekdayMinutes[todayWeekday];
@@ -95,7 +110,7 @@ export function HomeView() {
   const upcoming = [...events]
     .filter((e) => !e.isArchived && e.targetDate >= todayKey)
     .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
-  const nearest = upcoming[0] ?? null;
+  const upcomingTop3 = upcoming.slice(0, 3);
   const majorGoal = upcoming.find((e) => e.type === "admission") ?? null;
   const todayTasks = tasks.filter((t) => t.date === todayKey);
   const todayLogs = logs.filter((l) => l.date === todayKey);
@@ -157,107 +172,143 @@ export function HomeView() {
         </div>
       </section>
 
-      {showWeeklyCard ? (
-        <WeeklyReviewCard
-          todayKey={todayKey}
-          onClose={() => setShowWeeklyCard(false)}
-        />
-      ) : (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setShowWeeklyCard(true)}
-            className="text-[11px] font-bold text-indigo-500 hover:text-indigo-400 px-2.5 py-1 rounded-lg bg-indigo-500/10 cursor-pointer"
-          >
-            週次振り返りを見る
-          </button>
-        </div>
-      )}
+      <WeeklyReviewCard todayKey={todayKey} />
 
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-indigo-600/10 border border-indigo-500/25 p-4">
-          <p className="text-[11px] font-bold text-indigo-500">
-            直近のイベント
-          </p>
-          {nearest ? (
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <p className="text-sm font-black truncate">{nearest.title}</p>
-              <span className="text-lg font-black text-indigo-500 shrink-0">
-                あと {daysUntil(nearest.targetDate)} 日
+      <section
+        className={`grid grid-cols-1 gap-3 ${showMajorGoalCountdown ? "sm:grid-cols-2" : ""}`}
+      >
+        <div className="rounded-2xl bg-indigo-600/10 border border-indigo-500/25 p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold text-indigo-500">
+              直近のイベント
+            </p>
+            {upcomingTop3.length > 0 && (
+              <span className="text-[10px] font-bold text-slate-400">
+                タップして編集
               </span>
-            </div>
+            )}
+          </div>
+          {upcomingTop3.length > 0 ? (
+            <ul className="space-y-1.5">
+              {upcomingTop3.map((ev) => {
+                const diff = daysUntil(ev.targetDate);
+                return (
+                  <li key={ev.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingEvent(ev);
+                        setEventModalOpen(true);
+                      }}
+                      className="w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-white/60 dark:bg-[#121622]/70 hover:bg-white dark:hover:bg-[#121622] border border-indigo-500/15 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0">
+                            {EVENT_TYPE_LABELS[ev.type]}
+                          </span>
+                          <span className="text-xs font-black truncate">
+                            {ev.title}
+                          </span>
+                        </div>
+                        <p className="text-[10px] font-bold text-slate-500 mt-0.5">
+                          {fmtEventDate(ev.targetDate)}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-black shrink-0 ${diff === 0 ? "text-rose-500" : "text-indigo-500"}`}
+                      >
+                        {diff === 0 ? "今日" : `あと${diff}日`}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
             <p className="mt-1 text-xs text-slate-500">
               設定タブからイベントを登録すると表示
             </p>
           )}
         </div>
-        <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-bold text-amber-500">
-              大目標カウントダウン
-            </p>
-            {!isEditingMajorGoal && (
-              <button
-                type="button"
+        {showMajorGoalCountdown && (
+          <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold text-amber-500">
+                大目標カウントダウン
+              </p>
+              {!isEditingMajorGoal && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleStartEditGoal}
+                    className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:opacity-80 p-0.5 cursor-pointer flex items-center gap-1"
+                    title="大目標を編集"
+                  >
+                    <i className="fa-solid fa-pen text-[10px]"></i>
+                    <span>編集</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowMajorGoalCountdown(false)}
+                    className="text-[11px] font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer"
+                    title="このカードを非表示にする（設定画面で再表示可能）"
+                  >
+                    非表示
+                  </button>
+                </div>
+              )}
+            </div>
+            {isEditingMajorGoal ? (
+              <form onSubmit={handleSaveGoal} className="mt-2 space-y-2">
+                <input
+                  type="text"
+                  value={goalTitle}
+                  onChange={(e) => setGoalTitle(e.target.value)}
+                  placeholder="目標名（例: 共通テスト）"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#181d2c] border border-amber-500/30 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  autoFocus
+                />
+                <input
+                  type="date"
+                  value={goalDate}
+                  onChange={(e) => setGoalDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#181d2c] border border-amber-500/30 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                />
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingMajorGoal(false)}
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-500/10 cursor-pointer"
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!goalTitle.trim() || !goalDate}
+                    className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    保存
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div
+                className="mt-1 flex items-baseline justify-between gap-2 cursor-pointer group"
                 onClick={handleStartEditGoal}
-                className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:opacity-80 p-0.5 cursor-pointer flex items-center gap-1"
-                title="大目標を編集"
               >
-                <i className="fa-solid fa-pen text-[10px]"></i>
-                <span>編集</span>
-              </button>
+                <p className="text-sm font-black truncate group-hover:underline">
+                  {majorGoal ? majorGoal.title : "共通テスト（例）"}
+                </p>
+                <span className="text-sm font-black text-amber-500 shrink-0">
+                  {majorGoal
+                    ? `あと ${daysUntil(majorGoal.targetDate)} 日`
+                    : "未設定"}
+                </span>
+              </div>
             )}
           </div>
-          {isEditingMajorGoal ? (
-            <form onSubmit={handleSaveGoal} className="mt-2 space-y-2">
-              <input
-                type="text"
-                value={goalTitle}
-                onChange={(e) => setGoalTitle(e.target.value)}
-                placeholder="目標名（例: 共通テスト）"
-                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#181d2c] border border-amber-500/30 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                autoFocus
-              />
-              <input
-                type="date"
-                value={goalDate}
-                onChange={(e) => setGoalDate(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#181d2c] border border-amber-500/30 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
-              />
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingMajorGoal(false)}
-                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-500/10 cursor-pointer"
-                >
-                  キャンセル
-                </button>
-                <button
-                  type="submit"
-                  disabled={!goalTitle.trim() || !goalDate}
-                  className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                >
-                  保存
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div
-              className="mt-1 flex items-baseline justify-between gap-2 cursor-pointer group"
-              onClick={handleStartEditGoal}
-            >
-              <p className="text-sm font-black truncate group-hover:underline">
-                {majorGoal ? majorGoal.title : "共通テスト（例）"}
-              </p>
-              <span className="text-sm font-black text-amber-500 shrink-0">
-                {majorGoal
-                  ? `あと ${daysUntil(majorGoal.targetDate)} 日`
-                  : "未設定"}
-              </span>
-            </div>
-          )}
-        </div>
+        )}
       </section>
 
       <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3">
@@ -300,42 +351,136 @@ export function HomeView() {
             ＋ 記録する
           </button>
         </div>
+        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#181d2c] p-0.5 w-full sm:w-auto">
+          {(
+            [
+              { key: "material", label: "教材から選ぶ" },
+              { key: "adHoc", label: "突発タスク" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => setTaskMode(m.key)}
+              className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                taskMode === m.key
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!title.trim()) return;
-            addTask({
-              date: todayKey,
-              title: title.trim(),
-              subject: "other",
-              estimatedMinutes: Math.max(1, minutes || 30),
-              isCompleted: false,
-              isBufferSlot: false,
-            });
-            setTitle("");
+            const estMinutes = Math.max(1, minutes || 30);
+            if (taskMode === "material") {
+              const mat = materials.find((m) => m.id === selectedMaterialId);
+              if (!mat) return;
+              const memo = materialMemo.trim();
+              addTask({
+                date: todayKey,
+                title: memo ? `${mat.name}（${memo}）` : mat.name,
+                subject: mat.subject,
+                materialId: mat.id,
+                estimatedMinutes: estMinutes,
+                isCompleted: false,
+                isBufferSlot: false,
+              });
+              setMaterialMemo("");
+            } else {
+              if (!title.trim()) return;
+              addTask({
+                date: todayKey,
+                title: title.trim(),
+                subject: adHocSubject,
+                estimatedMinutes: estMinutes,
+                isCompleted: false,
+                isBufferSlot: false,
+              });
+              setTitle("");
+            }
           }}
-          className="flex gap-2"
+          className="space-y-2"
         >
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="今日のタスクを追加..."
-            className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
-          />
-          <input
-            type="number"
-            min={1}
-            value={minutes}
-            onChange={(e) => setMinutes(Number(e.target.value))}
-            className="w-16 px-2 py-2 text-xs text-center rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
-          />
-          <button
-            type="submit"
-            className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
-          >
-            追加
-          </button>
+          {taskMode === "material" ? (
+            materials.length === 0 ? (
+              <p className="text-[11px] text-slate-500 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800">
+                登録済みの教材がありません。「突発タスク」で追加するか、教材タブから登録してください。
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  value={selectedMaterialId}
+                  onChange={(e) => setSelectedMaterialId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
+                >
+                  <option value="">教材を選択...</option>
+                  {materials.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={materialMemo}
+                  onChange={(e) => setMaterialMemo(e.target.value)}
+                  placeholder="単元・範囲メモ（任意）"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+            )
+          ) : (
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="例: 学校のプリント、小テスト確認..."
+                className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
+              />
+              <select
+                value={adHocSubject}
+                onChange={(e) => setAdHocSubject(e.target.value as Subject)}
+                className="sm:w-28 px-2.5 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
+              >
+                {SUBJECT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
+              <span>目安</span>
+              <input
+                type="number"
+                min={1}
+                value={minutes}
+                onChange={(e) => setMinutes(Number(e.target.value))}
+                className="w-16 px-2 py-2 text-xs text-center rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100"
+              />
+              <span>分</span>
+            </label>
+            <button
+              type="submit"
+              disabled={
+                taskMode === "material"
+                  ? !selectedMaterialId || materials.length === 0
+                  : !title.trim()
+              }
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer transition-colors"
+            >
+              追加
+            </button>
+          </div>
         </form>
         {todayTasks.length === 0 ? (
           <p className="text-xs text-slate-500 text-center py-3">
@@ -550,6 +695,17 @@ export function HomeView() {
         task={modalTask}
         editingLog={editingLog}
         onClose={() => setLogModalOpen(false)}
+      />
+      <EventFormModal
+        open={eventModalOpen}
+        editingEvent={editingEvent}
+        onClose={() => {
+          setEventModalOpen(false);
+          setEditingEvent(null);
+        }}
+        onCreate={addEvent}
+        onUpdate={updateEvent}
+        onDelete={deleteEvent}
       />
     </div>
   );

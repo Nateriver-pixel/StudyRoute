@@ -35,10 +35,12 @@ export function SettingsView() {
     capacityProfiles,
     planMode,
     theme,
+    showMajorGoalCountdown,
     setActiveProfile,
     updateWeekdayCapacity,
     setPlanMode,
     toggleTheme,
+    setShowMajorGoalCountdown,
     addEvent,
     updateEvent,
     deleteEvent,
@@ -199,6 +201,23 @@ export function SettingsView() {
             className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#181d2c] text-xs font-bold cursor-pointer"
           >
             {theme === "dark" ? "ダークモード" : "ライトモード"}
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+          <span className="text-xs font-bold">
+            ホーム画面「大目標カウントダウン」
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowMajorGoalCountdown(!showMajorGoalCountdown)}
+            aria-pressed={showMajorGoalCountdown}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+              showMajorGoalCountdown
+                ? "bg-indigo-600 text-white"
+                : "bg-slate-100 dark:bg-[#181d2c] text-slate-500"
+            }`}
+          >
+            {showMajorGoalCountdown ? "表示する" : "非表示"}
           </button>
         </div>
       </section>
