@@ -4,6 +4,31 @@
  * - 「漢文早覚え」を含むタスクと「漢文必携チェックノート」を含むタスクを同じ日付に揃える
  * - 宿題（アウトプット）が無い日にインプットだけ単体で残っている場合は、最も近い宿題のある日へ移動させる
  */
+function getTaskMaterialKey(t: {
+  homeworkId?: string;
+  materialId?: string;
+  title: string;
+}): string {
+  if (t.homeworkId) return `hw_${t.homeworkId}`;
+  if (t.materialId) return `mat_${t.materialId}`;
+
+  // 「宿題: XXX」や「教材名: セクション名」などの親教材名を抽出
+  const cleaned = t.title
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/\s*（[^）]*）\s*$/, "")
+    .trim();
+  const colonIdx = cleaned.indexOf(":");
+  if (colonIdx !== -1) {
+    const afterColon = cleaned.slice(colonIdx + 1).trim();
+    // 「宿題: 教材名」のようにコロンが2つある場合などにも対応
+    const secondColonIdx = afterColon.indexOf(":");
+    if (secondColonIdx !== -1) {
+      return afterColon.slice(0, secondColonIdx).trim();
+    }
+    return afterColon || cleaned.slice(0, colonIdx).trim();
+  }
+  return cleaned;
+}
 export function applyForcedPairingCorrection(tasks: StudyTask[]): StudyTask[] {
   const cloned = tasks.map((t) => ({ ...t }));
 
@@ -40,15 +65,25 @@ export function applyForcedPairingCorrection(tasks: StudyTask[]): StudyTask[] {
           (t) => t.title.includes(outputKeyword) && !t.isCompleted,
         );
         if (outputTasks.length > 0) {
-          outputTasks.sort(
-            (o1, o2) =>
-              Math.abs(
-                new Date(o1.date).getTime() - new Date(inTask.date).getTime(),
-              ) -
-              Math.abs(
-                new Date(o2.date).getTime() - new Date(inTask.date).getTime(),
-              ),
-          );
+          // 同一日にアウトプットが既に集中しすぎていないか（最大2タスク以下を優先）考慮しつつ最も近い日を探す
+          outputTasks.sort((o1, o2) => {
+            const count1 = cloned.filter(
+              (t) => t.date === o1.date && t.title.includes(outputKeyword),
+            ).length;
+            const count2 = cloned.filter(
+              (t) => t.date === o2.date && t.title.includes(outputKeyword),
+            ).length;
+            const dist1 = Math.abs(
+              new Date(o1.date).getTime() - new Date(inTask.date).getTime(),
+            );
+            const dist2 = Math.abs(
+              new Date(o2.date).getTime() - new Date(inTask.date).getTime(),
+            );
+            // 同日に既に2つ以上ある日は後回し
+            if (count1 >= 2 && count2 < 2) return 1;
+            if (count2 >= 2 && count1 < 2) return -1;
+            return dist1 - dist2;
+          });
           inTask.date = outputTasks[0].date;
         }
       }
@@ -119,7 +154,12 @@ export function normalizeAndEnforcePlan(
             cloned.estimatedMinutes / numChunks,
           );
           const baseTitleClean = cloned.title
+            .replace(
+              /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
+              "",
+            )
             .replace(/\s*\([^)]+\)\s*$/, "")
+            .replace(/\s*（[^）]+）\s*$/, "")
             .trim();
 
           for (let c = 0; c < numChunks; c++) {
@@ -205,9 +245,30 @@ export function normalizeAndEnforcePlan(
     // 残り時間が60分以上大きく余っている日のみ補充
     let remainingCapacity = dayCap - totalAssignedMinutes;
     while (remainingCapacity >= 60 && pool.length > 0) {
-      const candidateIdx = pool.findIndex(
-        (item) => item.estimatedMinutes <= remainingCapacity,
+      // その日に既に存在する教材キーのセット
+      const existingKeys = new Set(dayTasks.map(getTaskMaterialKey));
+
+      // 1. まず「その日にまだ存在しない教材」を最優先で探索（プールは優先順位順にソート済み）
+      let candidateIdx = pool.findIndex(
+        (item) =>
+          item.estimatedMinutes <= remainingCapacity &&
+          !existingKeys.has(getTaskMaterialKey(item)),
       );
+
+      // 2. 他の教材がすべて埋まっていて、どうしても枠が空いている場合のみ、同一教材の追加をフォールバックとして許可
+      // （ただし「演習ノート」等の同じ教材が1日に3つ以上固まらないよう、同日上限2個までに制限）
+      if (candidateIdx === -1) {
+        candidateIdx = pool.findIndex((item) => {
+          if (item.estimatedMinutes > remainingCapacity) return false;
+          const k = getTaskMaterialKey(item);
+          const count = dayTasks.filter(
+            (t) => getTaskMaterialKey(t) === k,
+          ).length;
+          return count < 2;
+        });
+      }
+
+      // それでも候補がなければ終了
       if (candidateIdx === -1) break;
 
       const [candidate] = pool.splice(candidateIdx, 1);
@@ -514,21 +575,61 @@ export function buildUnallocatedPool(params: {
       hw.estimatedMinutes && hw.estimatedMinutes > 0
         ? roundMinutes(hw.estimatedMinutes)
         : 30;
+    const parsedRange = hw.rangeText ? parseRangeUnits(hw.rangeText) : null;
+    const units = parsedRange?.units ?? [];
+    const prefix = parsedRange?.prefix ?? "P";
     const numChunks = Math.ceil(mins / 60);
     const chunkMins = roundMinutes(mins / numChunks);
+
+    let chunkUnitSlices: number[][] | null = null;
+    if (units.length >= numChunks && numChunks > 1) {
+      chunkUnitSlices = [];
+      const unitsPerChunk = Math.ceil(units.length / numChunks);
+      let sIdx = 0;
+      for (let c = 0; c < numChunks; c++) {
+        const isLast = c === numChunks - 1;
+        const eIdx = isLast
+          ? units.length
+          : Math.min(units.length, sIdx + unitsPerChunk);
+        chunkUnitSlices.push(units.slice(sIdx, eIdx));
+        sIdx = eIdx;
+      }
+    }
+
+    const cleanTitle = hw.title
+      .replace(
+        /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
+        "",
+      )
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .replace(/\s*（[^）]*）\s*$/, "")
+      .trim();
+    const basePrefix = cleanTitle.startsWith("宿題:")
+      ? cleanTitle
+      : `宿題: ${cleanTitle}`;
+
     for (let c = 0; c < numChunks; c++) {
       const isLast = c === numChunks - 1;
       const m = isLast
         ? Math.max(5, mins - chunkMins * (numChunks - 1))
         : chunkMins;
-      const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
-      const baseTitle = hw.title.startsWith("宿題:")
-        ? hw.title
-        : `宿題: ${hw.title}${hw.rangeText ? ` (${hw.rangeText})` : ""}`;
+
+      let chunkTitle = basePrefix;
+      if (
+        chunkUnitSlices &&
+        chunkUnitSlices[c] &&
+        chunkUnitSlices[c].length > 0
+      ) {
+        const sliceRangeStr = formatUnitsToRange(chunkUnitSlices[c], prefix);
+        chunkTitle = `${basePrefix} (${sliceRangeStr})`;
+      } else if (hw.rangeText?.trim()) {
+        chunkTitle = `${basePrefix} (${hw.rangeText.trim()})`;
+      }
+
       pool.push({
         id: `pool_hw_${hw.id}_${c}`,
         date: hw.dueDate >= todayKey ? hw.dueDate : todayKey,
-        title: `${baseTitle}${titleSuffix}`,
+        title: chunkTitle,
         subject: hw.subject,
         homeworkId: hw.id,
         materialId: hw.materialId,
@@ -566,26 +667,71 @@ export function buildUnallocatedPool(params: {
       sec.estimatedMinutes && sec.estimatedMinutes > 0
         ? roundMinutes(sec.estimatedMinutes)
         : 30;
+    const parsedRange = parseSectionRange(
+      sec.rangeText,
+      sec.startUnit,
+      sec.endUnit,
+    );
+    const units = parsedRange?.units ?? [];
+    const prefix = parsedRange?.prefix ?? "P";
     const numChunks = Math.ceil(mins / 60);
     const chunkMins = roundMinutes(mins / numChunks);
-    const baseTitle = sec.title.includes("目標")
-      ? sec.title.includes(mat.name)
-        ? sec.title
-        : `${mat.name}: ${sec.title}`
-      : `${mat.name}: [ミニ目標] ${sec.title}`;
+
+    let chunkUnitSlices: number[][] | null = null;
+    if (units.length >= numChunks && numChunks > 1) {
+      chunkUnitSlices = [];
+      const unitsPerChunk = Math.ceil(units.length / numChunks);
+      let sIdx = 0;
+      for (let c = 0; c < numChunks; c++) {
+        const isLast = c === numChunks - 1;
+        const eIdx = isLast
+          ? units.length
+          : Math.min(units.length, sIdx + unitsPerChunk);
+        chunkUnitSlices.push(units.slice(sIdx, eIdx));
+        sIdx = eIdx;
+      }
+    }
+
+    const cleanSecTitle = sec.title
+      .replace(
+        /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
+        "",
+      )
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .replace(/\s*（[^）]*）\s*$/, "")
+      .trim();
+
+    const baseTitle = cleanSecTitle.includes("目標")
+      ? cleanSecTitle.includes(mat.name)
+        ? cleanSecTitle
+        : `${mat.name}: ${cleanSecTitle}`
+      : `${mat.name}: [ミニ目標] ${cleanSecTitle}`;
+
     for (let c = 0; c < numChunks; c++) {
       const isLast = c === numChunks - 1;
       const m = isLast
         ? Math.max(5, mins - chunkMins * (numChunks - 1))
         : chunkMins;
-      const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
+
+      let chunkTitle = baseTitle;
+      if (
+        chunkUnitSlices &&
+        chunkUnitSlices[c] &&
+        chunkUnitSlices[c].length > 0
+      ) {
+        const sliceRangeStr = formatUnitsToRange(chunkUnitSlices[c], prefix);
+        chunkTitle = `${baseTitle} (${sliceRangeStr})`;
+      } else if (sec.rangeText?.trim()) {
+        chunkTitle = `${baseTitle} (${sec.rangeText.trim()})`;
+      }
+
       pool.push({
         id: `pool_mg_${mat.id}_${sec.id}_${c}`,
         date:
           targetDate !== "9999-99-99" && targetDate >= todayKey
             ? targetDate
             : todayKey,
-        title: `${baseTitle}${titleSuffix}`,
+        title: chunkTitle,
         subject: mat.subject,
         materialId: mat.id,
         sectionId: sec.id,
@@ -665,24 +811,69 @@ export function buildUnallocatedPool(params: {
       sec.estimatedMinutes && sec.estimatedMinutes > 0
         ? roundMinutes(sec.estimatedMinutes)
         : 30;
+    const parsedRange = parseSectionRange(
+      sec.rangeText,
+      sec.startUnit,
+      sec.endUnit,
+    );
+    const units = parsedRange?.units ?? [];
+    const prefix = parsedRange?.prefix ?? "P";
     const numChunks = Math.ceil(mins / 60);
     const chunkMins = roundMinutes(mins / numChunks);
-    const baseTitle = sec.title.includes(mat.name)
-      ? sec.title
-      : `${mat.name}: ${sec.title}`;
+
+    let chunkUnitSlices: number[][] | null = null;
+    if (units.length >= numChunks && numChunks > 1) {
+      chunkUnitSlices = [];
+      const unitsPerChunk = Math.ceil(units.length / numChunks);
+      let sIdx = 0;
+      for (let c = 0; c < numChunks; c++) {
+        const isLast = c === numChunks - 1;
+        const eIdx = isLast
+          ? units.length
+          : Math.min(units.length, sIdx + unitsPerChunk);
+        chunkUnitSlices.push(units.slice(sIdx, eIdx));
+        sIdx = eIdx;
+      }
+    }
+
+    const cleanSecTitle = sec.title
+      .replace(
+        /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
+        "",
+      )
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .replace(/\s*（[^）]*）\s*$/, "")
+      .trim();
+
+    const baseTitle = cleanSecTitle.includes(mat.name)
+      ? cleanSecTitle
+      : `${mat.name}: ${cleanSecTitle}`;
+
     for (let c = 0; c < numChunks; c++) {
       const isLast = c === numChunks - 1;
       const m = isLast
         ? Math.max(5, mins - chunkMins * (numChunks - 1))
         : chunkMins;
-      const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
+
+      let chunkTitle = baseTitle;
+      if (
+        chunkUnitSlices &&
+        chunkUnitSlices[c] &&
+        chunkUnitSlices[c].length > 0
+      ) {
+        const sliceRangeStr = formatUnitsToRange(chunkUnitSlices[c], prefix);
+        chunkTitle = `${baseTitle} (${sliceRangeStr})`;
+      } else if (sec.rangeText?.trim()) {
+        chunkTitle = `${baseTitle} (${sec.rangeText.trim()})`;
+      }
+
       pool.push({
         id: `pool_mock_${mat.id}_${sec.id}_${c}`,
         date:
           targetDate !== "9999-99-99" && targetDate >= todayKey
             ? targetDate
             : todayKey,
-        title: `${baseTitle}${titleSuffix}`,
+        title: chunkTitle,
         subject: mat.subject,
         materialId: mat.id,
         sectionId: sec.id,
@@ -708,11 +899,44 @@ export function buildUnallocatedPool(params: {
           sec.estimatedMinutes && sec.estimatedMinutes > 0
             ? roundMinutes(sec.estimatedMinutes)
             : 30;
+        const parsedRange = parseSectionRange(
+          sec.rangeText,
+          sec.startUnit,
+          sec.endUnit,
+        );
+        const units = parsedRange?.units ?? [];
+        const prefix = parsedRange?.prefix ?? "P";
         const numChunks = Math.ceil(mins / 60);
         const chunkMins = roundMinutes(mins / numChunks);
-        const baseTitle = sec.title.includes(mat.name)
-          ? sec.title
-          : `${mat.name}: ${sec.title}`;
+
+        let chunkUnitSlices: number[][] | null = null;
+        if (units.length >= numChunks && numChunks > 1) {
+          chunkUnitSlices = [];
+          const unitsPerChunk = Math.ceil(units.length / numChunks);
+          let sIdx = 0;
+          for (let c = 0; c < numChunks; c++) {
+            const isLast = c === numChunks - 1;
+            const eIdx = isLast
+              ? units.length
+              : Math.min(units.length, sIdx + unitsPerChunk);
+            chunkUnitSlices.push(units.slice(sIdx, eIdx));
+            sIdx = eIdx;
+          }
+        }
+
+        const cleanSecTitle = sec.title
+          .replace(
+            /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
+            "",
+          )
+          .replace(/\s*\([^)]*\)\s*$/, "")
+          .replace(/\s*（[^）]*）\s*$/, "")
+          .trim();
+
+        const baseTitle = cleanSecTitle.includes(mat.name)
+          ? cleanSecTitle
+          : `${mat.name}: ${cleanSecTitle}`;
+
         const allEventIds = [...sec.eventIds, ...mat.eventIds];
         const linkedEvent = allEventIds
           .map((id) => eventMap.get(id))
@@ -725,11 +949,26 @@ export function buildUnallocatedPool(params: {
           const m = isLast
             ? Math.max(5, mins - chunkMins * (numChunks - 1))
             : chunkMins;
-          const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
+
+          let chunkTitle = baseTitle;
+          if (
+            chunkUnitSlices &&
+            chunkUnitSlices[c] &&
+            chunkUnitSlices[c].length > 0
+          ) {
+            const sliceRangeStr = formatUnitsToRange(
+              chunkUnitSlices[c],
+              prefix,
+            );
+            chunkTitle = `${baseTitle} (${sliceRangeStr})`;
+          } else if (sec.rangeText?.trim()) {
+            chunkTitle = `${baseTitle} (${sec.rangeText.trim()})`;
+          }
+
           pool.push({
             id: `pool_sec_${mat.id}_${sec.id}_${c}`,
             date: targetDate >= todayKey ? targetDate : todayKey,
-            title: `${baseTitle}${titleSuffix}`,
+            title: chunkTitle,
             subject: mat.subject,
             materialId: mat.id,
             sectionId: sec.id,
