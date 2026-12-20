@@ -21,12 +21,15 @@ const toKey = (offset = 0) => {
 const daysUntil = (target: string) => Math.max(0, Math.ceil((new Date(target + "T00:00:00").getTime() - new Date(toKey() + "T00:00:00").getTime()) / 86400000));
 
 export function HomeView() {
-  const { tasks, events, materials, logs, activeProfile, capacityProfiles, addTask, toggleTaskCompleted, deleteTask, updateMaterialSection, planMode } = useStudyStore();
+  const { tasks, events, materials, logs, activeProfile, capacityProfiles, addTask, toggleTaskCompleted, deleteTask, updateMaterialSection, planMode, addEvent, updateEvent } = useStudyStore();
   const [title, setTitle] = useState("");
   const [minutes, setMinutes] = useState(30);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [modalTask, setModalTask] = useState<StudyTask | null>(null);
   const [editingLog, setEditingLog] = useState<StudyLog | null>(null);
+  const [isEditingMajorGoal, setIsEditingMajorGoal] = useState(false);
+  const [goalTitle, setGoalTitle] = useState("");
+  const [goalDate, setGoalDate] = useState("");
 
   const todayKey = toKey(0);
   const todayWeekday = WEEKDAY_KEYS[new Date().getDay()];
@@ -79,6 +82,23 @@ export function HomeView() {
     setLogModalOpen(true);
   };
 
+  const handleStartEditGoal = () => {
+    setGoalTitle(majorGoal ? majorGoal.title : "");
+    setGoalDate(majorGoal ? majorGoal.targetDate : todayKey);
+    setIsEditingMajorGoal(true);
+  };
+
+  const handleSaveGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!goalTitle.trim() || !goalDate) return;
+    if (majorGoal) {
+      updateEvent(majorGoal.id, { title: goalTitle.trim(), targetDate: goalDate });
+    } else {
+      addEvent({ title: goalTitle.trim(), type: "admission", targetDate: goalDate, isArchived: false });
+    }
+    setIsEditingMajorGoal(false);
+  };
+
   return (
     <div className="space-y-4">
       <section className="flex items-center justify-between gap-2 rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 px-4 py-2.5">
@@ -112,11 +132,59 @@ export function HomeView() {
           )}
         </div>
         <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4">
-          <p className="text-[11px] font-bold text-amber-500">大目標カウントダウン（仮）</p>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <p className="text-sm font-black truncate">{majorGoal ? majorGoal.title : "共通テスト（例）"}</p>
-            <span className="text-sm font-black text-amber-500 shrink-0">{majorGoal ? `あと ${daysUntil(majorGoal.targetDate)} 日` : "未設定"}</span>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold text-amber-500">大目標カウントダウン</p>
+            {!isEditingMajorGoal && (
+              <button
+                type="button"
+                onClick={handleStartEditGoal}
+                className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:opacity-80 p-0.5 cursor-pointer flex items-center gap-1"
+                title="大目標を編集"
+              >
+                <i className="fa-solid fa-pen text-[10px]"></i>
+                <span>編集</span>
+              </button>
+            )}
           </div>
+          {isEditingMajorGoal ? (
+            <form onSubmit={handleSaveGoal} className="mt-2 space-y-2">
+              <input
+                type="text"
+                value={goalTitle}
+                onChange={(e) => setGoalTitle(e.target.value)}
+                placeholder="目標名（例: 共通テスト）"
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#181d2c] border border-amber-500/30 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                autoFocus
+              />
+              <input
+                type="date"
+                value={goalDate}
+                onChange={(e) => setGoalDate(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#181d2c] border border-amber-500/30 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+              />
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingMajorGoal(false)}
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-500/10 cursor-pointer"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="submit"
+                  disabled={!goalTitle.trim() || !goalDate}
+                  className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  保存
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="mt-1 flex items-baseline justify-between gap-2 cursor-pointer group" onClick={handleStartEditGoal}>
+              <p className="text-sm font-black truncate group-hover:underline">{majorGoal ? majorGoal.title : "共通テスト（例）"}</p>
+              <span className="text-sm font-black text-amber-500 shrink-0">{majorGoal ? `あと ${daysUntil(majorGoal.targetDate)} 日` : "未設定"}</span>
+            </div>
+          )}
         </div>
       </section>
 
