@@ -998,6 +998,63 @@ ${itemsSummary}`;
                   </select>
                 </div>
               )}
+              {/* 期間ワンクリック・プリセットボタン */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80">
+                <span className="text-[10px] font-bold text-slate-400">
+                  期間プリセット:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = filterStartDate || todayKey;
+                    setFilterStartDate(base);
+                    setFilterEndDate(addDaysKey(base, 7));
+                  }}
+                  className="px-2 py-1 rounded-md bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                >
+                  今日〜7日間
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = filterStartDate || todayKey;
+                    setFilterStartDate(base);
+                    setFilterEndDate(addDaysKey(base, 14));
+                  }}
+                  className="px-2 py-1 rounded-md bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                >
+                  今日〜14日間
+                </button>
+                {events
+                  .filter((ev) => ev.targetDate >= todayKey)
+                  .slice(0, 3)
+                  .map((ev) => {
+                    const parts = ev.targetDate.split("-");
+                    const mmdd =
+                      parts.length === 3
+                        ? `${parts[1]}/${parts[2]}`
+                        : ev.targetDate;
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => {
+                          if (
+                            filterStartDate &&
+                            ev.targetDate < filterStartDate
+                          ) {
+                            setFilterStartDate(todayKey);
+                          }
+                          setFilterEndDate(ev.targetDate);
+                        }}
+                        className="px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/50 text-[10px] font-bold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition cursor-pointer truncate max-w-[180px]"
+                        title={`〜 ${ev.title}（${mmdd}）までをセット`}
+                      >
+                        〜 {ev.title}（{mmdd}）まで
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
 
             {/* 4. 入力欄のプレースホルダーと補足で、指示例（日程移動・時間調整・削除/分割）と「反映前に Before / After プレビューで確認できる」ことを示す */}
