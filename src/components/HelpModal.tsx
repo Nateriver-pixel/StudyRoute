@@ -51,7 +51,7 @@ const BASIC_STEPS = [
   {
     step: "3",
     title: "計画生成・ログ記録",
-    desc: "「ホーム」で今日の計画を確認し、タイマーや手入力で学習ログを記録します。",
+    desc: "自動計画生成で開始日（冬休み初日など）を指定でき、60分超のタスクは複数日に分割されます。「ホーム」で今日の計画を確認し、ログを記録します。",
   },
 ];
 
@@ -244,6 +244,24 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
           )}
           {activeTab === "other" && (
             <>
+              <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                <p className="font-bold text-slate-900 dark:text-white">
+                  <i className="fa-solid fa-calendar-week text-indigo-500 mr-1.5 text-[11px]"></i>
+                  自動計画生成・週間カレンダー
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  自動計画生成は開始日を指定でき（冬休み初日など）、60分を超えるタスクは複数日に分割して負荷が分散されます。週間カレンダーでは1日4件以上のタスクは折りたたまれ、必要に応じて展開できます。
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                <p className="font-bold text-slate-900 dark:text-white">
+                  <i className="fa-solid fa-wand-magic-sparkles text-indigo-500 mr-1.5 text-[11px]"></i>
+                  骨組み作成（相談）・AI微調整（リルート）
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  骨組み作成は一括登録後に「計画を生成してカレンダーに反映」でタスクへ反映でき、過去の相談履歴も折りたたみ式で確認できます。AI微調整は対象期間・教科で絞り込んで相談でき、適用前の追加／削除プレビュー確認と1回分の「直前の状態に戻す（Undo）」ができます。
+                </p>
+              </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
                   <i className="fa-solid fa-stopwatch text-indigo-500 mr-1.5 text-[11px]"></i>
