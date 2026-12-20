@@ -196,21 +196,6 @@ export function normalizeAndEnforcePlan(
       });
       remainingCapacity -= roundMinutes(candidate.estimatedMinutes);
     }
-
-    // それでもまだ60分以上余っていてプールが空の場合、既存の復習・基礎固めタスクを自動生成して補充
-    while (remainingCapacity >= 60) {
-      const fillMins = Math.min(60, remainingCapacity);
-      dayTasks.push({
-        id: `fill_auto_${dateKey}_${seq++}`,
-        date: dateKey,
-        title: "基礎固め・重要事項の復習",
-        subject: "other",
-        estimatedMinutes: roundMinutes(fillMins),
-        isCompleted: false,
-        isBufferSlot: true,
-      });
-      remainingCapacity -= roundMinutes(fillMins);
-    }
   }
 
   // 再びフラットな配列に戻してソート
