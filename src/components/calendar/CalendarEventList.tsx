@@ -75,7 +75,8 @@ export function CalendarEventList({
             className={`fa-solid ${isOpen ? "fa-chevron-up" : "fa-chevron-down"} text-[10px]`}
           ></i>
           <span>
-            イベント一覧 ({sortedEvents.length}) / 休み一覧 ({sortedBreaks.length})
+            イベント一覧 ({sortedEvents.length}) / 休み一覧 (
+            {sortedBreaks.length})
           </span>
         </div>
         <button

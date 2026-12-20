@@ -14,6 +14,7 @@ import {
 import { BreakFormModal } from "./BreakFormModal";
 import { UnderstandingButtons } from "./UnderstandingButtons";
 import { CalendarEventList } from "./calendar/CalendarEventList";
+import { DayDetailModal } from "./calendar/DayDetailModal";
 import {
   fetchJapaneseHolidays,
   getCachedHolidays,
@@ -129,6 +130,9 @@ export function CalendarView() {
     Record<string, boolean>
   >({});
   const [isEventListOpen, setIsEventListOpen] = useState(false);
+  const [selectedDetailDate, setSelectedDetailDate] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     let active = true;
@@ -492,6 +496,15 @@ export function CalendarView() {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     setCursorDate(d);
+  };
+  const handleViewWeek = (dateKey: string) => {
+    const parts = dateKey.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      const d = new Date(parts[0], parts[1] - 1, parts[2]);
+      d.setHours(0, 0, 0, 0);
+      setCursorDate(d);
+      setMode("week");
+    }
   };
   const openAddModal = (dateKey: string) => {
     setEditingEvent(null);
@@ -937,7 +950,7 @@ export function CalendarView() {
                 return (
                   <div
                     key={c.key}
-                    onClick={() => openAddModal(c.key)}
+                    onClick={() => setSelectedDetailDate(c.key)}
                     className={`min-h-[82px] rounded-lg border p-1.5 flex flex-col gap-1 transition cursor-pointer ${getCellBaseBg(c.weekday, isToday, isHoliday, dayBreaks)}`}
                   >
                     <div className="flex items-center justify-between gap-1">
@@ -1053,7 +1066,6 @@ export function CalendarView() {
         onDeleteBreak={handleDeleteBreak}
       />
 
-
       <EventFormModal
         open={modalOpen}
         editingEvent={editingEvent}
@@ -1076,6 +1088,38 @@ export function CalendarView() {
         onCreateEvent={addEvent}
         onUpdateEvent={updateEvent}
         onDeleteEvent={deleteEvent}
+      />
+
+      <DayDetailModal
+        open={Boolean(selectedDetailDate)}
+        dateKey={selectedDetailDate}
+        holidayName={
+          selectedDetailDate ? holidays[selectedDetailDate] : undefined
+        }
+        events={
+          selectedDetailDate ? (eventsByDate.get(selectedDetailDate) ?? []) : []
+        }
+        breaks={selectedDetailDate ? getBreaksForDate(selectedDetailDate) : []}
+        tasks={
+          selectedDetailDate ? (tasksByDate.get(selectedDetailDate) ?? []) : []
+        }
+        materials={materials}
+        homeworks={homeworks}
+        onClose={() => setSelectedDetailDate(null)}
+        onToggleTaskCompleted={toggleTaskCompleted}
+        onAddEvent={(dateKey) => {
+          setSelectedDetailDate(null);
+          openAddModal(dateKey);
+        }}
+        onEditEvent={(ev) => {
+          setSelectedDetailDate(null);
+          openEditModal(ev);
+        }}
+        onEditBreak={(brk) => {
+          setSelectedDetailDate(null);
+          openEditBreakModal(brk);
+        }}
+        onViewWeek={handleViewWeek}
       />
     </div>
   );
