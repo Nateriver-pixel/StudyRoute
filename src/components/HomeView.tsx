@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { useStudyStore, type WeekdayKey } from "../store/useStudyStore";
-import type { StudyEvent, StudyLog, StudyTask, Subject } from "../types/schemas";
+import type {
+  StudyEvent,
+  StudyLog,
+  StudyTask,
+  Subject,
+} from "../types/schemas";
 import { getStudyStreak } from "../utils/analytics";
 import { pickReviewCandidates } from "../utils/reviewPicker";
 import { EVENT_TYPE_LABELS, EventFormModal } from "./EventFormModal";

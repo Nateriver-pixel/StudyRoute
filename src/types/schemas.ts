@@ -1,9 +1,24 @@
 import { z } from "zod";
 
-export const SubjectSchema = z.enum(["english", "math", "japanese", "science", "social", "info", "other"]);
+export const SubjectSchema = z.enum([
+  "english",
+  "math",
+  "japanese",
+  "science",
+  "social",
+  "info",
+  "other",
+]);
 export type Subject = z.infer<typeof SubjectSchema>;
 
-export const MaterialUnitSchema = z.enum(["page", "question", "example", "word", "section", "minute"]);
+export const MaterialUnitSchema = z.enum([
+  "page",
+  "question",
+  "example",
+  "word",
+  "section",
+  "minute",
+]);
 export type MaterialUnit = z.infer<typeof MaterialUnitSchema>;
 
 export const UnderstandingSchema = z.enum(["perfect", "ok", "shaky", "ng"]);
@@ -94,6 +109,19 @@ export const StudyEventSchema = z.object({
 });
 export type StudyEvent = z.infer<typeof StudyEventSchema>;
 
+export const StudyBreakKindSchema = z.enum(["school_holiday", "long_break"]);
+export type StudyBreakKind = z.infer<typeof StudyBreakKindSchema>;
+
+export const StudyBreakSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  startDate: z.string(),
+  endDate: z.string(),
+  kind: StudyBreakKindSchema,
+  linkedEventId: z.string().optional(),
+});
+export type StudyBreak = z.infer<typeof StudyBreakSchema>;
+
 export const HomeworkSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -135,6 +163,8 @@ export const DayCapacitySchema = z.object({
     sun: z.number().min(0),
   }),
   overrides: z.record(z.string(), z.number().min(0)).default({}),
-  bufferWeekdays: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).default(["sun"]),
+  bufferWeekdays: z
+    .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
+    .default(["sun"]),
 });
 export type DayCapacity = z.infer<typeof DayCapacitySchema>;

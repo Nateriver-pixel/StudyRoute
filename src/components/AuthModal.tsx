@@ -137,7 +137,9 @@ export function AuthModal({
       setStatusMsg(
         getAuthErrorMessage(
           e,
-          authMode === "register" ? "新規登録に失敗しました。" : "ログインに失敗しました。",
+          authMode === "register"
+            ? "新規登録に失敗しました。"
+            : "ログインに失敗しました。",
         ),
       );
     }
@@ -309,7 +311,9 @@ export function AuthModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={
-                  authMode === "register" ? "パスワード（6文字以上）" : "パスワード"
+                  authMode === "register"
+                    ? "パスワード（6文字以上）"
+                    : "パスワード"
                 }
                 className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-[#1a2030] border border-slate-200 dark:border-slate-800"
               />

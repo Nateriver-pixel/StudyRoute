@@ -5,6 +5,7 @@ import {
   DayCapacitySchema,
   HomeworkSchema,
   MaterialSchema,
+  StudyBreakSchema,
   StudyEventSchema,
   StudyLogSchema,
   StudyTaskSchema,
@@ -12,6 +13,7 @@ import {
   type Homework,
   type Material,
   type MaterialSection,
+  type StudyBreak,
   type StudyEvent,
   type StudyLog,
   type StudyTask,
@@ -25,6 +27,7 @@ export type WeekdayKey = keyof DayCapacity["weekdayMinutes"];
 const BackupPayloadSchema = z.object({
   materials: z.array(MaterialSchema),
   events: z.array(StudyEventSchema),
+  breaks: z.array(StudyBreakSchema).optional(),
   homeworks: z.array(HomeworkSchema),
   tasks: z.array(StudyTaskSchema),
   logs: z.array(StudyLogSchema),
@@ -76,6 +79,7 @@ const genId = (p: string) =>
 export interface StudyStoreState {
   materials: Material[];
   events: StudyEvent[];
+  breaks: StudyBreak[];
   homeworks: Homework[];
   tasks: StudyTask[];
   logs: StudyLog[];
@@ -99,9 +103,13 @@ export interface StudyStoreState {
   ) => void;
   deleteMaterialSection: (materialId: string, sectionId: string) => void;
 
-  addEvent: (input: Omit<StudyEvent, "id">) => void;
+  addEvent: (input: Omit<StudyEvent, "id">) => string;
   updateEvent: (id: string, patch: Partial<Omit<StudyEvent, "id">>) => void;
   deleteEvent: (id: string) => void;
+
+  addBreak: (input: Omit<StudyBreak, "id">) => string;
+  updateBreak: (id: string, patch: Partial<Omit<StudyBreak, "id">>) => void;
+  deleteBreak: (id: string) => void;
 
   addHomework: (input: Omit<Homework, "id" | "createdAt">) => void;
   updateHomework: (id: string, patch: Partial<Omit<Homework, "id">>) => void;
@@ -148,6 +156,7 @@ export const useStudyStore = create<StudyStoreState>()(
     (set) => ({
       materials: [],
       events: [],
+      breaks: [],
       homeworks: [],
       tasks: [],
       logs: [],
@@ -214,14 +223,34 @@ export const useStudyStore = create<StudyStoreState>()(
           ),
         })),
 
-      addEvent: (input) =>
-        set((s) => ({ events: [...s.events, { ...input, id: genId("evt") }] })),
+      addEvent: (input) => {
+        const id = genId("evt");
+        set((s) => ({ events: [...s.events, { ...input, id }] }));
+        return id;
+      },
       updateEvent: (id, patch) =>
         set((s) => ({
           events: s.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
         })),
       deleteEvent: (id) =>
-        set((s) => ({ events: s.events.filter((e) => e.id !== id) })),
+        set((s) => ({
+          events: s.events.filter((e) => e.id !== id),
+          breaks: s.breaks.map((b) =>
+            b.linkedEventId === id ? { ...b, linkedEventId: undefined } : b,
+          ),
+        })),
+
+      addBreak: (input) => {
+        const id = genId("brk");
+        set((s) => ({ breaks: [...s.breaks, { ...input, id }] }));
+        return id;
+      },
+      updateBreak: (id, patch) =>
+        set((s) => ({
+          breaks: s.breaks.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+        })),
+      deleteBreak: (id) =>
+        set((s) => ({ breaks: s.breaks.filter((b) => b.id !== id) })),
 
       addHomework: (input) =>
         set((s) => ({
@@ -375,6 +404,7 @@ export const useStudyStore = create<StudyStoreState>()(
         set({
           materials: parsed.data.materials,
           events: parsed.data.events,
+          breaks: parsed.data.breaks ?? [],
           homeworks: parsed.data.homeworks,
           tasks: parsed.data.tasks,
           logs: parsed.data.logs,

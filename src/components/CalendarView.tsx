@@ -1,7 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
-import type { StudyEvent } from "../types/schemas";
-import { EVENT_PRIORITY_LABELS, EVENT_TYPE_LABELS, EventFormModal } from "./EventFormModal";
+import type { StudyBreak, StudyEvent } from "../types/schemas";
+import {
+  EVENT_PRIORITY_LABELS,
+  EVENT_TYPE_LABELS,
+  EventFormModal,
+} from "./EventFormModal";
+import { BREAK_KIND_LABELS, BreakFormModal } from "./BreakFormModal";
+import {
+  fetchJapaneseHolidays,
+  getCachedHolidays,
+  type HolidayMap,
+} from "../utils/holidays";
 
 const toKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -9,7 +19,9 @@ const toKey = (d: Date) =>
 const normalizeDateKey = (raw: string | undefined | null): string => {
   if (!raw) return "";
   const match = raw.trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-  return match ? `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}` : raw.trim();
+  return match
+    ? `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`
+    : raw.trim();
 };
 
 const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
@@ -18,20 +30,40 @@ const EVENT_TYPE_BADGE: Record<StudyEvent["type"], string> = {
   exam: "bg-rose-500/15 text-rose-500 dark:text-rose-400 border-rose-500/30",
   mock: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
   eiken: "bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30",
-  vacation_end: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
-  admission: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30",
-  other: "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30",
+  vacation_end:
+    "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+  admission:
+    "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30",
+  other:
+    "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30",
 };
 
-const PRIORITY_BADGE: Record<NonNullable<StudyEvent["manualPriority"]>, string> = {
+const PRIORITY_BADGE: Record<
+  NonNullable<StudyEvent["manualPriority"]>,
+  string
+> = {
   high: "bg-rose-500/15 text-rose-500",
   medium: "bg-amber-500/15 text-amber-500",
   low: "bg-slate-500/15 text-slate-400",
 };
 
 export function CalendarView() {
-  const { tasks, events, addEvent, updateEvent, deleteEvent } = useStudyStore();
+  const {
+    tasks,
+    events,
+    breaks,
+    addEvent,
+    updateEvent,
+    deleteEvent,
+    addBreak,
+    updateBreak,
+    deleteBreak,
+  } = useStudyStore();
   const [mode, setMode] = useState<"week" | "month">("week");
+  const [listTab, setListTab] = useState<"events" | "breaks">("events");
+  const [holidays, setHolidays] = useState<HolidayMap>(() =>
+    getCachedHolidays(),
+  );
   const [cursorDate, setCursorDate] = useState(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -40,6 +72,19 @@ export function CalendarView() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<StudyEvent | null>(null);
   const [modalInitialDate, setModalInitialDate] = useState("");
+  const [breakModalOpen, setBreakModalOpen] = useState(false);
+  const [editingBreak, setEditingBreak] = useState<StudyBreak | null>(null);
+  const [breakModalInitialDate, setBreakModalInitialDate] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetchJapaneseHolidays().then((data) => {
+      if (active) setHolidays(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const todayKey = useMemo(() => toKey(new Date()), []);
   const year = cursorDate.getFullYear();
@@ -70,9 +115,31 @@ export function CalendarView() {
   }, [tasks]);
 
   const sortedEvents = useMemo(
-    () => [...events].sort((a, b) => normalizeDateKey(a.targetDate).localeCompare(normalizeDateKey(b.targetDate))),
+    () =>
+      [...events].sort((a, b) =>
+        normalizeDateKey(a.targetDate).localeCompare(
+          normalizeDateKey(b.targetDate),
+        ),
+      ),
     [events],
   );
+
+  const sortedBreaks = useMemo(
+    () =>
+      [...breaks].sort((a, b) =>
+        normalizeDateKey(a.startDate).localeCompare(
+          normalizeDateKey(b.startDate),
+        ),
+      ),
+    [breaks],
+  );
+
+  const getBreaksForDate = (dateKey: string) =>
+    breaks.filter((b) => {
+      const s = normalizeDateKey(b.startDate);
+      const e = normalizeDateKey(b.endDate) || s;
+      return dateKey >= s && dateKey <= e;
+    });
 
   const weekDays = useMemo(() => {
     const start = new Date(cursorDate);
@@ -80,7 +147,13 @@ export function CalendarView() {
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
-      return { key: toKey(d), weekday: d.getDay(), label: WEEKDAY_LABELS[d.getDay()], month: d.getMonth() + 1, num: d.getDate() };
+      return {
+        key: toKey(d),
+        weekday: d.getDay(),
+        label: WEEKDAY_LABELS[d.getDay()],
+        month: d.getMonth() + 1,
+        num: d.getDate(),
+      };
     });
   }, [cursorDate]);
 
@@ -104,22 +177,101 @@ export function CalendarView() {
     return `${year}年 ${month + 1}月`;
   }, [mode, year, month, weekDays]);
 
-  const goPrev = () => setCursorDate((prev) => { const n = new Date(prev); mode === "week" ? n.setDate(n.getDate() - 7) : n.setMonth(n.getMonth() - 1); return n; });
-  const goNext = () => setCursorDate((prev) => { const n = new Date(prev); mode === "week" ? n.setDate(n.getDate() + 7) : n.setMonth(n.getMonth() + 1); return n; });
-  const goToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); setCursorDate(d); };
-  const openAddModal = (dateKey: string) => { setEditingEvent(null); setModalInitialDate(dateKey); setModalOpen(true); };
-  const openEditModal = (ev: StudyEvent) => { setEditingEvent(ev); setModalInitialDate(normalizeDateKey(ev.targetDate)); setModalOpen(true); };
+  const goPrev = () =>
+    setCursorDate((prev) => {
+      const n = new Date(prev);
+      mode === "week"
+        ? n.setDate(n.getDate() - 7)
+        : n.setMonth(n.getMonth() - 1);
+      return n;
+    });
+  const goNext = () =>
+    setCursorDate((prev) => {
+      const n = new Date(prev);
+      mode === "week"
+        ? n.setDate(n.getDate() + 7)
+        : n.setMonth(n.getMonth() + 1);
+      return n;
+    });
+  const goToday = () => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    setCursorDate(d);
+  };
+  const openAddModal = (dateKey: string) => {
+    setEditingEvent(null);
+    setModalInitialDate(dateKey);
+    setModalOpen(true);
+  };
+  const openEditModal = (ev: StudyEvent) => {
+    setEditingEvent(ev);
+    setModalInitialDate(normalizeDateKey(ev.targetDate));
+    setModalOpen(true);
+  };
   const handleDeleteEvent = (ev: StudyEvent) => {
-    if (window.confirm(`イベント「${ev.title}」（${normalizeDateKey(ev.targetDate)}）を削除しますか？`)) deleteEvent(ev.id);
+    if (
+      window.confirm(
+        `イベント「${ev.title}」（${normalizeDateKey(ev.targetDate)}）を削除しますか？`,
+      )
+    )
+      deleteEvent(ev.id);
   };
 
-  const getWeekdayTextColor = (weekday: number) =>
-    weekday === 0 ? "text-rose-500 dark:text-rose-400" : weekday === 6 ? "text-sky-500 dark:text-sky-400" : "text-slate-500 dark:text-slate-400";
+  const openAddBreakModal = (dateKey: string) => {
+    setEditingBreak(null);
+    setBreakModalInitialDate(dateKey);
+    setBreakModalOpen(true);
+  };
+  const openEditBreakModal = (brk: StudyBreak) => {
+    setEditingBreak(brk);
+    setBreakModalInitialDate(normalizeDateKey(brk.startDate));
+    setBreakModalOpen(true);
+  };
+  const handleDeleteBreak = (brk: StudyBreak) => {
+    const range =
+      brk.endDate && brk.endDate !== brk.startDate
+        ? `${brk.startDate} 〜 ${brk.endDate}`
+        : brk.startDate;
+    if (!window.confirm(`休み「${brk.title}」（${range}）を削除しますか？`)) {
+      return;
+    }
+    if (brk.linkedEventId) {
+      const linked = events.find((e) => e.id === brk.linkedEventId);
+      if (
+        linked &&
+        window.confirm(
+          `紐付いている締切イベント「${linked.title}」も一緒に削除しますか？\n\n「OK」: イベントも削除\n「キャンセル」: イベントは残す`,
+        )
+      ) {
+        deleteEvent(linked.id);
+      }
+    }
+    deleteBreak(brk.id);
+  };
 
-  const getCellBaseBg = (weekday: number, isToday: boolean) => {
-    if (isToday) return "bg-indigo-600/10 border-indigo-500 ring-1 ring-indigo-500/40";
-    if (weekday === 0) return "bg-rose-50/70 dark:bg-rose-950/20 border-rose-200/70 dark:border-rose-900/40 hover:border-rose-400/60";
-    if (weekday === 6) return "bg-sky-50/70 dark:bg-sky-950/20 border-sky-200/70 dark:border-sky-900/40 hover:border-sky-400/60";
+  const getWeekdayTextColor = (weekday: number, isHoliday = false) =>
+    weekday === 0 || isHoliday
+      ? "text-rose-500 dark:text-rose-400"
+      : weekday === 6
+        ? "text-sky-500 dark:text-sky-400"
+        : "text-slate-500 dark:text-slate-400";
+
+  const getCellBaseBg = (
+    weekday: number,
+    isToday: boolean,
+    isHoliday = false,
+    dayBreaks: StudyBreak[] = [],
+  ) => {
+    if (isToday)
+      return "bg-indigo-600/10 border-indigo-500 ring-1 ring-indigo-500/40";
+    if (dayBreaks.some((b) => b.kind === "long_break"))
+      return "bg-cyan-50/80 dark:bg-cyan-950/25 border-cyan-300/70 dark:border-cyan-800/50 hover:border-cyan-400/80";
+    if (dayBreaks.some((b) => b.kind === "school_holiday"))
+      return "bg-emerald-50/80 dark:bg-emerald-950/25 border-emerald-300/70 dark:border-emerald-800/50 hover:border-emerald-400/80";
+    if (weekday === 0 || isHoliday)
+      return "bg-rose-50/70 dark:bg-rose-950/20 border-rose-200/70 dark:border-rose-900/40 hover:border-rose-400/60";
+    if (weekday === 6)
+      return "bg-sky-50/70 dark:bg-sky-950/20 border-sky-200/70 dark:border-sky-900/40 hover:border-sky-400/60";
     return "bg-slate-50 dark:bg-[#181d2c] border-slate-200 dark:border-slate-800 hover:border-indigo-400/60";
   };
 
@@ -162,7 +314,15 @@ export function CalendarView() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openAddBreakModal(todayKey)}
+              className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <i className="fa-solid fa-plus text-[10px]"></i>
+              休み登録
+            </button>
             <button
               type="button"
               onClick={() => openAddModal(todayKey)}
@@ -193,16 +353,27 @@ export function CalendarView() {
             {weekDays.map((d) => {
               const list = tasksByDate.get(d.key) ?? [];
               const evs = eventsByDate.get(d.key) ?? [];
+              const dayBreaks = getBreaksForDate(d.key);
+              const holidayName = holidays[d.key];
+              const isHoliday = Boolean(holidayName);
               const isToday = d.key === todayKey;
               return (
                 <div
                   key={d.key}
                   onClick={() => openAddModal(d.key)}
-                  className={`flex gap-3 p-3 rounded-xl border transition cursor-pointer ${getCellBaseBg(d.weekday, isToday)}`}
+                  className={`flex gap-3 p-3 rounded-xl border transition cursor-pointer ${getCellBaseBg(d.weekday, isToday, isHoliday, dayBreaks)}`}
                 >
                   <div className="w-10 text-center shrink-0 flex flex-col items-center">
-                    <div className={`text-[10px] font-bold ${getWeekdayTextColor(d.weekday)}`}>{d.label}</div>
-                    <div className={`text-sm font-black ${isToday ? "text-indigo-500" : getWeekdayTextColor(d.weekday)}`}>{d.num}</div>
+                    <div
+                      className={`text-[10px] font-bold ${getWeekdayTextColor(d.weekday, isHoliday)}`}
+                    >
+                      {d.label}
+                    </div>
+                    <div
+                      className={`text-sm font-black ${isToday ? "text-indigo-500" : getWeekdayTextColor(d.weekday, isHoliday)}`}
+                    >
+                      {d.num}
+                    </div>
                     {isToday && (
                       <span className="mt-0.5 px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[8px] font-black leading-none">
                         今日
@@ -210,35 +381,83 @@ export function CalendarView() {
                     )}
                   </div>
                   <div className="flex-1 min-w-0 space-y-1.5">
+                    {(holidayName || dayBreaks.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {holidayName && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                            {holidayName}
+                          </span>
+                        )}
+                        {dayBreaks.map((brk) => {
+                          const isEnd =
+                            brk.kind === "long_break" &&
+                            normalizeDateKey(brk.endDate) === d.key;
+                          return (
+                            <button
+                              key={brk.id}
+                              type="button"
+                              onClick={(evt) => {
+                                evt.stopPropagation();
+                                openEditBreakModal(brk);
+                              }}
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded border cursor-pointer hover:brightness-110 ${
+                                brk.kind === "long_break"
+                                  ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/35"
+                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                              }`}
+                            >
+                              {brk.title}
+                              {isEnd ? "（最終日）" : ""}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     {evs.map((e) => (
                       <div
                         key={e.id}
-                        onClick={(evt) => { evt.stopPropagation(); openEditModal(e); }}
+                        onClick={(evt) => {
+                          evt.stopPropagation();
+                          openEditModal(e);
+                        }}
                         className={`rounded-lg border px-2.5 py-1.5 text-left transition hover:brightness-110 ${EVENT_TYPE_BADGE[e.type]}`}
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-black">{e.title}</span>
+                          <span className="text-[11px] font-black">
+                            {e.title}
+                          </span>
                           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
                             {EVENT_TYPE_LABELS[e.type]}
                           </span>
                           {e.manualPriority && (
-                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}>
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
+                            >
                               優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
                             </span>
                           )}
                         </div>
                         {e.reflectionMemo && (
-                          <p className="text-[10px] opacity-80 mt-0.5 line-clamp-2">{e.reflectionMemo}</p>
+                          <p className="text-[10px] opacity-80 mt-0.5 line-clamp-2">
+                            {e.reflectionMemo}
+                          </p>
                         )}
                       </div>
                     ))}
                     {list.length === 0 && evs.length === 0 ? (
-                      <p className="text-[11px] text-slate-400">予定なし（クリックで追加）</p>
+                      <p className="text-[11px] text-slate-400">
+                        予定なし（クリックで追加）
+                      </p>
                     ) : (
                       list.map((t) => (
-                        <div key={t.id} className="text-xs font-bold flex justify-between gap-2">
+                        <div
+                          key={t.id}
+                          className="text-xs font-bold flex justify-between gap-2"
+                        >
                           <span className="truncate">{t.title}</span>
-                          <span className="text-[10px] text-slate-500 shrink-0">{t.estimatedMinutes}分</span>
+                          <span className="text-[10px] text-slate-500 shrink-0">
+                            {t.estimatedMinutes}分
+                          </span>
                         </div>
                       ))
                     )}
@@ -251,7 +470,9 @@ export function CalendarView() {
           <div className="space-y-1.5">
             <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold">
               {WEEKDAY_LABELS.map((w, idx) => (
-                <div key={w} className={getWeekdayTextColor(idx)}>{w}</div>
+                <div key={w} className={getWeekdayTextColor(idx)}>
+                  {w}
+                </div>
               ))}
             </div>
             <div className="grid grid-cols-7 gap-1">
@@ -259,30 +480,80 @@ export function CalendarView() {
                 if (!c) return <div key={`e-${i}`} className="min-h-[76px]" />;
                 const count = (tasksByDate.get(c.key) ?? []).length;
                 const evs = eventsByDate.get(c.key) ?? [];
+                const dayBreaks = getBreaksForDate(c.key);
+                const holidayName = holidays[c.key];
+                const isHoliday = Boolean(holidayName);
                 const isToday = c.key === todayKey;
                 return (
                   <div
                     key={c.key}
                     onClick={() => openAddModal(c.key)}
-                    className={`min-h-[76px] rounded-lg border p-1.5 flex flex-col gap-1 transition cursor-pointer ${getCellBaseBg(c.weekday, isToday)}`}
+                    className={`min-h-[82px] rounded-lg border p-1.5 flex flex-col gap-1 transition cursor-pointer ${getCellBaseBg(c.weekday, isToday, isHoliday, dayBreaks)}`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <div className="flex items-center gap-1 min-w-0">
-                        <span className={`text-[10px] font-black ${isToday ? "text-indigo-500" : getWeekdayTextColor(c.weekday)}`}>{c.num}</span>
+                        <span
+                          className={`text-[10px] font-black ${isToday ? "text-indigo-500" : getWeekdayTextColor(c.weekday, isHoliday)}`}
+                        >
+                          {c.num}
+                        </span>
                         {isToday && (
-                          <span className="px-1 py-0.5 rounded bg-indigo-600 text-white text-[8px] font-black leading-none shrink-0">今日</span>
+                          <span className="px-1 py-0.5 rounded bg-indigo-600 text-white text-[8px] font-black leading-none shrink-0">
+                            今日
+                          </span>
                         )}
                       </div>
                       {count > 0 && (
-                        <span className="text-[9px] font-bold px-1 rounded bg-indigo-500/15 text-indigo-500 shrink-0">{count}件</span>
+                        <span className="text-[9px] font-bold px-1 rounded bg-indigo-500/15 text-indigo-500 shrink-0">
+                          {count}件
+                        </span>
                       )}
                     </div>
+                    {(holidayName || dayBreaks.length > 0) && (
+                      <div className="flex flex-col gap-0.5 overflow-hidden">
+                        {holidayName && (
+                          <span
+                            className="truncate text-[8px] font-bold px-1 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                            title={holidayName}
+                          >
+                            {holidayName}
+                          </span>
+                        )}
+                        {dayBreaks.slice(0, 1).map((brk) => {
+                          const isEnd =
+                            brk.kind === "long_break" &&
+                            normalizeDateKey(brk.endDate) === c.key;
+                          return (
+                            <button
+                              key={brk.id}
+                              type="button"
+                              onClick={(evt) => {
+                                evt.stopPropagation();
+                                openEditBreakModal(brk);
+                              }}
+                              className={`w-full text-left truncate text-[8px] font-bold px-1 py-0.5 rounded border cursor-pointer ${
+                                brk.kind === "long_break"
+                                  ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/35"
+                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                              }`}
+                              title={`${brk.title}${isEnd ? "（最終日）" : ""}`}
+                            >
+                              {brk.title}
+                              {isEnd ? " 終" : ""}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     <div className="flex flex-col gap-0.5 overflow-hidden">
                       {evs.slice(0, 2).map((e) => (
                         <button
                           key={e.id}
                           type="button"
-                          onClick={(evt) => { evt.stopPropagation(); openEditModal(e); }}
+                          onClick={(evt) => {
+                            evt.stopPropagation();
+                            openEditModal(e);
+                          }}
                           className={`w-full text-left truncate text-[9px] font-bold px-1 py-0.5 rounded border cursor-pointer hover:brightness-110 ${EVENT_TYPE_BADGE[e.type]}`}
                           title={`${e.title}（${EVENT_TYPE_LABELS[e.type]}）`}
                         >
@@ -290,7 +561,9 @@ export function CalendarView() {
                         </button>
                       ))}
                       {evs.length > 2 && (
-                        <span className="text-[9px] font-bold text-slate-400 px-0.5">+{evs.length - 2}件</span>
+                        <span className="text-[9px] font-bold text-slate-400 px-0.5">
+                          +{evs.length - 2}件
+                        </span>
                       )}
                     </div>
                   </div>
@@ -302,24 +575,54 @@ export function CalendarView() {
       </div>
 
       <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-black flex items-center gap-2">
-            <i className="fa-solid fa-list-check text-indigo-500"></i>
-            登録済みイベント一覧（期限順）
-            <span className="text-[11px] font-bold text-slate-500">
-              {sortedEvents.length}件
-            </span>
-          </h3>
-          <button
-            type="button"
-            onClick={() => openAddModal(todayKey)}
-            className="text-xs font-bold text-indigo-500 hover:text-indigo-400 cursor-pointer"
-          >
-            ＋ 追加
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#181d2c] p-0.5 border border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setListTab("events")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                listTab === "events"
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              }`}
+            >
+              <i className="fa-solid fa-list-check text-[10px]"></i>
+              イベント一覧 ({sortedEvents.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setListTab("breaks")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                listTab === "breaks"
+                  ? "bg-cyan-600 text-white"
+                  : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              }`}
+            >
+              <i className="fa-solid fa-umbrella-beach text-[10px]"></i>
+              休み一覧 ({sortedBreaks.length})
+            </button>
+          </div>
+          {listTab === "events" ? (
+            <button
+              type="button"
+              onClick={() => openAddModal(todayKey)}
+              className="text-xs font-bold text-indigo-500 hover:text-indigo-400 cursor-pointer"
+            >
+              ＋ イベント追加
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAddBreakModal(todayKey)}
+              className="text-xs font-bold text-cyan-500 hover:text-cyan-400 cursor-pointer"
+            >
+              ＋ 休み登録
+            </button>
+          )}
         </div>
 
-        {sortedEvents.length === 0 ? (
+        {listTab === "events" ? (
+          sortedEvents.length === 0 ? (
           <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">
             登録されているイベントはまだありません。右上の「イベント追加」やカレンダーの日付をクリックして追加できます。
           </div>
@@ -337,12 +640,18 @@ export function CalendarView() {
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-black truncate">{ev.title}</span>
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${EVENT_TYPE_BADGE[ev.type]}`}>
+                      <span className="text-xs font-black truncate">
+                        {ev.title}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${EVENT_TYPE_BADGE[ev.type]}`}
+                      >
                         {EVENT_TYPE_LABELS[ev.type]}
                       </span>
                       {ev.manualPriority && (
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[ev.manualPriority]}`}>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[ev.manualPriority]}`}
+                        >
                           優先:{EVENT_PRIORITY_LABELS[ev.manualPriority]}
                         </span>
                       )}
@@ -352,9 +661,13 @@ export function CalendarView() {
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] font-bold text-slate-500">{normalized}</p>
+                    <p className="text-[11px] font-bold text-slate-500">
+                      {normalized}
+                    </p>
                     {ev.reflectionMemo && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">{ev.reflectionMemo}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                        {ev.reflectionMemo}
+                      </p>
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -378,6 +691,70 @@ export function CalendarView() {
               );
             })}
           </div>
+        )
+        ) : sortedBreaks.length === 0 ? (
+          <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">
+            登録されている休みはまだありません。右上の「休み登録」から学校休みや長期休みを追加できます。
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {sortedBreaks.map((brk) => {
+              const s = normalizeDateKey(brk.startDate);
+              const e = normalizeDateKey(brk.endDate) || s;
+              const range = s === e ? s : `${s} 〜 ${e}`;
+              const linked = brk.linkedEventId
+                ? events.find((ev) => ev.id === brk.linkedEventId)
+                : null;
+              return (
+                <div
+                  key={brk.id}
+                  className="flex items-start justify-between gap-3 p-3 rounded-xl border bg-slate-50 dark:bg-[#181d2c] border-slate-200 dark:border-slate-800"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-black truncate">
+                        {brk.title}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                          brk.kind === "long_break"
+                            ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/35"
+                            : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                        }`}
+                      >
+                        {BREAK_KIND_LABELS[brk.kind]}
+                      </span>
+                      {linked && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                          締切連携: {linked.title}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-bold text-slate-500">
+                      {range}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditBreakModal(brk)}
+                      className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-600 dark:text-cyan-400 text-[11px] font-bold cursor-pointer"
+                    >
+                      編集
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBreak(brk)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                      aria-label={`${brk.title}を削除`}
+                    >
+                      <i className="fa-solid fa-trash text-xs"></i>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </section>
 
@@ -389,6 +766,20 @@ export function CalendarView() {
         onCreate={addEvent}
         onUpdate={updateEvent}
         onDelete={deleteEvent}
+      />
+
+      <BreakFormModal
+        open={breakModalOpen}
+        editingBreak={editingBreak}
+        initialDate={breakModalInitialDate}
+        events={events}
+        onClose={() => setBreakModalOpen(false)}
+        onCreateBreak={addBreak}
+        onUpdateBreak={updateBreak}
+        onDeleteBreak={deleteBreak}
+        onCreateEvent={addEvent}
+        onUpdateEvent={updateEvent}
+        onDeleteEvent={deleteEvent}
       />
     </div>
   );
