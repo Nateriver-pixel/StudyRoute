@@ -60,6 +60,10 @@ const UNDERSTANDING_OPTS: {
     activeCls: "bg-rose-500 text-white border-rose-500",
   },
 ];
+const getTodayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const fmtDate = (ts?: number) =>
   ts ? `${new Date(ts).getMonth() + 1}/${new Date(ts).getDate()}` : null;
 const fmtSectionRange = (s: MaterialSection) =>
@@ -99,6 +103,7 @@ export function MaterialsView() {
     addMaterialSection,
     updateMaterialSection,
     deleteMaterialSection,
+    addHomework,
     toggleHomeworkDone,
     deleteHomework,
   } = useStudyStore();
@@ -122,8 +127,68 @@ export function MaterialsView() {
     Record<string, boolean>
   >({});
   const [hwModalOpen, setHwModalOpen] = useState(false);
+  const [hwManualOpen, setHwManualOpen] = useState(false);
+  const [hwTitle, setHwTitle] = useState("");
+  const [hwSubjectName, setHwSubjectName] = useState<MasterSubject | "">("");
+  const [hwDueMode, setHwDueMode] = useState<string>("__manual__");
+  const [hwDueDate, setHwDueDate] = useState("");
+  const [hwMemo, setHwMemo] = useState("");
+  const [hwError, setHwError] = useState<string | null>(null);
   const [tocMaterialId, setTocMaterialId] = useState<string | null>(null);
   const [examModalOpen, setExamModalOpen] = useState(false);
+
+  const openManualHw = () => {
+    if (hwManualOpen) {
+      setHwManualOpen(false);
+      return;
+    }
+    if (activeEvents.length > 0) {
+      setHwDueMode(activeEvents[0].id);
+      setHwDueDate("");
+    } else {
+      setHwDueMode("__manual__");
+      setHwDueDate(getTodayKey());
+    }
+    setHwError(null);
+    setHwManualOpen(true);
+  };
+
+  const resetManualHw = () => {
+    setHwTitle("");
+    setHwSubjectName("");
+    setHwDueMode(activeEvents[0]?.id ?? "__manual__");
+    setHwDueDate(activeEvents.length === 0 ? getTodayKey() : "");
+    setHwMemo("");
+    setHwError(null);
+    setHwManualOpen(false);
+  };
+
+  const handleAddHomeworkManual = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = hwTitle.trim();
+    if (!title) {
+      setHwError("宿題名 / 内容を入力してください。");
+      return;
+    }
+    const dueDate =
+      hwDueMode === "__manual__"
+        ? hwDueDate.trim()
+        : (eventMap.get(hwDueMode)?.targetDate ?? "");
+    if (!dueDate) {
+      setHwError("提出期限を選択または入力してください。");
+      return;
+    }
+    addHomework({
+      title,
+      subject: hwSubjectName ? toSubjectCategory(hwSubjectName) : "other",
+      rangeText: hwMemo.trim(),
+      dueDate,
+      estimatedMinutes: 30,
+      isDone: false,
+      priority: "high",
+    });
+    resetManualHw();
+  };
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,18 +215,141 @@ export function MaterialsView() {
   return (
     <div className="space-y-4">
       <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-black flex items-center gap-2">
             <i className="fa-solid fa-clipboard-list text-indigo-500"></i>宿題
           </h2>
-          <button
-            type="button"
-            onClick={() => setHwModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1"
-          >
-            <i className="fa-solid fa-camera"></i>画像から追加
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={openManualHw}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer flex items-center gap-1"
+            >
+              ＋ 手入力で追加
+            </button>
+            <button
+              type="button"
+              onClick={() => setHwModalOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1"
+            >
+              <i className="fa-solid fa-camera"></i>画像から追加
+            </button>
+          </div>
         </div>
+        {hwManualOpen && (
+          <form
+            onSubmit={handleAddHomeworkManual}
+            className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-2"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500">
+                  宿題名 / 内容 <span className="text-rose-500">*</span>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={hwTitle}
+                  onChange={(e) => {
+                    setHwTitle(e.target.value);
+                    if (hwError) setHwError(null);
+                  }}
+                  placeholder="例: WIDE P.40〜42"
+                  className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500">
+                  教科（任意）
+                </span>
+                <select
+                  value={hwSubjectName}
+                  onChange={(e) =>
+                    setHwSubjectName(e.target.value as MasterSubject | "")
+                  }
+                  className="w-full px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                >
+                  <option value="">未選択（その他）</option>
+                  {MASTER_SUBJECTS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500 block">
+                  提出期限 <span className="text-rose-500">*</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={hwDueMode}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setHwDueMode(v);
+                      if (v === "__manual__" && !hwDueDate) {
+                        setHwDueDate(getTodayKey());
+                      }
+                      if (hwError) setHwError(null);
+                    }}
+                    className="flex-1 min-w-[140px] px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                  >
+                    {activeEvents.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.title} ({ev.targetDate})
+                      </option>
+                    ))}
+                    <option value="__manual__">日付を手入力</option>
+                  </select>
+                  {hwDueMode === "__manual__" && (
+                    <input
+                      type="date"
+                      required
+                      value={hwDueDate}
+                      onChange={(e) => {
+                        setHwDueDate(e.target.value);
+                        if (hwError) setHwError(null);
+                      }}
+                      className="px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                    />
+                  )}
+                </div>
+              </div>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500">
+                  メモ（任意）
+                </span>
+                <input
+                  type="text"
+                  value={hwMemo}
+                  onChange={(e) => setHwMemo(e.target.value)}
+                  placeholder="例: 偶数番号のみ"
+                  className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                />
+              </label>
+            </div>
+            {hwError && (
+              <p className="text-[11px] font-bold text-rose-500">{hwError}</p>
+            )}
+            <div className="flex justify-end gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={resetManualHw}
+                className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
+              >
+                追加
+              </button>
+            </div>
+          </form>
+        )}
         {homeworks.length === 0 ? (
           <p className="text-xs text-slate-500 text-center py-2">
             登録されている宿題はありません
