@@ -7,10 +7,7 @@ import type {
   StudyTask,
   Subject,
 } from "../../types/schemas";
-import {
-  EVENT_PRIORITY_LABELS,
-  EVENT_TYPE_LABELS,
-} from "../EventFormModal";
+import { EVENT_PRIORITY_LABELS, EVENT_TYPE_LABELS } from "../EventFormModal";
 
 interface DayDetailModalProps {
   open: boolean;
@@ -412,4 +409,3 @@ export function DayDetailModal({
     </div>
   );
 }
-
