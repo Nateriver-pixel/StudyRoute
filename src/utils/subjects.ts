@@ -1,6 +1,7 @@
 import type { Subject } from "../types/schemas";
 
 export const MASTER_SUBJECTS = [
+  "数I・A",
   "数C",
   "数IIB探求",
   "物理基礎",
@@ -35,6 +36,19 @@ function canonicalize(raw: string): string {
  * エイリアス辞書（正式名・別名・略称 → マスター教科名）
  */
 const SUBJECT_ALIASES: Record<MasterSubject, string[]> = {
+  "数I・A": [
+    "数I・A",
+    "数1A",
+    "数1・A",
+    "数学I・A",
+    "数学1A",
+    "数学1・A",
+    "数I",
+    "数学I",
+    "数学1",
+    "数1",
+    "数ia",
+  ],
   数C: ["数C", "数学C", "数学c", "すうC", "数c", "MathC"],
   数IIB探求: [
     "数IIB探求",
@@ -140,6 +154,7 @@ export function toSubjectCategory(
   master: MasterSubject | null | undefined,
 ): Subject {
   switch (master) {
+    case "数I・A":
     case "数C":
     case "数IIB探求":
       return "math";
