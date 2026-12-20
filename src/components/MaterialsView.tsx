@@ -467,7 +467,8 @@ export function MaterialsView() {
                       </div>
                       <div className="text-[10px] text-slate-500 truncate">
                         {SUBJECTS[h.subject]}
-                        {h.rangeText ? `・${h.rangeText}` : ""}・締切 {h.dueDate}
+                        {h.rangeText ? `・${h.rangeText}` : ""}・締切{" "}
+                        {h.dueDate}
                         {linkedEv ? `（${linkedEv.title}）` : ""}・
                         {h.estimatedMinutes}分
                       </div>

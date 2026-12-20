@@ -30,12 +30,12 @@ export function DeadlineInput({
   );
 
   const linkedEvent = linkedEventId
-    ? events.find((e) => e.id === linkedEventId) ?? null
+    ? (events.find((e) => e.id === linkedEventId) ?? null)
     : null;
 
   const matchedBreak =
     !linkedEvent && dueDate
-      ? sortedBreaks.find((b) => b.endDate === dueDate) ?? null
+      ? (sortedBreaks.find((b) => b.endDate === dueDate) ?? null)
       : null;
 
   const selectedPresetValue = linkedEvent
