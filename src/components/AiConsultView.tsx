@@ -34,23 +34,23 @@ const EVENT_TYPES: StudyEvent["type"][] = [
 
 const QUICK_CONSULT_ITEMS = [
   {
-    title: "今日サボった",
-    desc: "残り分を明日以降に分散",
-    icon: "fa-calendar-xmark text-amber-500",
+    title: "部活や体調で時間が厳しい",
+    desc: "今週の負荷を調整して軽くする",
+    icon: "fa-battery-quarter text-amber-500",
   },
   {
-    title: "時間が1.5倍かかった",
-    desc: "見積もり時間を調整",
-    icon: "fa-clock-rotate-left text-blue-500",
+    title: "ペースを上げて一気に進めたい",
+    desc: "前倒ししてスケジュールを詰める",
+    icon: "fa-bolt text-blue-500",
   },
   {
-    title: "宿題が増えた",
-    desc: "空き枠に割り振る",
-    icon: "fa-book-bookmark text-emerald-500",
+    title: "急な予定・宿題が入った",
+    desc: "空き枠に割り振ってリスケする",
+    icon: "fa-calendar-plus text-emerald-500",
   },
   {
-    title: "イベント優先度を相談",
-    desc: "取り組む順番を見直す",
+    title: "優先度・取り組む順番を見直す",
+    desc: "締切や重要度に応じて並び替える",
     icon: "fa-list-check text-indigo-500",
   },
 ];
