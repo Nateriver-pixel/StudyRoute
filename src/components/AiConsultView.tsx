@@ -168,9 +168,7 @@ export function AiConsultView() {
         if (!target) return false;
         return !target.isCompleted && isInScopeDate(target.date) && isInScopeSubject(target.subject);
       });
-      const excludedScopeCount =
-        (res.tasksToAdd.length - filteredTasksToAdd.length) +
-        (res.taskIdsToRemove.length - filteredTaskIdsToRemove.length);
+      const excludedScopeCount = res.tasksToAdd.length - filteredTasksToAdd.length + (res.taskIdsToRemove.length - filteredTaskIdsToRemove.length);
       setProposal({
         ...res,
         tasksToAdd: filteredTasksToAdd,
@@ -506,9 +504,7 @@ export function AiConsultView() {
                   <div className="space-y-1">
                     <p className="text-slate-400">タスクの追加・削除はありません</p>
                     {Boolean(proposal.excludedScopeCount && proposal.excludedScopeCount > 0) && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        ※ 提案を確認・反映したい場合は、上部の「対象範囲」の日付や教科フィルターを広げて再度お試しください。
-                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">※ 提案を確認・反映したい場合は、上部の「対象範囲」の日付や教科フィルターを広げて再度お試しください。</p>
                     )}
                   </div>
                 ) : (
