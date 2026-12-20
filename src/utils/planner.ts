@@ -274,8 +274,12 @@ export function generateStudyPlan(
           .map((id) => eventMap.get(id))
           .filter((e): e is StudyEvent => Boolean(e))
           .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
+        const miniGoalEventDate = sec.miniGoalEventId
+          ? eventMap.get(sec.miniGoalEventId)?.targetDate
+          : undefined;
         const deadlineKey = isMiniGoalOnly
-          ? sec.miniGoalTargetDate?.trim() ||
+          ? miniGoalEventDate ||
+            sec.miniGoalTargetDate?.trim() ||
             nearestEvent?.targetDate ||
             defaultDeadline
           : (nearestEvent?.targetDate ?? defaultDeadline);

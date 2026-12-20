@@ -92,6 +92,7 @@ function getMaterialProgress(m: Material): {
 export function MaterialsView() {
   const {
     materials,
+    events,
     homeworks,
     addMaterial,
     deleteMaterial,
@@ -101,6 +102,10 @@ export function MaterialsView() {
     toggleHomeworkDone,
     deleteHomework,
   } = useStudyStore();
+  const activeEvents = events
+    .filter((e) => !e.isArchived)
+    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  const eventMap = new Map(events.map((e) => [e.id, e]));
   const [name, setName] = useState("");
   const [subjectName, setSubjectName] = useState<MasterSubject>("数IIB探求");
   const [unit, setUnit] = useState<MaterialUnit>("page");
@@ -111,7 +116,11 @@ export function MaterialsView() {
   const [secMemo, setSecMemo] = useState("");
   const [secExam, setSecExam] = useState(true);
   const [secMiniGoal, setSecMiniGoal] = useState(false);
+  const [secMiniGoalMode, setSecMiniGoalMode] = useState<string>("");
   const [secMiniGoalDate, setSecMiniGoalDate] = useState("");
+  const [manualDateSecIds, setManualDateSecIds] = useState<
+    Record<string, boolean>
+  >({});
   const [hwModalOpen, setHwModalOpen] = useState(false);
   const [tocMaterialId, setTocMaterialId] = useState<string | null>(null);
   const [examModalOpen, setExamModalOpen] = useState(false);
@@ -395,18 +404,45 @@ export function MaterialsView() {
                         ミニ目標
                       </label>
                       {secMiniGoal && (
-                        <input
-                          type="date"
-                          value={secMiniGoalDate}
-                          onChange={(e) => setSecMiniGoalDate(e.target.value)}
-                          title="ミニ目標の目標日（任意）"
-                          className="px-2 py-1 text-[11px] rounded-lg bg-white dark:bg-[#121622] border border-teal-400/60"
-                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={secMiniGoalMode}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setSecMiniGoalMode(v);
+                              if (v !== "__manual__") setSecMiniGoalDate("");
+                            }}
+                            title="ミニ目標の期限"
+                            className="px-2 py-1 text-[11px] rounded-lg bg-white dark:bg-[#121622] border border-teal-400/60"
+                          >
+                            <option value="">
+                              未指定（直近イベントに自動追従）
+                            </option>
+                            {activeEvents.map((ev) => (
+                              <option key={ev.id} value={ev.id}>
+                                {ev.title} ({ev.targetDate})
+                              </option>
+                            ))}
+                            <option value="__manual__">日付を手入力</option>
+                          </select>
+                          {secMiniGoalMode === "__manual__" && (
+                            <input
+                              type="date"
+                              value={secMiniGoalDate}
+                              onChange={(e) =>
+                                setSecMiniGoalDate(e.target.value)
+                              }
+                              title="ミニ目標の目標日（任意）"
+                              className="px-2 py-1 text-[11px] rounded-lg bg-white dark:bg-[#121622] border border-teal-400/60"
+                            />
+                          )}
+                        </div>
                       )}
                       <button
                         type="button"
                         onClick={() => {
                           if (!secTitle.trim() && !secRange.trim()) return;
+                          const isManual = secMiniGoalMode === "__manual__";
                           addMaterialSection(m.id, {
                             title: secTitle.trim() || secRange.trim(),
                             startUnit: 0,
@@ -415,8 +451,12 @@ export function MaterialsView() {
                             memo: secMemo.trim() || undefined,
                             isExamScope: secExam,
                             isMiniGoal: secMiniGoal,
+                            miniGoalEventId:
+                              secMiniGoal && !isManual && secMiniGoalMode
+                                ? secMiniGoalMode
+                                : undefined,
                             miniGoalTargetDate:
-                              secMiniGoal && secMiniGoalDate.trim()
+                              secMiniGoal && isManual && secMiniGoalDate.trim()
                                 ? secMiniGoalDate.trim()
                                 : undefined,
                             estimatedMinutes: 30,
@@ -427,6 +467,7 @@ export function MaterialsView() {
                           setSecRange("");
                           setSecMemo("");
                           setSecMiniGoal(false);
+                          setSecMiniGoalMode("");
                           setSecMiniGoalDate("");
                         }}
                         className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold cursor-pointer"
@@ -448,6 +489,16 @@ export function MaterialsView() {
                       s.updatedAt ?? s.lastStudiedAt,
                     );
                     const rangeLabel = fmtSectionRange(s);
+                    const linkedMiniGoalEvent = s.miniGoalEventId
+                      ? eventMap.get(s.miniGoalEventId)
+                      : undefined;
+                    const miniGoalSelectValue = linkedMiniGoalEvent
+                      ? linkedMiniGoalEvent.id
+                      : manualDateSecIds[s.id] || s.miniGoalTargetDate
+                        ? "__manual__"
+                        : "";
+                    const miniGoalBadgeLabel =
+                      linkedMiniGoalEvent?.title || s.miniGoalTargetDate || "";
                     return (
                       <div
                         key={s.id}
@@ -471,8 +522,8 @@ export function MaterialsView() {
                             {s.isMiniGoal && (
                               <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-600 dark:text-teal-400 shrink-0">
                                 ミニ目標
-                                {s.miniGoalTargetDate
-                                  ? ` ${s.miniGoalTargetDate}`
+                                {miniGoalBadgeLabel
+                                  ? ` ${miniGoalBadgeLabel}`
                                   : ""}
                               </span>
                             )}
@@ -509,19 +560,75 @@ export function MaterialsView() {
                               ミニ目標
                             </label>
                             {s.isMiniGoal && (
-                              <input
-                                type="date"
-                                value={s.miniGoalTargetDate ?? ""}
-                                onChange={(e) =>
-                                  updateMaterialSection(m.id, s.id, {
-                                    miniGoalTargetDate:
-                                      e.target.value.trim() || undefined,
-                                    updatedAt: Date.now(),
-                                  })
-                                }
-                                title="ミニ目標の目標日（任意）"
-                                className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
-                              />
+                              <>
+                                <select
+                                  value={miniGoalSelectValue}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    if (v === "__manual__") {
+                                      setManualDateSecIds((prev) => ({
+                                        ...prev,
+                                        [s.id]: true,
+                                      }));
+                                      updateMaterialSection(m.id, s.id, {
+                                        miniGoalEventId: undefined,
+                                        updatedAt: Date.now(),
+                                      });
+                                    } else if (v === "") {
+                                      setManualDateSecIds((prev) => {
+                                        const next = { ...prev };
+                                        delete next[s.id];
+                                        return next;
+                                      });
+                                      updateMaterialSection(m.id, s.id, {
+                                        miniGoalEventId: undefined,
+                                        miniGoalTargetDate: undefined,
+                                        updatedAt: Date.now(),
+                                      });
+                                    } else {
+                                      setManualDateSecIds((prev) => {
+                                        const next = { ...prev };
+                                        delete next[s.id];
+                                        return next;
+                                      });
+                                      updateMaterialSection(m.id, s.id, {
+                                        miniGoalEventId: v,
+                                        miniGoalTargetDate: undefined,
+                                        updatedAt: Date.now(),
+                                      });
+                                    }
+                                  }}
+                                  title="ミニ目標の期限"
+                                  className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                >
+                                  <option value="">
+                                    未指定（直近イベントに自動追従）
+                                  </option>
+                                  {activeEvents.map((ev) => (
+                                    <option key={ev.id} value={ev.id}>
+                                      {ev.title} ({ev.targetDate})
+                                    </option>
+                                  ))}
+                                  <option value="__manual__">
+                                    日付を手入力
+                                  </option>
+                                </select>
+                                {miniGoalSelectValue === "__manual__" && (
+                                  <input
+                                    type="date"
+                                    value={s.miniGoalTargetDate ?? ""}
+                                    onChange={(e) =>
+                                      updateMaterialSection(m.id, s.id, {
+                                        miniGoalTargetDate:
+                                          e.target.value.trim() || undefined,
+                                        updatedAt: Date.now(),
+                                      })
+                                    }
+                                    title="ミニ目標の目標日（任意）"
+                                    className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                  />
+                                )}
+                              </>
                             )}
                             {s.memo && <span>{s.memo}</span>}
                             {updatedLabel && <span>更新 {updatedLabel}</span>}

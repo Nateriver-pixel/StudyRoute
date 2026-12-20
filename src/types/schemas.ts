@@ -49,6 +49,7 @@ export const MaterialSectionSchema = z.object({
   rangeText: z.string().optional(),
   isExamScope: z.boolean().optional(),
   isMiniGoal: z.boolean().optional(),
+  miniGoalEventId: z.string().optional(),
   miniGoalTargetDate: z.string().optional(),
   estimatedMinutes: z.number().min(1).optional(),
   understanding: UnderstandingSchema.optional(),
