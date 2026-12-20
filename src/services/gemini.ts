@@ -12,11 +12,7 @@ import {
 } from "../types/schemas";
 import type { PlanMode } from "../store/useStudyStore";
 import { callGeminiBackend, cleanCodeFence } from "../utils/geminiClient";
-import {
-  MASTER_SUBJECTS,
-  normalizeSubjectName,
-  type MasterSubject,
-} from "../utils/subjects";
+import { MASTER_SUBJECTS, normalizeSubjectName, type MasterSubject } from "../utils/subjects";
 
 export const ExtractedHomeworkItemSchema = z.object({
   title: z.string().min(1),
@@ -43,10 +39,7 @@ export const ExtractedExamScopeItemSchema = z.object({
   note: z.string().default(""),
   confidence: z.enum(["high", "low"]).default("low"),
 });
-export type ExtractedExamScopeItem = Omit<
-  z.infer<typeof ExtractedExamScopeItemSchema>,
-  "normalizedSubject"
-> & {
+export type ExtractedExamScopeItem = Omit<z.infer<typeof ExtractedExamScopeItemSchema>, "normalizedSubject"> & {
   normalizedSubject: MasterSubject | null;
 };
 
@@ -74,14 +67,10 @@ function parseJsonArray(raw: string): unknown[] {
       try {
         parsed = JSON.parse(cleaned.slice(start, end + 1));
       } catch {
-        throw new Error(
-          "AIの応答をJSONとして解析できませんでした。別の画像または再試行をお試しください。",
-        );
+        throw new Error("AIの応答をJSONとして解析できませんでした。別の画像または再試行をお試しください。");
       }
     } else {
-      throw new Error(
-        "AIの応答をJSON配列として解析できませんでした。別の画像または再試行をお試しください。",
-      );
+      throw new Error("AIの応答をJSON配列として解析できませんでした。別の画像または再試行をお試しください。");
     }
   }
   if (!Array.isArray(parsed)) {
@@ -93,21 +82,9 @@ function parseJsonArray(raw: string): unknown[] {
 /**
  * 画像（スクショ・写真）またはPDFから宿題リストを抽出する。
  */
-export async function extractHomeworkFromImage(
-  imageBase64: string,
-  mimeType: string,
-  todayKey: string,
-  customInstruction?: string,
-): Promise<ExtractedHomeworkItem[]> {
+export async function extractHomeworkFromImage(imageBase64: string, mimeType: string, todayKey: string, customInstruction?: string): Promise<ExtractedHomeworkItem[]> {
   const trimmedInstruction = customInstruction?.trim() ?? "";
-  const instructionBlock = trimmedInstruction
-    ? [
-        "",
-        "【ユーザーからの補足指示（最優先）】",
-        "ユーザーからの以下の補足指示を最優先で反映して抽出すること：",
-        trimmedInstruction,
-      ].join("\n")
-    : "";
+  const instructionBlock = trimmedInstruction ? ["", "【ユーザーからの補足指示（最優先）】", "ユーザーからの以下の補足指示を最優先で反映して抽出すること：", trimmedInstruction].join("\n") : "";
 
   const prompt = [
     "あなたは学習管理アプリ StudyRoute の宿題抽出アシスタントです。",
@@ -133,9 +110,7 @@ export async function extractHomeworkFromImage(
   const arr = parseJsonArray(raw);
   const result = z.array(ExtractedHomeworkItemSchema).safeParse(arr);
   if (!result.success) {
-    throw new Error(
-      "抽出された宿題データの形式が正しくありませんでした。もう一度お試しください。",
-    );
+    throw new Error("抽出された宿題データの形式が正しくありませんでした。もう一度お試しください。");
   }
   return result.data;
 }
@@ -143,10 +118,7 @@ export async function extractHomeworkFromImage(
 /**
  * 教材の目次・問題一覧の画像から単元リストを抽出する。
  */
-export async function extractSectionsFromImage(
-  imageBase64: string,
-  mimeType: string,
-): Promise<ExtractedSectionItem[]> {
+export async function extractSectionsFromImage(imageBase64: string, mimeType: string): Promise<ExtractedSectionItem[]> {
   const prompt = [
     "あなたは学習管理アプリ StudyRoute の教材目次抽出アシスタントです。",
     "添付された教材の目次・問題一覧の画像から、単元リストをすべて抽出してください。",
@@ -167,9 +139,7 @@ export async function extractSectionsFromImage(
   const arr = parseJsonArray(raw);
   const result = z.array(ExtractedSectionItemSchema).safeParse(arr);
   if (!result.success) {
-    throw new Error(
-      "抽出された単元データの形式が正しくありませんでした。もう一度お試しください。",
-    );
+    throw new Error("抽出された単元データの形式が正しくありませんでした。もう一度お試しください。");
   }
   return result.data;
 }
@@ -178,10 +148,7 @@ export async function extractSectionsFromImage(
  * 考査範囲表・目次の画像から範囲データを構造化JSONとして抽出する。
  * ※ 戻り値は必ずステージング画面で確認・修正し、ユーザー承認後にのみ本登録すること。
  */
-export async function extractExamScopeFromImage(
-  imageBase64: string,
-  mimeType: string,
-): Promise<ExtractedExamScopeItem[]> {
+export async function extractExamScopeFromImage(imageBase64: string, mimeType: string): Promise<ExtractedExamScopeItem[]> {
   const masterListText = MASTER_SUBJECTS.join(", ");
   const prompt = [
     "あなたは学習管理アプリ StudyRoute の考査範囲表抽出アシスタントです。",
@@ -210,15 +177,11 @@ export async function extractExamScopeFromImage(
   const arr = parseJsonArray(raw);
   const result = z.array(ExtractedExamScopeItemSchema).safeParse(arr);
   if (!result.success) {
-    throw new Error(
-      "抽出された考査範囲データの形式が正しくありませんでした。もう一度お試しください。",
-    );
+    throw new Error("抽出された考査範囲データの形式が正しくありませんでした。もう一度お試しください。");
   }
 
   return result.data.map((item) => {
-    const normalized =
-      normalizeSubjectName(item.normalizedSubject ?? item.subjectRaw) ??
-      normalizeSubjectName(item.subjectRaw);
+    const normalized = normalizeSubjectName(item.normalizedSubject ?? item.subjectRaw) ?? normalizeSubjectName(item.subjectRaw);
     return {
       ...item,
       normalizedSubject: normalized,
@@ -232,9 +195,7 @@ export const AiConsultResultSchema = z.object({
   changeScope: z.enum(["minor", "major"]),
   tasksToAdd: z.array(StudyTaskSchema).default([]),
   taskIdsToRemove: z.array(z.string()).default([]),
-  capacityOverrides: z
-    .record(z.string(), z.number().finite().min(0))
-    .default({}),
+  capacityOverrides: z.record(z.string(), z.number().finite().min(0)).default({}),
   startDateKey: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -268,36 +229,18 @@ function parseJsonObject(raw: string): unknown {
       try {
         return JSON.parse(cleaned.slice(start, end + 1));
       } catch {
-        throw new Error(
-          "AIの応答をJSONとして解析できませんでした。もう一度お試しください。",
-        );
+        throw new Error("AIの応答をJSONとして解析できませんでした。もう一度お試しください。");
       }
     }
-    throw new Error(
-      "AIの応答をJSONオブジェクトとして解析できませんでした。もう一度お試しください。",
-    );
+    throw new Error("AIの応答をJSONオブジェクトとして解析できませんでした。もう一度お試しください。");
   }
 }
 
 /**
  * 学習計画の相談・リスケ提案を取得する。
  */
-export async function consultAiPlan(
-  input: ConsultAiPlanInput,
-): Promise<AiConsultResult> {
-  const {
-    prompt,
-    todayKey,
-    planMode,
-    events,
-    materials,
-    homeworks,
-    tasks,
-    capacity,
-    targetStartDate,
-    targetEndDate,
-    targetSubject,
-  } = input;
+export async function consultAiPlan(input: ConsultAiPlanInput): Promise<AiConsultResult> {
+  const { prompt, todayKey, planMode, events, materials, homeworks, tasks, capacity, targetStartDate, targetEndDate, targetSubject } = input;
   const upcomingTasks = tasks
     .filter((t) => {
       if (t.isCompleted) return false;
@@ -308,9 +251,7 @@ export async function consultAiPlan(
       return true;
     })
     .slice(0, 40);
-  const activeEvents = events
-    .filter((e) => !e.isArchived && e.targetDate >= todayKey)
-    .slice(0, 10);
+  const activeEvents = events.filter((e) => !e.isArchived && e.targetDate >= todayKey).slice(0, 10);
   const pendingHomeworks = homeworks.filter((h) => !h.isDone).slice(0, 20);
   const matSummaries = materials.slice(0, 20).map((m) => ({
     id: m.id,
@@ -332,12 +273,19 @@ export async function consultAiPlan(
     `未完了宿題: ${JSON.stringify(pendingHomeworks)}`,
     `教材一覧: ${JSON.stringify(matSummaries)}`,
     `今日以降の未完了タスク: ${JSON.stringify(upcomingTasks)}`,
+    `対象期間: ${targetStartDate || todayKey} 〜 ${targetEndDate || "未指定"}`,
+    `対象教科: ${targetSubject || "全教科"}`,
     "",
     `ユーザーの相談: ${prompt}`,
     "",
     "【出力ルール（厳守）】",
     "- 1タスクの estimatedMinutes は必ず最大60分以下にし、60分を超える場合は複数タスクに分割すること。",
-    '- 渡された対象範囲のタスクのみ最小限の差分で変更し、範囲外のタスクは追加・削除しないこと。大幅な変更でない限り "changeScope": "minor" とすること。',
+    '- 渡された対象範囲（対象期間・対象教科）のタスクのみ最小限の差分で変更し、範囲外のタスクは追加・削除しないこと。大幅な変更でない限り "changeScope": "minor" とすること。',
+    "- タスクを移動・変更・削除・追加する際のルール：",
+    '  - タスクの日程移動・時間変更・タイトル変更・分割を行う場合は、既存タスクを「taskIdsToRemove に既存タスクの id を指定して削除」し、「tasksToAdd に変更後の新しいタスクを追加」することで表現してください。',
+    '  - 既存の未完了タスクを消す・変更する際は、必ず提供された「今日以降の未完了タスク」内にある正確な "id" を "taskIdsToRemove" に指定してください（存在しない架空のIDは絶対に含めないこと）。',
+    '  - 新しいタスクを作る、または移動・変更先のタスクを作るなら、必ず "tasksToAdd" に完全な StudyTask オブジェクトを含めてください。',
+    '- タスクの追加・削除を行わない場合（アドバイスのみの場合や、capacityOverrides のみの変更のときなど）は、なぜタスクを追加・削除しないのか、現状維持でよい理由やアドバイスの根拠を必ず "summary" に明記してください。',
     "- 必ず指定の JSON スキーマのみを返し、スキーマ外の自由レポート、前置き、後書き、補足文、マークダウンのコードフェンス（```json ... ```）は一切書かないでください。",
     '- 短いアドバイス・変更理由は必ず JSON 内の "summary" フィールドにのみ記載してください。',
     "- 必ず以下のキーを含めてください：",
@@ -353,9 +301,7 @@ export async function consultAiPlan(
   const obj = parseJsonObject(raw);
   const result = AiConsultResultSchema.safeParse(obj);
   if (!result.success) {
-    throw new Error(
-      "AI提案データの形式が正しくありませんでした。もう一度お試しください。",
-    );
+    throw new Error("AI提案データの形式が正しくありませんでした。もう一度お試しください。");
   }
   return result.data;
 }
@@ -372,9 +318,7 @@ export interface ConsultStudyFrameworkInput {
  * 学習の骨組み作成（相談）を行い、Markdownアドバイスと新規登録候補を返す。
  * JSONパースやZod検証に失敗しても画面を落とさず、生テキストを adviceMarkdown として返す。
  */
-export async function consultStudyFramework(
-  input: ConsultStudyFrameworkInput,
-): Promise<StudyFrameworkResult> {
+export async function consultStudyFramework(input: ConsultStudyFrameworkInput): Promise<StudyFrameworkResult> {
   const { prompt, todayKey, events, materials, homeworks } = input;
 
   const eventSummaries = events

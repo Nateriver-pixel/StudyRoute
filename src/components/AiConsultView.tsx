@@ -1,39 +1,19 @@
 import { useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
-import {
-  consultAiPlan,
-  consultStudyFramework,
-  type AiConsultResult,
-} from "../services/gemini";
-import {
-  generateStudyPlan,
-  type GenerateStudyPlanOutput,
-} from "../utils/planner";
-import {
-  SubjectSchema,
-  type StudyEvent,
-  type StudyFrameworkResult,
-  type Subject,
-} from "../types/schemas";
+import { consultAiPlan, consultStudyFramework, type AiConsultResult } from "../services/gemini";
+import { generateStudyPlan, type GenerateStudyPlanOutput } from "../utils/planner";
+import { SubjectSchema, type StudyEvent, type StudyFrameworkResult, type Subject } from "../types/schemas";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 
 type ConsultTab = "reroute" | "framework";
 
-const EVENT_TYPES: StudyEvent["type"][] = [
-  "exam",
-  "mock",
-  "eiken",
-  "vacation_end",
-  "admission",
-  "other",
-];
+interface ProposalWithMeta extends AiConsultResult {
+  excludedScopeCount?: number;
+}
 
-const QUICK_PROMPTS = [
-  "今日サボった",
-  "時間が1.5倍かかった",
-  "宿題が増えた",
-  "イベント優先度を相談",
-];
+const EVENT_TYPES: StudyEvent["type"][] = ["exam", "mock", "eiken", "vacation_end", "admission", "other"];
+
+const QUICK_PROMPTS = ["今日サボった", "時間が1.5倍かかった", "宿題が増えた", "イベント優先度を相談"];
 const getTodayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -103,14 +83,11 @@ export function AiConsultView() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [proposal, setProposal] = useState<AiConsultResult | null>(null);
-  const [planPreview, setPlanPreview] =
-    useState<GenerateStudyPlanOutput | null>(null);
+  const [proposal, setProposal] = useState<ProposalWithMeta | null>(null);
+  const [planPreview, setPlanPreview] = useState<GenerateStudyPlanOutput | null>(null);
   const [startDateKey, setStartDateKey] = useState("");
   const [filterStartDate, setFilterStartDate] = useState(() => getTodayKey());
-  const [filterEndDate, setFilterEndDate] = useState(() =>
-    addDaysKey(getTodayKey(), 3),
-  );
+  const [filterEndDate, setFilterEndDate] = useState(() => addDaysKey(getTodayKey(), 3));
   const [filterSubject, setFilterSubject] = useState("");
 
   const [fwInput, setFwInput] = useState("");
@@ -123,32 +100,14 @@ export function AiConsultView() {
   const [selectedEvents, setSelectedEvents] = useState<boolean[]>([]);
   const [selectedHomeworks, setSelectedHomeworks] = useState<boolean[]>([]);
   const [selectedMiniGoals, setSelectedMiniGoals] = useState<boolean[]>([]);
-  const [expandedHistoryIds, setExpandedHistoryIds] = useState<
-    Record<string, boolean>
-  >({});
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
 
   const todayKey = getTodayKey();
   const capacity = capacityProfiles[activeProfile];
 
-  const existingEventTitles = useMemo(
-    () => new Set(events.map((e) => normalizeTitle(e.title))),
-    [events],
-  );
-  const existingHomeworkTitles = useMemo(
-    () => new Set(homeworks.map((h) => normalizeTitle(h.title))),
-    [homeworks],
-  );
-  const existingMiniGoalTitles = useMemo(
-    () =>
-      new Set(
-        materials.flatMap((m) =>
-          m.sections
-            .filter((s) => s.isMiniGoal)
-            .map((s) => normalizeTitle(s.title)),
-        ),
-      ),
-    [materials],
-  );
+  const existingEventTitles = useMemo(() => new Set(events.map((e) => normalizeTitle(e.title))), [events]);
+  const existingHomeworkTitles = useMemo(() => new Set(homeworks.map((h) => normalizeTitle(h.title))), [homeworks]);
+  const existingMiniGoalTitles = useMemo(() => new Set(materials.flatMap((m) => m.sections.filter((s) => s.isMiniGoal).map((s) => normalizeTitle(s.title)))), [materials]);
 
   const handlePreviewRegenerate = () => {
     setError(null);
@@ -170,9 +129,7 @@ export function AiConsultView() {
   const handleApplyRegenerate = () => {
     if (!planPreview) return;
     replaceTasks(planPreview.tasks, todayKey);
-    setNotice(
-      `計画を再生成しました（${planPreview.tasks.length}件・今日以降の未完了タスクを差し替え）`,
-    );
+    setNotice(`計画を再生成しました（${planPreview.tasks.length}件・今日以降の未完了タスクを差し替え）`);
     setPlanPreview(null);
   };
 
@@ -204,24 +161,21 @@ export function AiConsultView() {
         if (filterEndDate && date > filterEndDate) return false;
         return true;
       };
-      const isInScopeSubject = (subject: string) =>
-        !filterSubject || subject === filterSubject;
-      const filteredTasksToAdd = res.tasksToAdd.filter(
-        (t) => isInScopeDate(t.date) && isInScopeSubject(t.subject),
-      );
+      const isInScopeSubject = (subject: string) => !filterSubject || subject === filterSubject;
+      const filteredTasksToAdd = res.tasksToAdd.filter((t) => isInScopeDate(t.date) && isInScopeSubject(t.subject));
       const filteredTaskIdsToRemove = res.taskIdsToRemove.filter((id) => {
         const target = taskById.get(id);
         if (!target) return false;
-        return (
-          !target.isCompleted &&
-          isInScopeDate(target.date) &&
-          isInScopeSubject(target.subject)
-        );
+        return !target.isCompleted && isInScopeDate(target.date) && isInScopeSubject(target.subject);
       });
+      const excludedScopeCount =
+        (res.tasksToAdd.length - filteredTasksToAdd.length) +
+        (res.taskIdsToRemove.length - filteredTaskIdsToRemove.length);
       setProposal({
         ...res,
         tasksToAdd: filteredTasksToAdd,
         taskIdsToRemove: filteredTaskIdsToRemove,
+        excludedScopeCount,
       });
       setInput("");
     } catch (e) {
@@ -238,10 +192,7 @@ export function AiConsultView() {
       taskIdsToRemove: proposal.taskIdsToRemove,
       capacityOverrides: proposal.capacityOverrides,
     });
-    if (
-      proposal.startDateKey &&
-      /^\d{4}-\d{2}-\d{2}$/.test(proposal.startDateKey)
-    ) {
+    if (proposal.startDateKey && /^\d{4}-\d{2}-\d{2}$/.test(proposal.startDateKey)) {
       setStartDateKey(proposal.startDateKey);
     }
     setNotice("AI提案の変更を反映しました。");
@@ -278,25 +229,11 @@ export function AiConsultView() {
         suggestedHomeworksCount: res.suggestedHomeworks.length,
         suggestedMiniGoalsCount: res.suggestedMiniGoals.length,
       });
-      setSelectedEvents(
-        res.suggestedEvents.map(
-          (e) => !existingEventTitles.has(normalizeTitle(e.title)),
-        ),
-      );
-      setSelectedHomeworks(
-        res.suggestedHomeworks.map(
-          (h) => !existingHomeworkTitles.has(normalizeTitle(h.title)),
-        ),
-      );
-      setSelectedMiniGoals(
-        res.suggestedMiniGoals.map(
-          (g) => !existingMiniGoalTitles.has(normalizeTitle(g.title)),
-        ),
-      );
+      setSelectedEvents(res.suggestedEvents.map((e) => !existingEventTitles.has(normalizeTitle(e.title))));
+      setSelectedHomeworks(res.suggestedHomeworks.map((h) => !existingHomeworkTitles.has(normalizeTitle(h.title))));
+      setSelectedMiniGoals(res.suggestedMiniGoals.map((g) => !existingMiniGoalTitles.has(normalizeTitle(g.title))));
     } catch (e) {
-      setFwError(
-        e instanceof Error ? e.message : "骨組み作成の相談に失敗しました。",
-      );
+      setFwError(e instanceof Error ? e.message : "骨組み作成の相談に失敗しました。");
     } finally {
       setFwLoading(false);
     }
@@ -342,9 +279,7 @@ export function AiConsultView() {
     let fallbackMiniGoalMaterialId: string | null = null;
     const ensureFallbackMaterialId = (): string => {
       if (fallbackMiniGoalMaterialId) return fallbackMiniGoalMaterialId;
-      const existing = materials.find(
-        (m) => normalizeTitle(m.name) === "ミニ目標",
-      );
+      const existing = materials.find((m) => normalizeTitle(m.name) === "ミニ目標");
       if (existing) {
         fallbackMiniGoalMaterialId = existing.id;
         return existing.id;
@@ -367,16 +302,9 @@ export function AiConsultView() {
     fwResult.suggestedMiniGoals.forEach((goal, idx) => {
       if (!selectedMiniGoals[idx]) return;
       const goalSubject = goal.subject ? toSafeSubject(goal.subject) : null;
-      const targetMaterial =
-        (goalSubject
-          ? materials.find((m) => m.subject === goalSubject)
-          : undefined) ?? null;
-      const materialId = targetMaterial
-        ? targetMaterial.id
-        : ensureFallbackMaterialId();
-      const linkedEventId = goal.eventTitle
-        ? eventIdByTitle.get(normalizeTitle(goal.eventTitle))
-        : undefined;
+      const targetMaterial = (goalSubject ? materials.find((m) => m.subject === goalSubject) : undefined) ?? null;
+      const materialId = targetMaterial ? targetMaterial.id : ensureFallbackMaterialId();
+      const linkedEventId = goal.eventTitle ? eventIdByTitle.get(normalizeTitle(goal.eventTitle)) : undefined;
 
       addMaterialSection(materialId, {
         title: goal.title.trim(),
@@ -393,9 +321,7 @@ export function AiConsultView() {
 
     setFwRegistered(true);
     setFwPlanApplied(false);
-    setFwNotice(
-      `一括登録しました（イベント: ${addedEvents}件 / 宿題: ${addedHomeworks}件 / ミニ目標: ${addedMiniGoals}件）`,
-    );
+    setFwNotice(`一括登録しました（イベント: ${addedEvents}件 / 宿題: ${addedHomeworks}件 / ミニ目標: ${addedMiniGoals}件）`);
   };
 
   const handleApplyFrameworkPlan = () => {
@@ -412,43 +338,17 @@ export function AiConsultView() {
     });
     latest.replaceTasks(generated.tasks, todayKey);
     setFwPlanApplied(true);
-    const warningSuffix =
-      generated.warnings.length > 0
-        ? ` / 注意: ${generated.warnings.length}件`
-        : "";
-    setFwNotice(
-      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`,
-    );
+    const warningSuffix = generated.warnings.length > 0 ? ` / 注意: ${generated.warnings.length}件` : "";
+    setFwNotice(`計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`);
   };
 
-  const selectedTotalCount =
-    selectedEvents.filter(Boolean).length +
-    selectedHomeworks.filter(Boolean).length +
-    selectedMiniGoals.filter(Boolean).length;
-  const hasAnySuggestions = Boolean(
-    fwResult &&
-    (fwResult.suggestedEvents.length > 0 ||
-      fwResult.suggestedHomeworks.length > 0 ||
-      fwResult.suggestedMiniGoals.length > 0),
-  );
+  const selectedTotalCount = selectedEvents.filter(Boolean).length + selectedHomeworks.filter(Boolean).length + selectedMiniGoals.filter(Boolean).length;
+  const hasAnySuggestions = Boolean(fwResult && (fwResult.suggestedEvents.length > 0 || fwResult.suggestedHomeworks.length > 0 || fwResult.suggestedMiniGoals.length > 0));
 
-  const removedTasks = proposal
-    ? tasks.filter((t) => proposal.taskIdsToRemove.includes(t.id))
-    : [];
-  const diffDates = proposal
-    ? Array.from(
-        new Set([
-          ...removedTasks.map((t) => t.date),
-          ...proposal.tasksToAdd.map((t) => t.date),
-        ]),
-      ).sort((a, b) => a.localeCompare(b))
-    : [];
-  const overrideEntries = proposal
-    ? Object.entries(proposal.capacityOverrides)
-    : [];
-  const previewTotalMinutes = planPreview
-    ? planPreview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0)
-    : 0;
+  const removedTasks = proposal ? tasks.filter((t) => proposal.taskIdsToRemove.includes(t.id)) : [];
+  const diffDates = proposal ? Array.from(new Set([...removedTasks.map((t) => t.date), ...proposal.tasksToAdd.map((t) => t.date)])).sort((a, b) => a.localeCompare(b)) : [];
+  const overrideEntries = proposal ? Object.entries(proposal.capacityOverrides) : [];
+  const previewTotalMinutes = planPreview ? planPreview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0) : 0;
 
   return (
     <div className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-3 min-h-105">
@@ -469,11 +369,7 @@ export function AiConsultView() {
                 className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-700 text-[11px] text-slate-700 dark:text-slate-200"
               />
             </label>
-            <button
-              type="button"
-              onClick={handlePreviewRegenerate}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
-            >
+            <button type="button" onClick={handlePreviewRegenerate} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">
               計画を再生成する
             </button>
           </div>
@@ -484,9 +380,7 @@ export function AiConsultView() {
           type="button"
           onClick={() => setTab("reroute")}
           className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-            tab === "reroute"
-              ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm"
-              : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            tab === "reroute" ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
           }`}
         >
           計画の微調整
@@ -495,9 +389,7 @@ export function AiConsultView() {
           type="button"
           onClick={() => setTab("framework")}
           className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-            tab === "framework"
-              ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm"
-              : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            tab === "framework" ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
           }`}
         >
           骨組み作成（相談）
@@ -563,16 +455,8 @@ export function AiConsultView() {
               )}
             </div>
           )}
-          {error && (
-            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">
-              {error}
-            </div>
-          )}
-          {loading && (
-            <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">
-              AIがリスケ案を作成しています...
-            </div>
-          )}
+          {error && <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">{error}</div>}
+          {loading && <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">AIがリスケ案を作成しています...</div>}
           {planPreview && (
             <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-emerald-500/30 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -584,9 +468,7 @@ export function AiConsultView() {
                   {planPreview.tasks.length}件 / 合計 {previewTotalMinutes}分
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">
-                過去の日付や完了済みのタスクは残し、今日以降の未完了タスクのみ差し替えます。
-              </p>
+              <p className="text-[11px] text-slate-500">過去の日付や完了済みのタスクは残し、今日以降の未完了タスクのみ差し替えます。</p>
               {planPreview.warnings.length > 0 && (
                 <ul className="space-y-1 text-[11px] text-amber-500 font-bold">
                   {planPreview.warnings.map((w, i) => (
@@ -595,18 +477,10 @@ export function AiConsultView() {
                 </ul>
               )}
               <div className="flex gap-2 justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => setPlanPreview(null)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer"
-                >
+                <button type="button" onClick={() => setPlanPreview(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer">
                   キャンセル
                 </button>
-                <button
-                  type="button"
-                  onClick={handleApplyRegenerate}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                >
+                <button type="button" onClick={handleApplyRegenerate} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
                   この計画を反映する
                 </button>
               </div>
@@ -615,46 +489,39 @@ export function AiConsultView() {
           {proposal && (
             <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-500/30 p-3 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
-                  Before / After 差分確認
-                </span>
-                <span
-                  className={`text-[10px] font-black px-2 py-0.5 rounded-full ${proposal.changeScope === "major" ? "bg-rose-500/15 text-rose-500" : "bg-indigo-500/15 text-indigo-500"}`}
-                >
+                <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">Before / After 差分確認</span>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${proposal.changeScope === "major" ? "bg-rose-500/15 text-rose-500" : "bg-indigo-500/15 text-indigo-500"}`}>
                   {proposal.changeScope === "major" ? "大幅変更" : "微修正"}
                 </span>
               </div>
-              <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                {proposal.summary}
-              </p>
+              <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">{proposal.summary}</p>
+              {Boolean(proposal.excludedScopeCount && proposal.excludedScopeCount > 0) && (
+                <div className="px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                  ⚠ 対象範囲・教科外の提案が {proposal.excludedScopeCount} 件ありました（指定された期間「{filterStartDate || "指定なし"} 〜 {filterEndDate || "指定なし"}」
+                  {filterSubject ? ` / 教科: ${SUBJECT_OPTIONS.find((o) => o.value === filterSubject)?.label ?? filterSubject}` : ""} の範囲外だったため除外されました）。
+                </div>
+              )}
               <div className="space-y-2.5 text-[11px]">
                 {diffDates.length === 0 ? (
-                  <p className="text-slate-400">
-                    タスクの追加・削除はありません
-                  </p>
+                  <div className="space-y-1">
+                    <p className="text-slate-400">タスクの追加・削除はありません</p>
+                    {Boolean(proposal.excludedScopeCount && proposal.excludedScopeCount > 0) && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        ※ 提案を確認・反映したい場合は、上部の「対象範囲」の日付や教科フィルターを広げて再度お試しください。
+                      </p>
+                    )}
+                  </div>
                 ) : (
                   diffDates.map((dateKey) => {
-                    const dayRemoved = removedTasks.filter(
-                      (t) => t.date === dateKey,
-                    );
-                    const dayAdded = proposal.tasksToAdd.filter(
-                      (t) => t.date === dateKey,
-                    );
+                    const dayRemoved = removedTasks.filter((t) => t.date === dateKey);
+                    const dayAdded = proposal.tasksToAdd.filter((t) => t.date === dateKey);
                     return (
-                      <div
-                        key={dateKey}
-                        className="rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
-                      >
-                        <div className="font-black text-slate-600 dark:text-slate-300">
-                          {dateKey}
-                        </div>
+                      <div key={dateKey} className="rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5">
+                        <div className="font-black text-slate-600 dark:text-slate-300">{dateKey}</div>
                         {dayRemoved.length > 0 && (
                           <ul className="space-y-1">
                             {dayRemoved.map((t) => (
-                              <li
-                                key={t.id}
-                                className="px-2 py-1 rounded bg-rose-500/10 text-rose-600 dark:text-rose-300 line-through"
-                              >
+                              <li key={t.id} className="px-2 py-1 rounded bg-rose-500/10 text-rose-600 dark:text-rose-300 line-through">
                                 - {t.title}（{t.estimatedMinutes}分）
                               </li>
                             ))}
@@ -663,10 +530,7 @@ export function AiConsultView() {
                         {dayAdded.length > 0 && (
                           <ul className="space-y-1">
                             {dayAdded.map((t, i) => (
-                              <li
-                                key={`${t.id}_${i}`}
-                                className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                              >
+                              <li key={`${t.id}_${i}`} className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
                                 + {t.title}（{t.estimatedMinutes}分）
                               </li>
                             ))}
@@ -678,15 +542,10 @@ export function AiConsultView() {
                 )}
                 {overrideEntries.length > 0 && (
                   <div>
-                    <div className="font-black text-amber-500 mb-1">
-                      キャパ変更
-                    </div>
+                    <div className="font-black text-amber-500 mb-1">キャパ変更</div>
                     <ul className="space-y-1">
                       {overrideEntries.map(([d, m]) => (
-                        <li
-                          key={d}
-                          className="px-2 py-1 rounded bg-amber-500/10"
-                        >
+                        <li key={d} className="px-2 py-1 rounded bg-amber-500/10">
                           {d}: {m}分
                         </li>
                       ))}
@@ -695,18 +554,10 @@ export function AiConsultView() {
                 )}
               </div>
               <div className="flex gap-2 justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => setProposal(null)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer"
-                >
+                <button type="button" onClick={() => setProposal(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer">
                   見送る
                 </button>
-                <button
-                  type="button"
-                  onClick={handleApplyProposal}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
-                >
+                <button type="button" onClick={handleApplyProposal} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
                   この変更を反映する
                 </button>
               </div>
@@ -714,8 +565,7 @@ export function AiConsultView() {
           )}
           {!loading && !proposal && !planPreview && (
             <div className="flex-1 flex items-center justify-center text-xs text-slate-400 text-center py-8">
-              上のクイック相談ボタンや下の入力欄から相談すると、Before / After
-              の差分確認カードが表示されます。
+              上のクイック相談ボタンや下の入力欄から相談すると、Before / After の差分確認カードが表示されます。
             </div>
           )}
           <form
@@ -732,11 +582,7 @@ export function AiConsultView() {
               placeholder="例: 今日は部活で疲れたので軽くしたい..."
               className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 resize-none"
             />
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer self-end"
-            >
+            <button type="submit" disabled={loading} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer self-end">
               送信
             </button>
           </form>
@@ -768,47 +614,27 @@ export function AiConsultView() {
             </div>
           </form>
 
-          {fwNotice && (
-            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold">
-              {fwNotice}
-            </div>
-          )}
-          {fwError && (
-            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">
-              {fwError}
-            </div>
-          )}
-          {fwLoading && (
-            <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">
-              AIが学習計画の骨組みを作成しています...
-            </div>
-          )}
+          {fwNotice && <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold">{fwNotice}</div>}
+          {fwError && <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">{fwError}</div>}
+          {fwLoading && <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">AIが学習計画の骨組みを作成しています...</div>}
 
           {fwResult && (
             <div className="space-y-3">
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3.5">
-                <div className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 mb-2">
-                  AIアドバイス
-                </div>
+                <div className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 mb-2">AIアドバイス</div>
                 <SimpleMarkdown content={fwResult.adviceMarkdown} />
               </div>
 
               {hasAnySuggestions && (
                 <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-500/30 p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
-                      新規追加の候補
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-500">
-                      選択中: {selectedTotalCount}件
-                    </span>
+                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">新規追加の候補</span>
+                    <span className="text-[11px] font-bold text-slate-500">選択中: {selectedTotalCount}件</span>
                   </div>
 
                   {fwResult.suggestedEvents.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
-                        イベント（{fwResult.suggestedEvents.length}件）
-                      </div>
+                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">イベント（{fwResult.suggestedEvents.length}件）</div>
                       {fwResult.suggestedEvents.map((ev, idx) => (
                         <label
                           key={`ev_${idx}`}
@@ -818,24 +644,14 @@ export function AiConsultView() {
                             type="checkbox"
                             checked={Boolean(selectedEvents[idx])}
                             disabled={fwRegistered}
-                            onChange={(e) =>
-                              setSelectedEvents((p) =>
-                                p.map((v, i) =>
-                                  i === idx ? e.target.checked : v,
-                                ),
-                              )
-                            }
+                            onChange={(e) => setSelectedEvents((p) => p.map((v, i) => (i === idx ? e.target.checked : v)))}
                             className="mt-0.5"
                           />
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold">{ev.title}</span>
-                              {existingEventTitles.has(
-                                normalizeTitle(ev.title),
-                              ) && (
-                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                                  登録済み
-                                </span>
+                              {existingEventTitles.has(normalizeTitle(ev.title)) && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">登録済み</span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
@@ -850,9 +666,7 @@ export function AiConsultView() {
 
                   {fwResult.suggestedHomeworks.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
-                        宿題（{fwResult.suggestedHomeworks.length}件）
-                      </div>
+                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">宿題（{fwResult.suggestedHomeworks.length}件）</div>
                       {fwResult.suggestedHomeworks.map((hw, idx) => (
                         <label
                           key={`hw_${idx}`}
@@ -862,30 +676,18 @@ export function AiConsultView() {
                             type="checkbox"
                             checked={Boolean(selectedHomeworks[idx])}
                             disabled={fwRegistered}
-                            onChange={(e) =>
-                              setSelectedHomeworks((p) =>
-                                p.map((v, i) =>
-                                  i === idx ? e.target.checked : v,
-                                ),
-                              )
-                            }
+                            onChange={(e) => setSelectedHomeworks((p) => p.map((v, i) => (i === idx ? e.target.checked : v)))}
                             className="mt-0.5"
                           />
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold">{hw.title}</span>
-                              {existingHomeworkTitles.has(
-                                normalizeTitle(hw.title),
-                              ) && (
-                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                                  登録済み
-                                </span>
+                              {existingHomeworkTitles.has(normalizeTitle(hw.title)) && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">登録済み</span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
-                              締切: {hw.dueDate} / 教科: {hw.subject} / 目安:{" "}
-                              {toSafeEstimatedMinutes(hw.estimatedMinutes)}分
-                              {hw.rangeText ? ` / 範囲: ${hw.rangeText}` : ""}
+                              締切: {hw.dueDate} / 教科: {hw.subject} / 目安: {toSafeEstimatedMinutes(hw.estimatedMinutes)}分{hw.rangeText ? ` / 範囲: ${hw.rangeText}` : ""}
                             </div>
                           </div>
                         </label>
@@ -895,9 +697,7 @@ export function AiConsultView() {
 
                   {fwResult.suggestedMiniGoals.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
-                        ミニ目標（{fwResult.suggestedMiniGoals.length}件）
-                      </div>
+                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">ミニ目標（{fwResult.suggestedMiniGoals.length}件）</div>
                       {fwResult.suggestedMiniGoals.map((goal, idx) => (
                         <label
                           key={`mg_${idx}`}
@@ -907,34 +707,20 @@ export function AiConsultView() {
                             type="checkbox"
                             checked={Boolean(selectedMiniGoals[idx])}
                             disabled={fwRegistered}
-                            onChange={(e) =>
-                              setSelectedMiniGoals((p) =>
-                                p.map((v, i) =>
-                                  i === idx ? e.target.checked : v,
-                                ),
-                              )
-                            }
+                            onChange={(e) => setSelectedMiniGoals((p) => p.map((v, i) => (i === idx ? e.target.checked : v)))}
                             className="mt-0.5"
                           />
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold">{goal.title}</span>
-                              {existingMiniGoalTitles.has(
-                                normalizeTitle(goal.title),
-                              ) && (
-                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                                  登録済み
-                                </span>
+                              {existingMiniGoalTitles.has(normalizeTitle(goal.title)) && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">登録済み</span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
                               {goal.subject ? `教科: ${goal.subject} / ` : ""}
-                              {goal.targetDate
-                                ? `目標日: ${goal.targetDate} / `
-                                : ""}
-                              {goal.eventTitle
-                                ? `紐付け予定: ${goal.eventTitle}`
-                                : ""}
+                              {goal.targetDate ? `目標日: ${goal.targetDate} / ` : ""}
+                              {goal.eventTitle ? `紐付け予定: ${goal.eventTitle}` : ""}
                               {goal.note ? `（${goal.note}）` : ""}
                             </div>
                           </div>
@@ -950,16 +736,12 @@ export function AiConsultView() {
                       onClick={handleBulkRegister}
                       className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                     >
-                      {fwRegistered
-                        ? "登録済み"
-                        : `選択した項目をまとめて登録（${selectedTotalCount}件）`}
+                      {fwRegistered ? "登録済み" : `選択した項目をまとめて登録（${selectedTotalCount}件）`}
                     </button>
                   </div>
                   {fwRegistered && (
                     <div className="pt-2 border-t border-indigo-500/20 flex flex-col gap-2">
-                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                        登録完了！下のボタンでカレンダーにタスクを割り振れます
-                      </p>
+                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">登録完了！下のボタンでカレンダーにタスクを割り振れます</p>
                       <div className="flex justify-end">
                         <button
                           type="button"
@@ -967,9 +749,7 @@ export function AiConsultView() {
                           onClick={handleApplyFrameworkPlan}
                           className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                         >
-                          {fwPlanApplied
-                            ? "カレンダーに反映済み"
-                            : "計画を生成してカレンダーに反映"}
+                          {fwPlanApplied ? "カレンダーに反映済み" : "計画を生成してカレンダーに反映"}
                         </button>
                       </div>
                     </div>
@@ -988,12 +768,8 @@ export function AiConsultView() {
           {frameworkHistory.length > 0 && (
             <div className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black text-slate-700 dark:text-slate-200">
-                  過去の相談履歴（{frameworkHistory.length}件）
-                </h3>
-                <span className="text-[10px] font-bold text-slate-400">
-                  最新10件まで保存
-                </span>
+                <h3 className="text-xs font-black text-slate-700 dark:text-slate-200">過去の相談履歴（{frameworkHistory.length}件）</h3>
+                <span className="text-[10px] font-bold text-slate-400">最新10件まで保存</span>
               </div>
               <div className="space-y-2">
                 {frameworkHistory.map((entry) => {
@@ -1003,15 +779,9 @@ export function AiConsultView() {
                       .split(/\r?\n/)
                       .map((line) => line.trim())
                       .find(Boolean) ?? "";
-                  const hasCounts =
-                    (entry.suggestedEventsCount ?? 0) > 0 ||
-                    (entry.suggestedHomeworksCount ?? 0) > 0 ||
-                    (entry.suggestedMiniGoalsCount ?? 0) > 0;
+                  const hasCounts = (entry.suggestedEventsCount ?? 0) > 0 || (entry.suggestedHomeworksCount ?? 0) > 0 || (entry.suggestedMiniGoalsCount ?? 0) > 0;
                   return (
-                    <div
-                      key={entry.id}
-                      className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 overflow-hidden"
-                    >
+                    <div key={entry.id} className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 overflow-hidden">
                       <div className="flex items-center gap-2 px-3 py-2">
                         <button
                           type="button"
@@ -1024,15 +794,9 @@ export function AiConsultView() {
                           aria-expanded={isOpen}
                           className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
                         >
-                          <i
-                            className={`fa-solid fa-chevron-${isOpen ? "down" : "right"} text-[10px] text-slate-400 shrink-0`}
-                          ></i>
-                          <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
-                            {entry.createdAt}
-                          </span>
-                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
-                            {firstLine}
-                          </span>
+                          <i className={`fa-solid fa-chevron-${isOpen ? "down" : "right"} text-[10px] text-slate-400 shrink-0`}></i>
+                          <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">{entry.createdAt}</span>
+                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{firstLine}</span>
                         </button>
                         <button
                           type="button"
@@ -1045,25 +809,18 @@ export function AiConsultView() {
                       {isOpen && (
                         <div className="px-3 pb-3 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                           <div className="space-y-1">
-                            <div className="text-[10px] font-black text-slate-500">
-                              相談内容
-                            </div>
+                            <div className="text-[10px] font-black text-slate-500">相談内容</div>
                             <p className="text-xs whitespace-pre-wrap text-slate-700 dark:text-slate-200 bg-white dark:bg-[#121622] rounded-lg px-2.5 py-2 border border-slate-200 dark:border-slate-800">
                               {entry.userPrompt}
                             </p>
                           </div>
                           {hasCounts && (
                             <div className="text-[10px] font-bold text-slate-500">
-                              登録候補: イベント{" "}
-                              {entry.suggestedEventsCount ?? 0}件 / 宿題{" "}
-                              {entry.suggestedHomeworksCount ?? 0}件 / ミニ目標{" "}
-                              {entry.suggestedMiniGoalsCount ?? 0}件
+                              登録候補: イベント {entry.suggestedEventsCount ?? 0}件 / 宿題 {entry.suggestedHomeworksCount ?? 0}件 / ミニ目標 {entry.suggestedMiniGoalsCount ?? 0}件
                             </div>
                           )}
                           <div className="space-y-1">
-                            <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
-                              AIアドバイス
-                            </div>
+                            <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">AIアドバイス</div>
                             <div className="bg-white dark:bg-[#121622] rounded-lg px-3 py-2.5 border border-slate-200 dark:border-slate-800">
                               <SimpleMarkdown content={entry.adviceMarkdown} />
                             </div>
