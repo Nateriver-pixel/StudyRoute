@@ -6,6 +6,7 @@ import { MaterialsView } from "./components/MaterialsView";
 import { AiConsultView } from "./components/AiConsultView";
 import { SettingsView } from "./components/SettingsView";
 import { AuthModal, type SyncStatus } from "./components/AuthModal";
+import { HelpModal } from "./components/HelpModal";
 import {
   subscribeAuthState,
   syncStateToCloud,
@@ -37,6 +38,7 @@ export default function App() {
   } = useStudyStore();
   const [activeTab, setActiveTab] = useState<TabKey>("home");
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
@@ -155,6 +157,15 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setShowHelpModal(true)}
+              className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+              title="使い方ガイド"
+              aria-label="使い方ガイド"
+            >
+              <i className="fa-solid fa-question text-xs"></i>
+            </button>
+            <button
+              type="button"
               onClick={toggleTheme}
               className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
               title="テーマ切替"
@@ -204,6 +215,10 @@ export default function App() {
           setLastSyncedAt(ts);
           setSyncStatus("synced");
         }}
+      />
+      <HelpModal
+        isOpen={showHelpModal}
+        onClose={() => setShowHelpModal(false)}
       />
     </div>
   );
