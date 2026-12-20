@@ -141,6 +141,11 @@ export interface StudyStoreState {
   addTask: (input: Omit<StudyTask, "id">) => void;
   updateTask: (id: string, patch: Partial<Omit<StudyTask, "id">>) => void;
   deleteTask: (id: string) => void;
+  completeTaskWithFeedback: (
+    id: string,
+    actualMinutes?: number,
+    paceFeedback?: "too_fast" | "just" | "too_slow",
+  ) => void;
   toggleTaskCompleted: (id: string) => void;
 
   replaceTasks: (tasks: StudyTask[], todayKey?: string) => void;
@@ -322,6 +327,23 @@ export const useStudyStore = create<StudyStoreState>()(
           tasks: s.tasks.map((t) =>
             t.id === id ? { ...t, isCompleted: !t.isCompleted } : t,
           ),
+        })),
+      completeTaskWithFeedback: (id, actualMinutes, paceFeedback) =>
+        set((s) => ({
+          tasks: s.tasks.map((t) => {
+            if (t.id !== id) return t;
+            const nextCompleted = !t.isCompleted;
+            return {
+              ...t,
+              isCompleted: nextCompleted,
+              actualMinutes: nextCompleted
+                ? (actualMinutes ?? t.actualMinutes)
+                : undefined,
+              paceFeedback: nextCompleted
+                ? (paceFeedback ?? t.paceFeedback)
+                : undefined,
+            };
+          }),
         })),
       replaceTasks: (nextTasks, todayKey) =>
         set((s) => {

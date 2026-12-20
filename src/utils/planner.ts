@@ -130,6 +130,38 @@ export function roundMinutes(mins: number): number {
   return Math.max(5, Math.round(mins / 5) * 5);
 }
 
+/**
+ * 過去の実績データ（tasksの actualMinutes と estimatedMinutes）から
+ * 教材または教科ごとの補正係数を計算し、0.7〜1.5 の範囲にクランプする（サンプル2件以上のみ適用）。
+ */
+export function calculatePaceCorrectionFactor(
+  completedTasks: StudyTask[],
+  materialId?: string,
+  subject?: string,
+): number {
+  const matched = completedTasks.filter((t) => {
+    if (
+      !t.isCompleted ||
+      typeof t.actualMinutes !== "number" ||
+      t.estimatedMinutes <= 0
+    ) {
+      return false;
+    }
+    if (materialId && t.materialId === materialId) return true;
+    if (subject && t.subject === subject) return true;
+    return false;
+  });
+
+  if (matched.length < 2) return 1.0;
+
+  const ratios = matched.map(
+    (t) => (t.actualMinutes as number) / t.estimatedMinutes,
+  );
+  const avgRatio = ratios.reduce((sum, r) => sum + r, 0) / ratios.length;
+
+  return Math.min(1.5, Math.max(0.7, avgRatio));
+}
+
 function priorityWeight(priority: "high" | "medium" | "low"): number {
   if (priority === "high") return 3;
   if (priority === "medium") return 2;

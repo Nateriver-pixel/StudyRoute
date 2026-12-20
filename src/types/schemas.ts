@@ -156,6 +156,8 @@ export const StudyTaskSchema = z.object({
   estimatedMinutes: z.number().min(1),
   isCompleted: z.boolean().default(false),
   isBufferSlot: z.boolean().default(false),
+  actualMinutes: z.number().min(0).optional(),
+  paceFeedback: z.enum(["too_fast", "just", "too_slow"]).optional(),
 });
 export type StudyTask = z.infer<typeof StudyTaskSchema>;
 
