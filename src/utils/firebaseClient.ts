@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
 } from "firebase/auth";
@@ -85,12 +86,31 @@ export async function loginWithEmail(
   if (!auth) {
     throw new Error("Firebaseが設定されていません。");
   }
-  const cred = await signInWithEmailAndPassword(auth, email, pass);
+  const trimmedEmail = email.trim();
+  const cred = await signInWithEmailAndPassword(auth, trimmedEmail, pass);
   const u = cred.user;
   return {
     uid: u.uid,
     email: u.email,
-    displayName: u.displayName ?? email.split("@")[0],
+    displayName: u.displayName ?? trimmedEmail.split("@")[0],
+    photoURL: u.photoURL,
+  };
+}
+
+export async function registerWithEmail(
+  email: string,
+  pass: string,
+): Promise<FirebaseUser> {
+  if (!auth) {
+    throw new Error("Firebaseが設定されていません。");
+  }
+  const trimmedEmail = email.trim();
+  const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, pass);
+  const u = cred.user;
+  return {
+    uid: u.uid,
+    email: u.email,
+    displayName: u.displayName ?? trimmedEmail.split("@")[0],
     photoURL: u.photoURL,
   };
 }

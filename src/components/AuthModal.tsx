@@ -4,10 +4,36 @@ import {
   isFirebaseConfigured,
   loginWithGoogle,
   loginWithEmail,
+  registerWithEmail,
   logoutFirebase,
   syncStateToCloud,
   type FirebaseUser,
 } from "../utils/firebaseClient";
+
+function getAuthErrorMessage(err: unknown, fallback: string): string {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code?: unknown }).code)
+      : "";
+  switch (code) {
+    case "auth/email-already-in-use":
+      return "このメールアドレスは既に登録されています。「ログイン」タブからログインしてください。";
+    case "auth/invalid-email":
+      return "メールアドレスの形式が正しくありません。";
+    case "auth/weak-password":
+      return "パスワードは6文字以上で入力してください。";
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "メールアドレスまたはパスワードが正しくありません。";
+    case "auth/too-many-requests":
+      return "試行回数が多すぎます。しばらく時間を置いてから再度お試しください。";
+    case "auth/network-request-failed":
+      return "ネットワークエラーが発生しました。接続環境を確認してください。";
+    default:
+      return err instanceof Error ? err.message : fallback;
+  }
+}
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "error";
 
@@ -43,6 +69,7 @@ export function AuthModal({
   const [inputNickname, setInputNickname] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -77,17 +104,42 @@ export function AuthModal({
     }
   };
 
-  const handleEmailLogin = async (e: React.FormEvent) => {
+  const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setStatusMsg("メールアドレスを入力してください。");
+      return;
+    }
+    if (!password) {
+      setStatusMsg("パスワードを入力してください。");
+      return;
+    }
+    if (authMode === "register" && password.length < 6) {
+      setStatusMsg("パスワードは6文字以上で入力してください。");
+      return;
+    }
     try {
-      const user = await loginWithEmail(email, password);
+      const user =
+        authMode === "register"
+          ? await registerWithEmail(trimmedEmail, password)
+          : await loginWithEmail(trimmedEmail, password);
       if (user.displayName) {
         setNickname(user.displayName);
         setInputNickname(user.displayName);
       }
-      setStatusMsg("ログインしました。");
+      setStatusMsg(
+        authMode === "register"
+          ? "アカウントを新規登録してログインしました。"
+          : "ログインしました。",
+      );
     } catch (e: unknown) {
-      setStatusMsg(e instanceof Error ? e.message : "ログイン失敗");
+      setStatusMsg(
+        getAuthErrorMessage(
+          e,
+          authMode === "register" ? "新規登録に失敗しました。" : "ログインに失敗しました。",
+        ),
+      );
     }
   };
 
@@ -214,7 +266,37 @@ export function AuthModal({
               <i className="fa-brands fa-google text-red-500"></i>{" "}
               Googleでログイン
             </button>
-            <form onSubmit={handleEmailLogin} className="space-y-2">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#1a2030]">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("login");
+                  setStatusMsg(null);
+                }}
+                className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  authMode === "login"
+                    ? "bg-white dark:bg-[#151926] text-indigo-600 dark:text-indigo-400 shadow-sm"
+                    : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                ログイン
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("register");
+                  setStatusMsg(null);
+                }}
+                className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  authMode === "register"
+                    ? "bg-white dark:bg-[#151926] text-indigo-600 dark:text-indigo-400 shadow-sm"
+                    : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                新規登録
+              </button>
+            </div>
+            <form onSubmit={handleEmailAuth} className="space-y-2">
               <input
                 type="email"
                 value={email}
@@ -226,14 +308,16 @@ export function AuthModal({
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="パスワード"
+                placeholder={
+                  authMode === "register" ? "パスワード（6文字以上）" : "パスワード"
+                }
                 className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-[#1a2030] border border-slate-200 dark:border-slate-800"
               />
               <button
                 type="submit"
                 className="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer"
               >
-                ログイン / 登録
+                {authMode === "register" ? "新規登録" : "ログイン"}
               </button>
             </form>
           </div>
