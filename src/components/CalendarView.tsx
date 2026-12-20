@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
-import type { StudyBreak, StudyEvent } from "../types/schemas";
+import type { StudyBreak, StudyEvent, Subject } from "../types/schemas";
 import {
   EVENT_PRIORITY_LABELS,
   EVENT_TYPE_LABELS,
@@ -25,6 +25,25 @@ const normalizeDateKey = (raw: string | undefined | null): string => {
 };
 
 const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
+
+const SUBJECT_LABELS: Record<Subject, string> = {
+  other: "教科なし",
+  english: "英語",
+  math: "数学",
+  japanese: "国語",
+  science: "理科",
+  social: "社会",
+  info: "情報",
+};
+
+interface CalendarMiniGoal {
+  id: string;
+  materialId: string;
+  materialName: string;
+  subject: Subject;
+  title: string;
+  isDone: boolean;
+}
 
 const EVENT_TYPE_BADGE: Record<StudyEvent["type"], string> = {
   exam: "bg-rose-500/15 text-rose-500 dark:text-rose-400 border-rose-500/30",
@@ -52,6 +71,7 @@ export function CalendarView() {
     tasks,
     events,
     breaks,
+    materials,
     addEvent,
     updateEvent,
     deleteEvent,
@@ -113,6 +133,35 @@ export function CalendarView() {
     }
     return map;
   }, [tasks]);
+
+  const miniGoalsByDate = useMemo(() => {
+    const eventMap = new Map(events.map((e) => [e.id, e]));
+    const map = new Map<string, CalendarMiniGoal[]>();
+    for (const m of materials) {
+      for (const s of m.sections) {
+        if (!s.isMiniGoal) continue;
+        const linkedEvent = s.miniGoalEventId
+          ? eventMap.get(s.miniGoalEventId)
+          : undefined;
+        const key = normalizeDateKey(
+          s.miniGoalTargetDate || linkedEvent?.targetDate,
+        );
+        if (!key) continue;
+        const item: CalendarMiniGoal = {
+          id: `${m.id}_${s.id}`,
+          materialId: m.id,
+          materialName: m.name,
+          subject: m.subject,
+          title: s.title,
+          isDone: s.understanding === "perfect" || s.understanding === "ok",
+        };
+        const list = map.get(key);
+        if (list) list.push(item);
+        else map.set(key, [item]);
+      }
+    }
+    return map;
+  }, [materials, events]);
 
   const sortedEvents = useMemo(
     () =>
@@ -353,6 +402,7 @@ export function CalendarView() {
             {weekDays.map((d) => {
               const list = tasksByDate.get(d.key) ?? [];
               const evs = eventsByDate.get(d.key) ?? [];
+              const dayMiniGoals = miniGoalsByDate.get(d.key) ?? [];
               const dayBreaks = getBreaksForDate(d.key);
               const holidayName = holidays[d.key];
               const isHoliday = Boolean(holidayName);
@@ -444,7 +494,46 @@ export function CalendarView() {
                         )}
                       </div>
                     ))}
-                    {list.length === 0 && evs.length === 0 ? (
+                    {dayMiniGoals.length > 0 && (
+                      <div className="space-y-1">
+                        {dayMiniGoals.map((g) => (
+                          <div
+                            key={g.id}
+                            onClick={(evt) => evt.stopPropagation()}
+                            className={`rounded-lg border px-2.5 py-1.5 text-left ${
+                              g.isDone
+                                ? "bg-slate-500/10 text-slate-400 border-slate-500/20"
+                                : "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <i
+                                className={`fa-solid ${
+                                  g.isDone
+                                    ? "fa-circle-check text-teal-500"
+                                    : "fa-bullseye text-teal-500"
+                                } text-[10px] shrink-0`}
+                                aria-hidden="true"
+                              ></i>
+                              <span
+                                className={`text-[11px] font-black ${g.isDone ? "line-through" : ""}`}
+                              >
+                                {g.title}
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                                {SUBJECT_LABELS[g.subject]}
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-400">
+                                ミニ目標
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {list.length === 0 &&
+                    evs.length === 0 &&
+                    dayMiniGoals.length === 0 ? (
                       <p className="text-[11px] text-slate-400">
                         予定なし（クリックで追加）
                       </p>
@@ -480,6 +569,7 @@ export function CalendarView() {
                 if (!c) return <div key={`e-${i}`} className="min-h-[76px]" />;
                 const count = (tasksByDate.get(c.key) ?? []).length;
                 const evs = eventsByDate.get(c.key) ?? [];
+                const dayMiniGoals = miniGoalsByDate.get(c.key) ?? [];
                 const dayBreaks = getBreaksForDate(c.key);
                 const holidayName = holidays[c.key];
                 const isHoliday = Boolean(holidayName);
@@ -563,6 +653,18 @@ export function CalendarView() {
                       {evs.length > 2 && (
                         <span className="text-[9px] font-bold text-slate-400 px-0.5">
                           +{evs.length - 2}件
+                        </span>
+                      )}
+                      {dayMiniGoals.length > 0 && (
+                        <span
+                          className="inline-flex items-center gap-0.5 truncate text-[8px] font-bold px-1 py-0.5 rounded border bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/35"
+                          title={dayMiniGoals.map((g) => g.title).join(" / ")}
+                        >
+                          <i
+                            className="fa-solid fa-bullseye text-[8px] shrink-0"
+                            aria-hidden="true"
+                          ></i>
+                          <span>目標 {dayMiniGoals.length}</span>
                         </span>
                       )}
                     </div>
