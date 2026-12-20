@@ -133,9 +133,151 @@ export interface GenerateStudyPlanOutput {
   warnings: string[];
 }
 
+export interface ParsedRange {
+  prefix: string;
+  units: number[];
+  originalText: string;
+}
+
+/**
+ * rangeText（例: P.10-103, P24~45, P26~37、60・61, 1~800 など）から
+ * 接頭辞（P.、P、問、No. 等）と数値配列を展開するヘルパー。
+ * パースできない場合は null を返す。
+ */
+export function parseRangeUnits(text: string): ParsedRange | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  // 先頭の接頭辞（数字および区間記号の手前まで）を抽出
+  const match = trimmed.match(/^([^0-9~〜\-ー–—]+)?(.*)$/);
+  if (!match) return null;
+
+  const prefix = match[1] ?? "";
+  const rawBody = match[2] ?? "";
+  if (!rawBody || !/\d/.test(rawBody)) return null;
+
+  // 区間記号前後の空白を詰める（例: "10 - 20" -> "10-20"）
+  const normalizedBody = rawBody.replace(/\s*([~〜\-ー–—]|to)\s*/gi, "$1");
+
+  // 区切り文字（カンマ, 読点, 中黒, セミコロン, 空白）で分割
+  const rawSegments = normalizedBody.split(/[,、・;\s]+/);
+  const units: number[] = [];
+
+  for (const seg of rawSegments) {
+    const s = seg.trim();
+    if (!s) continue;
+
+    // 区間: 10-20, 10~20, 10〜20, 10ー20, 10to20
+    const rangeMatch = s.match(/^(\d+)(?:[~〜\-ー–—]|to)(\d+)$/i);
+    if (rangeMatch) {
+      const start = parseInt(rangeMatch[1], 10);
+      const end = parseInt(rangeMatch[2], 10);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+      const from = Math.min(start, end);
+      const to = Math.max(start, end);
+      if (to - from > 50000) return null; // 異常な巨大レンジはパース不可扱い
+      for (let u = from; u <= to; u++) {
+        units.push(u);
+      }
+    } else {
+      // 単一数値: 10
+      const singleMatch = s.match(/^(\d+)$/);
+      if (singleMatch) {
+        units.push(parseInt(singleMatch[1], 10));
+      } else {
+        // パースできないトークンが含まれる場合は無理に分割せず null
+        return null;
+      }
+    }
+  }
+
+  if (units.length === 0) return null;
+
+  // 重複排除（元の出現順を維持）
+  const uniqueUnits: number[] = [];
+  const seen = new Set<number>();
+  for (const u of units) {
+    if (!seen.has(u)) {
+      seen.add(u);
+      uniqueUnits.push(u);
+    }
+  }
+
+  return {
+    prefix,
+    units: uniqueUnits,
+    originalText: trimmed,
+  };
+}
+
+/**
+ * MaterialSection の rangeText を優先し、未指定またはパース不可時は
+ * startUnit / endUnit（1 <= startUnit <= endUnit）をフォールバックとして展開する。
+ */
+export function parseSectionRange(
+  rangeText?: string,
+  startUnit?: number,
+  endUnit?: number,
+): ParsedRange | null {
+  if (rangeText && rangeText.trim()) {
+    const parsed = parseRangeUnits(rangeText);
+    if (parsed) return parsed;
+  }
+  if (
+    typeof startUnit === "number" &&
+    typeof endUnit === "number" &&
+    startUnit >= 1 &&
+    endUnit >= startUnit
+  ) {
+    if (endUnit - startUnit > 50000) return null;
+    const units: number[] = [];
+    for (let u = startUnit; u <= endUnit; u++) {
+      units.push(u);
+    }
+    return {
+      prefix: "",
+      units,
+      originalText: `${startUnit}〜${endUnit}`,
+    };
+  }
+  return null;
+}
+
+/**
+ * 切り出された単位リストを連続区間ごとにまとめ、接頭辞を付与して整形する。
+ * 連番は「〜」、飛び飛びは「、」で接続する。
+ * 例: prefix "P.", units [26..37, 60, 61] -> "P.26〜37、60〜61"
+ */
+export function formatUnitsToRange(
+  units: number[],
+  prefix: string = "",
+): string {
+  if (units.length === 0) return "";
+
+  const chunks: string[] = [];
+  let start = units[0];
+  let prev = units[0];
+
+  for (let i = 1; i < units.length; i++) {
+    const cur = units[i];
+    if (cur === prev + 1) {
+      prev = cur;
+    } else {
+      chunks.push(start === prev ? `${start}` : `${start}〜${prev}`);
+      start = cur;
+      prev = cur;
+    }
+  }
+  chunks.push(start === prev ? `${start}` : `${start}〜${prev}`);
+
+  return `${prefix}${chunks.join("、")}`;
+}
+
 interface PlanItem {
   key: string;
-  title: string;
+  baseTitle: string;
+  defaultTitle: string;
+  parsedRange: ParsedRange | null;
   subject: StudyTask["subject"];
   materialId?: string;
   sectionId?: string;
@@ -151,6 +293,13 @@ interface PlanItem {
   daysUntilDeadline: number;
   examPhaseRank: number;
   understandingRank: number;
+}
+
+interface AllocatedSlot {
+  date: string;
+  minutes: number;
+  isBufferSlot: boolean;
+  order: number;
 }
 
 function parseDateKey(key: string): Date {
@@ -252,16 +401,23 @@ export function generateStudyPlan(
 
     const trimmedTitle = hw.title.trim();
     const trimmedRange = hw.rangeText?.trim() ?? "";
+    let baseTitle = `宿題: ${trimmedTitle}`;
+    if (trimmedRange && baseTitle.endsWith(`(${trimmedRange})`)) {
+      baseTitle = baseTitle.slice(0, -`(${trimmedRange})`.length).trim();
+    }
+    const parsedRange = trimmedRange ? parseRangeUnits(trimmedRange) : null;
     const hasRangeInTitle =
       Boolean(trimmedRange) && trimmedTitle.includes(trimmedRange);
-    const hwTaskTitle =
+    const defaultTitle =
       trimmedRange && !hasRangeInTitle
         ? `宿題: ${trimmedTitle} (${trimmedRange})`
         : `宿題: ${trimmedTitle}`;
 
     items.push({
       key: `hw_${hw.id}`,
-      title: hwTaskTitle,
+      baseTitle,
+      defaultTitle,
+      parsedRange,
       subject: hw.subject,
       materialId: hw.materialId,
       homeworkId: hw.id,
@@ -314,11 +470,18 @@ export function generateStudyPlan(
             defaultDeadline
           : (nearestEvent?.targetDate ?? defaultDeadline);
         const effectivePriority = nearestEvent?.manualPriority ?? mat.priority;
+        const baseTitle = `${mat.name}: ${sec.title}`;
         const rangeLabel =
           sec.rangeText?.trim() ||
           (sec.startUnit > 0 || sec.endUnit > 0
             ? `${sec.startUnit}〜${sec.endUnit}`
             : "");
+        const defaultTitle = `${baseTitle}${rangeLabel ? ` (${rangeLabel})` : ""}`;
+        const parsedRange = parseSectionRange(
+          sec.rangeText,
+          sec.startUnit,
+          sec.endUnit,
+        );
         const secMinutes =
           typeof sec.estimatedMinutes === "number" &&
           Number.isFinite(sec.estimatedMinutes) &&
@@ -337,7 +500,9 @@ export function generateStudyPlan(
 
         items.push({
           key: `sec_${mat.id}_${sec.id}`,
-          title: `${mat.name}: ${sec.title}${rangeLabel ? ` (${rangeLabel})` : ""}`,
+          baseTitle,
+          defaultTitle,
+          parsedRange,
           subject: mat.subject,
           materialId: mat.id,
           sectionId: sec.id,
@@ -381,7 +546,9 @@ export function generateStudyPlan(
 
     items.push({
       key: `mat_${mat.id}`,
-      title: mat.name,
+      baseTitle: mat.name,
+      defaultTitle: mat.name,
+      parsedRange: null,
       subject: mat.subject,
       materialId: mat.id,
       unit: mat.unit,
@@ -445,32 +612,6 @@ export function generateStudyPlan(
   const warnings: string[] = [];
   let seq = 1;
 
-  const push = (
-    item: PlanItem,
-    date: string,
-    mins: number,
-    isBufferSlot: boolean,
-  ) => {
-    const plannedAmount =
-      item.kind === "material" && item.minutesPerUnit && item.minutesPerUnit > 0
-        ? Math.max(1, Math.round((mins / item.minutesPerUnit) * 10) / 10)
-        : undefined;
-    tasks.push({
-      id: `plan_${todayKey}_${seq++}`,
-      date,
-      title: item.title,
-      subject: item.subject,
-      materialId: item.materialId,
-      sectionId: item.sectionId,
-      homeworkId: item.homeworkId,
-      plannedAmount,
-      unit: item.unit,
-      estimatedMinutes: Math.max(1, Math.round(mins)),
-      isCompleted: false,
-      isBufferSlot,
-    });
-  };
-
   const dayMinutesMap = new Map<string, number>();
   const daySubjectCountMap = new Map<string, number>();
   const dayHomeworkCountMap = new Map<string, number>();
@@ -483,6 +624,9 @@ export function generateStudyPlan(
   for (const item of items) {
     let left = item.totalMinutes;
     const ideal = range(effectiveStartKey, item.targetEndKey);
+    const itemSlots: AllocatedSlot[] = [];
+    let slotOrder = 0;
+
     const allocate = (dates: string[], asBuf: boolean) => {
       while (left > 0) {
         const candidates = dates.filter((d) => getCap(d) > 0);
@@ -513,12 +657,15 @@ export function generateStudyPlan(
         const d = candidates[0];
         const avail = getCap(d);
         const alloc = Math.min(left, avail, MAX_CHUNK_MINUTES);
-        push(
-          item,
-          d,
-          alloc,
-          asBuf || capacity.bufferWeekdays.includes(getWeekdayKey(d)),
-        );
+
+        itemSlots.push({
+          date: d,
+          minutes: alloc,
+          isBufferSlot:
+            asBuf || capacity.bufferWeekdays.includes(getWeekdayKey(d)),
+          order: slotOrder++,
+        });
+
         takeCap(d, alloc);
         incMap(dayMinutesMap, d, alloc);
         incMap(daySubjectCountMap, `${d}|${item.subject}`);
@@ -531,6 +678,7 @@ export function generateStudyPlan(
         left -= alloc;
       }
     };
+
     allocate(
       ideal.filter((d) => !capacity.bufferWeekdays.includes(getWeekdayKey(d))),
       false,
@@ -545,8 +693,95 @@ export function generateStudyPlan(
     }
     if (left > 0)
       warnings.push(
-        `「${item.title}」が約${left}分ぶんキャパから溢れました（締切: ${item.deadlineKey}）。`,
+        `「${item.defaultTitle}」が約${left}分ぶんキャパから溢れました（締切: ${item.deadlineKey}）。`,
       );
+
+    // 確定したスロットを日付昇順（同日の場合は生成順）にソート
+    itemSlots.sort((a, b) => {
+      const cmp = a.date.localeCompare(b.date);
+      if (cmp !== 0) return cmp;
+      return a.order - b.order;
+    });
+
+    if (item.parsedRange && item.parsedRange.units.length > 0) {
+      const units = item.parsedRange.units;
+      const totalAllocatedMinutes = itemSlots.reduce(
+        (sum, s) => sum + s.minutes,
+        0,
+      );
+      let cumMinutes = 0;
+      let startIdx = 0;
+
+      for (let i = 0; i < itemSlots.length; i++) {
+        const slot = itemSlots[i];
+        cumMinutes += slot.minutes;
+        const isLast = i === itemSlots.length - 1;
+        const endIdx =
+          isLast || totalAllocatedMinutes === 0
+            ? units.length
+            : Math.min(
+                units.length,
+                Math.round((units.length * cumMinutes) / totalAllocatedMinutes),
+              );
+
+        const slice = units.slice(startIdx, Math.max(startIdx, endIdx));
+        startIdx = Math.max(startIdx, endIdx);
+
+        let title: string;
+        let plannedAmount: number | undefined;
+
+        if (slice.length > 0) {
+          const rangeStr = formatUnitsToRange(slice, item.parsedRange.prefix);
+          title = `${item.baseTitle} (${rangeStr})`;
+          plannedAmount = slice.length;
+        } else {
+          title = item.baseTitle;
+          plannedAmount = undefined;
+        }
+
+        tasks.push({
+          id: `plan_${todayKey}_${seq++}`,
+          date: slot.date,
+          title,
+          subject: item.subject,
+          materialId: item.materialId,
+          sectionId: item.sectionId,
+          homeworkId: item.homeworkId,
+          plannedAmount,
+          unit: item.unit,
+          estimatedMinutes: Math.max(1, Math.round(slot.minutes)),
+          isCompleted: false,
+          isBufferSlot: slot.isBufferSlot,
+        });
+      }
+    } else {
+      for (const slot of itemSlots) {
+        const plannedAmount =
+          item.kind === "material" &&
+          item.minutesPerUnit &&
+          item.minutesPerUnit > 0
+            ? Math.max(
+                1,
+                Math.round((slot.minutes / item.minutesPerUnit) * 10) / 10,
+              )
+            : undefined;
+
+        tasks.push({
+          id: `plan_${todayKey}_${seq++}`,
+          date: slot.date,
+          title: item.defaultTitle,
+          subject: item.subject,
+          materialId: item.materialId,
+          sectionId: item.sectionId,
+          homeworkId: item.homeworkId,
+          plannedAmount,
+          unit: item.unit,
+          estimatedMinutes: Math.max(1, Math.round(slot.minutes)),
+          isCompleted: false,
+          isBufferSlot: slot.isBufferSlot,
+        });
+      }
+    }
   }
 
   return { tasks, warnings };
