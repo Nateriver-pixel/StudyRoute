@@ -39,6 +39,23 @@ const getTodayKey = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+const addDaysKey = (dateKey: string, days: number) => {
+  const d = new Date(`${dateKey}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const SUBJECT_OPTIONS: { value: string; label: string }[] = [
+  { value: "", label: "全教科" },
+  { value: "english", label: "英語" },
+  { value: "math", label: "数学" },
+  { value: "japanese", label: "国語" },
+  { value: "science", label: "理科" },
+  { value: "social", label: "社会" },
+  { value: "info", label: "情報" },
+  { value: "other", label: "教科なし" },
+];
+
 const normalizeTitle = (s: string) => s.trim();
 
 const toSafeSubject = (raw?: string): Subject => {
@@ -66,11 +83,13 @@ export function AiConsultView() {
     events,
     homeworks,
     tasks,
+    previousTasks,
     activeProfile,
     capacityProfiles,
     planMode,
     replaceTasks,
     applyAiProposal,
+    undoLastAiProposal,
     addEvent,
     addHomework,
     addMaterial,
@@ -88,6 +107,11 @@ export function AiConsultView() {
   const [planPreview, setPlanPreview] =
     useState<GenerateStudyPlanOutput | null>(null);
   const [startDateKey, setStartDateKey] = useState("");
+  const [filterStartDate, setFilterStartDate] = useState(() => getTodayKey());
+  const [filterEndDate, setFilterEndDate] = useState(() =>
+    addDaysKey(getTodayKey(), 3),
+  );
+  const [filterSubject, setFilterSubject] = useState("");
 
   const [fwInput, setFwInput] = useState("");
   const [fwLoading, setFwLoading] = useState(false);
@@ -172,6 +196,9 @@ export function AiConsultView() {
         homeworks,
         tasks,
         capacity,
+        targetStartDate: filterStartDate || undefined,
+        targetEndDate: filterEndDate || undefined,
+        targetSubject: filterSubject || undefined,
       });
       setProposal(res);
       setInput("");
@@ -191,6 +218,11 @@ export function AiConsultView() {
     });
     setNotice("AI提案の変更を反映しました。");
     setProposal(null);
+  };
+
+  const handleUndoProposal = () => {
+    undoLastAiProposal();
+    setNotice("直前の状態に戻しました。");
   };
 
   const handleFrameworkConsult = async () => {
@@ -375,6 +407,14 @@ export function AiConsultView() {
   const removedTasks = proposal
     ? tasks.filter((t) => proposal.taskIdsToRemove.includes(t.id))
     : [];
+  const diffDates = proposal
+    ? Array.from(
+        new Set([
+          ...removedTasks.map((t) => t.date),
+          ...proposal.tasksToAdd.map((t) => t.date),
+        ]),
+      ).sort((a, b) => a.localeCompare(b))
+    : [];
   const overrideEntries = proposal
     ? Object.entries(proposal.capacityOverrides)
     : [];
@@ -437,6 +477,37 @@ export function AiConsultView() {
       </div>
       {tab === "reroute" ? (
         <>
+          <div className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-[11px]">
+            <span className="font-bold text-slate-500">対象範囲:</span>
+            <input
+              type="date"
+              value={filterStartDate}
+              onChange={(e) => setFilterStartDate(e.target.value)}
+              className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+              aria-label="対象開始日"
+            />
+            <span className="text-slate-400">〜</span>
+            <input
+              type="date"
+              value={filterEndDate}
+              min={filterStartDate || undefined}
+              onChange={(e) => setFilterEndDate(e.target.value)}
+              className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+              aria-label="対象終了日"
+            />
+            <select
+              value={filterSubject}
+              onChange={(e) => setFilterSubject(e.target.value)}
+              className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+              aria-label="対象教科"
+            >
+              {SUBJECT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {QUICK_PROMPTS.map((p) => (
               <button
@@ -451,8 +522,17 @@ export function AiConsultView() {
             ))}
           </div>
           {notice && (
-            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold">
-              {notice}
+            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold flex items-center justify-between gap-2 flex-wrap">
+              <span>{notice}</span>
+              {previousTasks && (
+                <button
+                  type="button"
+                  onClick={handleUndoProposal}
+                  className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold hover:brightness-95 cursor-pointer"
+                >
+                  直前の状態に戻す
+                </button>
+              )}
             </div>
           )}
           {error && (
@@ -519,45 +599,55 @@ export function AiConsultView() {
               <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
                 {proposal.summary}
               </p>
-              <div className="space-y-2 text-[11px]">
-                <div>
-                  <div className="font-black text-rose-500 mb-1">
-                    Before（削除・差し替え: {removedTasks.length}件）
-                  </div>
-                  {removedTasks.length === 0 ? (
-                    <p className="text-slate-400">なし</p>
-                  ) : (
-                    <ul className="space-y-1">
-                      {removedTasks.map((t) => (
-                        <li
-                          key={t.id}
-                          className="px-2 py-1 rounded bg-rose-500/10 line-through"
-                        >
-                          {t.date} {t.title}（{t.estimatedMinutes}分）
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <div>
-                  <div className="font-black text-emerald-500 mb-1">
-                    After（追加: {proposal.tasksToAdd.length}件）
-                  </div>
-                  {proposal.tasksToAdd.length === 0 ? (
-                    <p className="text-slate-400">なし</p>
-                  ) : (
-                    <ul className="space-y-1">
-                      {proposal.tasksToAdd.map((t, i) => (
-                        <li
-                          key={`${t.id}_${i}`}
-                          className="px-2 py-1 rounded bg-emerald-500/10"
-                        >
-                          {t.date} {t.title}（{t.estimatedMinutes}分）
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+              <div className="space-y-2.5 text-[11px]">
+                {diffDates.length === 0 ? (
+                  <p className="text-slate-400">
+                    タスクの追加・削除はありません
+                  </p>
+                ) : (
+                  diffDates.map((dateKey) => {
+                    const dayRemoved = removedTasks.filter(
+                      (t) => t.date === dateKey,
+                    );
+                    const dayAdded = proposal.tasksToAdd.filter(
+                      (t) => t.date === dateKey,
+                    );
+                    return (
+                      <div
+                        key={dateKey}
+                        className="rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
+                      >
+                        <div className="font-black text-slate-600 dark:text-slate-300">
+                          {dateKey}
+                        </div>
+                        {dayRemoved.length > 0 && (
+                          <ul className="space-y-1">
+                            {dayRemoved.map((t) => (
+                              <li
+                                key={t.id}
+                                className="px-2 py-1 rounded bg-rose-500/10 text-rose-600 dark:text-rose-300 line-through"
+                              >
+                                - {t.title}（{t.estimatedMinutes}分）
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {dayAdded.length > 0 && (
+                          <ul className="space-y-1">
+                            {dayAdded.map((t, i) => (
+                              <li
+                                key={`${t.id}_${i}`}
+                                className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                              >
+                                + {t.title}（{t.estimatedMinutes}分）
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
                 {overrideEntries.length > 0 && (
                   <div>
                     <div className="font-black text-amber-500 mb-1">

@@ -97,6 +97,7 @@ export interface StudyStoreState {
   breaks: StudyBreak[];
   homeworks: Homework[];
   tasks: StudyTask[];
+  previousTasks: StudyTask[] | null;
   logs: StudyLog[];
   activeProfile: ProfileName;
   capacityProfiles: { regular: DayCapacity; vacation: DayCapacity };
@@ -143,6 +144,7 @@ export interface StudyStoreState {
     taskIdsToRemove: string[];
     capacityOverrides: Record<string, number>;
   }) => void;
+  undoLastAiProposal: () => void;
 
   addLog: (input: Omit<StudyLog, "id" | "timestamp">) => void;
   updateLog: (id: string, patch: Partial<Omit<StudyLog, "id">>) => void;
@@ -181,6 +183,7 @@ export const useStudyStore = create<StudyStoreState>()(
       breaks: [],
       homeworks: [],
       tasks: [],
+      previousTasks: null,
       logs: [],
       activeProfile: "regular",
       capacityProfiles: {
@@ -336,6 +339,7 @@ export const useStudyStore = create<StudyStoreState>()(
             nextOverrides[date] = Math.max(0, Math.round(mins));
           });
           return {
+            previousTasks: s.tasks,
             tasks: [...remaining, ...normalizedNew],
             capacityProfiles: {
               ...s.capacityProfiles,
@@ -344,6 +348,14 @@ export const useStudyStore = create<StudyStoreState>()(
                 overrides: nextOverrides,
               },
             },
+          };
+        }),
+      undoLastAiProposal: () =>
+        set((s) => {
+          if (!s.previousTasks) return s;
+          return {
+            tasks: s.previousTasks,
+            previousTasks: null,
           };
         }),
 
@@ -470,6 +482,12 @@ export const useStudyStore = create<StudyStoreState>()(
         return { ok: true };
       },
     }),
-    { name: "studyroute_storage_v1" },
+    {
+      name: "studyroute_storage_v1",
+      partialize: (state) => {
+        const { previousTasks: _omit, ...rest } = state;
+        return rest;
+      },
+    },
   ),
 );

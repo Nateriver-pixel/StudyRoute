@@ -247,6 +247,9 @@ export interface ConsultAiPlanInput {
   homeworks: Homework[];
   tasks: StudyTask[];
   capacity: DayCapacity;
+  targetStartDate?: string;
+  targetEndDate?: string;
+  targetSubject?: string;
 }
 
 function parseJsonObject(raw: string): unknown {
@@ -287,9 +290,19 @@ export async function consultAiPlan(
     homeworks,
     tasks,
     capacity,
+    targetStartDate,
+    targetEndDate,
+    targetSubject,
   } = input;
   const upcomingTasks = tasks
-    .filter((t) => t.date >= todayKey && !t.isCompleted)
+    .filter((t) => {
+      if (t.isCompleted) return false;
+      if (targetStartDate && t.date < targetStartDate) return false;
+      if (!targetStartDate && t.date < todayKey) return false;
+      if (targetEndDate && t.date > targetEndDate) return false;
+      if (targetSubject && t.subject !== targetSubject) return false;
+      return true;
+    })
     .slice(0, 40);
   const activeEvents = events
     .filter((e) => !e.isArchived && e.targetDate >= todayKey)
@@ -319,6 +332,7 @@ export async function consultAiPlan(
     `ユーザーの相談: ${prompt}`,
     "",
     "【出力ルール（厳守）】",
+    '- 渡された対象範囲のタスクのみ最小限の差分で変更し、範囲外のタスクは追加・削除しないこと。大幅な変更でない限り "changeScope": "minor" とすること。',
     "- 必ず指定の JSON スキーマのみを返し、スキーマ外の自由レポート、前置き、後書き、補足文、マークダウンのコードフェンス（```json ... ```）は一切書かないでください。",
     '- 短いアドバイス・変更理由は必ず JSON 内の "summary" フィールドにのみ記載してください。',
     "- 必ず以下のキーを含めてください：",
