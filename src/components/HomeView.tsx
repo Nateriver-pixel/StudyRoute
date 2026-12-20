@@ -58,7 +58,13 @@ const fmtEventDate = (target: string) => {
   return `${m}/${d}(${WEEKDAY_LABELS[date.getDay()]})`;
 };
 
-export function HomeView() {
+const MINI_GOALS_COLLAPSED_KEY = "studyroute_mini_goals_collapsed";
+
+interface HomeViewProps {
+  onNavigateToMaterials?: () => void;
+}
+
+export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
   const {
     tasks,
     events,
@@ -97,6 +103,54 @@ export function HomeView() {
   const profile = capacityProfiles[activeProfile];
   const isBufferDay = profile.bufferWeekdays.includes(todayWeekday);
   const [showReview, setShowReview] = useState(isBufferDay);
+  const [isMiniGoalsCollapsed, setIsMiniGoalsCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(MINI_GOALS_COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleMiniGoalsCollapsed = () => {
+    setIsMiniGoalsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(MINI_GOALS_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // localStorage が使えない環境でも開閉操作自体は継続する
+      }
+      return next;
+    });
+  };
+
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+  const miniGoals = materials
+    .flatMap((m) =>
+      m.sections
+        .filter((s) => s.isMiniGoal)
+        .map((s) => {
+          const linkedEvent = s.miniGoalEventId
+            ? eventMap.get(s.miniGoalEventId)
+            : undefined;
+          const sortDate =
+            s.miniGoalTargetDate || linkedEvent?.targetDate || "";
+          return {
+            materialId: m.id,
+            materialName: m.name,
+            subject: m.subject,
+            section: s,
+            linkedEvent,
+            sortDate,
+            isDone: s.understanding === "perfect" || s.understanding === "ok",
+          };
+        }),
+    )
+    .sort((a, b) => {
+      if (a.isDone !== b.isDone) return a.isDone ? 1 : -1;
+      if (!a.sortDate && !b.sortDate) return 0;
+      if (!a.sortDate) return 1;
+      if (!b.sortDate) return -1;
+      return a.sortDate.localeCompare(b.sortDate);
+    });
 
   const todayCapacity =
     profile.overrides[todayKey] ?? profile.weekdayMinutes[todayWeekday];
@@ -314,6 +368,115 @@ export function HomeView() {
             )}
           </div>
         )}
+      </section>
+
+      <section className="rounded-2xl bg-white dark:bg-[#121622] border border-teal-500/30 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={toggleMiniGoalsCollapsed}
+            className="flex items-center gap-2 text-left cursor-pointer group"
+          >
+            <h2 className="text-sm font-black group-hover:text-teal-500 transition-colors">
+              ミニ目標
+            </h2>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-400">
+              {miniGoals.filter((g) => !g.isDone).length}/{miniGoals.length}件
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleMiniGoalsCollapsed}
+            aria-expanded={!isMiniGoalsCollapsed}
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-teal-500 dark:hover:text-teal-400 px-2 py-1 rounded-lg hover:bg-teal-500/10 cursor-pointer transition-colors"
+          >
+            <span>{isMiniGoalsCollapsed ? "展開する" : "折りたたむ"}</span>
+            <i
+              className={`fa-solid ${isMiniGoalsCollapsed ? "fa-chevron-down" : "fa-chevron-up"} text-[10px]`}
+            ></i>
+          </button>
+        </div>
+
+        {!isMiniGoalsCollapsed &&
+          (miniGoals.length === 0 ? (
+            <p className="text-xs text-slate-500 text-center py-2">
+              AI相談の骨組み作成や教材タブから追加できます
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {miniGoals.map((g) => {
+                const subjectLabel =
+                  SUBJECT_OPTIONS.find((opt) => opt.value === g.subject)
+                    ?.label ?? "教科なし";
+                const targetDate = g.section.miniGoalTargetDate;
+                const diff = targetDate ? daysUntil(targetDate) : null;
+                return (
+                  <li
+                    key={`${g.materialId}_${g.section.id}`}
+                    className="flex items-start justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
+                  >
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <input
+                        type="checkbox"
+                        checked={g.isDone}
+                        onChange={(e) =>
+                          updateMaterialSection(g.materialId, g.section.id, {
+                            understanding: e.target.checked
+                              ? "perfect"
+                              : undefined,
+                            updatedAt: Date.now(),
+                          })
+                        }
+                        aria-label={`${g.section.title}を完了にする`}
+                        className="mt-0.5 accent-teal-500 cursor-pointer shrink-0"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToMaterials?.()}
+                        className="min-w-0 flex-1 text-left cursor-pointer group"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-xs font-black truncate group-hover:text-teal-500 transition-colors ${g.isDone ? "line-through text-slate-400" : ""}`}
+                          >
+                            {g.section.title}
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                            {subjectLabel}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500">
+                          <span className="truncate">{g.materialName}</span>
+                          {targetDate && diff !== null && (
+                            <span
+                              className={`font-bold ${diff === 0 ? "text-rose-500" : "text-teal-600 dark:text-teal-400"}`}
+                            >
+                              {fmtEventDate(targetDate)}（
+                              {diff === 0 ? "今日" : `あと${diff}日`}）
+                            </span>
+                          )}
+                          {g.linkedEvent && (
+                            <span className="font-bold text-indigo-500 truncate">
+                              {g.linkedEvent.title}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    </div>
+                    {onNavigateToMaterials && (
+                      <button
+                        type="button"
+                        onClick={onNavigateToMaterials}
+                        className="text-[10px] font-bold text-teal-600 dark:text-teal-400 hover:bg-teal-500/10 px-2 py-1 rounded-lg shrink-0 cursor-pointer transition-colors"
+                      >
+                        教材で編集
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ))}
       </section>
 
       <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3">

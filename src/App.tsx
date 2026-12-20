@@ -114,7 +114,9 @@ export default function App() {
   const renderContent = () => {
     switch (activeTab) {
       case "home":
-        return <HomeView />;
+        return (
+          <HomeView onNavigateToMaterials={() => setActiveTab("materials")} />
+        );
       case "calendar":
         return <CalendarView />;
       case "materials":
