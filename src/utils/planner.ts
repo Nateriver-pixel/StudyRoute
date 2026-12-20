@@ -424,9 +424,20 @@ export function generateStudyPlan(
         const effectivePriority = nearestEvent?.manualPriority ?? mat.priority;
 
         // タイトルの具体化
+        const trimmedMatName = mat.name.trim();
+        const isMatNameGeneric =
+          trimmedMatName === "ミニ目標" ||
+          trimmedMatName === "目標" ||
+          trimmedMatName === "セクション";
+        const isSameName = trimmedMatName === rawTitle;
+
         let baseTitle: string;
         if (!isGenericTitle) {
-          baseTitle = `${mat.name}: ${rawTitle}`;
+          if (isSameName || isMatNameGeneric) {
+            baseTitle = rawTitle;
+          } else {
+            baseTitle = `${mat.name}: ${rawTitle}`;
+          }
         } else if (parsedRange) {
           baseTitle = `${mat.name}: ${formatUnitsToRange(parsedRange.units, parsedRange.prefix)}`;
         } else if (rangeLabel) {

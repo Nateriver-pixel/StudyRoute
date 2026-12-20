@@ -142,17 +142,18 @@ export function AiConsultView() {
     () => new Set(homeworks.map((h) => normalizeTitle(h.title))),
     [homeworks],
   );
-  const existingMiniGoalTitles = useMemo(
-    () =>
-      new Set(
-        materials.flatMap((m) =>
-          m.sections
-            .filter((s) => s.isMiniGoal)
-            .map((s) => normalizeTitle(s.title)),
-        ),
-      ),
-    [materials],
-  );
+  const existingMiniGoalTitles = useMemo(() => {
+    const titles = new Set<string>();
+    for (const m of materials) {
+      if (m.name) titles.add(normalizeTitle(m.name));
+      for (const s of m.sections) {
+        if (s.isMiniGoal && s.title) {
+          titles.add(normalizeTitle(s.title));
+        }
+      }
+    }
+    return titles;
+  }, [materials]);
 
   const handlePreviewRegenerate = () => {
     setError(null);
@@ -180,10 +181,7 @@ export function AiConsultView() {
     setPlanPreview(null);
   };
 
-  const handleConsult = async (
-    promptText: string,
-    customEndDate?: string,
-  ) => {
+  const handleConsult = async (promptText: string, customEndDate?: string) => {
     const trimmed = promptText.trim();
     if (!trimmed || loading) return;
     const effectiveEndDate = customEndDate ?? filterEndDate;
@@ -266,9 +264,9 @@ export function AiConsultView() {
         const subjectKey = item.homeworkId
           ? homeworks.find((h) => h.id === item.homeworkId)?.subject
           : item.materialId
-          ? materials.find((m) => m.id === item.materialId)?.subject
-          : (homeworks.find((h) => h.id === item.id)?.subject ??
-             materials.find((m) => m.id === item.id)?.subject);
+            ? materials.find((m) => m.id === item.materialId)?.subject
+            : (homeworks.find((h) => h.id === item.id)?.subject ??
+              materials.find((m) => m.id === item.id)?.subject);
         const subjectLabel =
           SUBJECT_OPTIONS.find((o) => o.value === subjectKey)?.label ??
           subjectKey ??
@@ -397,47 +395,46 @@ ${itemsSummary}`;
     });
 
     let addedMiniGoals = 0;
-    let fallbackMiniGoalMaterialId: string | null = null;
-    const ensureFallbackMaterialId = (): string => {
-      if (fallbackMiniGoalMaterialId) return fallbackMiniGoalMaterialId;
-      const existing = materials.find(
-        (m) => normalizeTitle(m.name) === "ミニ目標",
+    const registeredTitlesInBatch = new Set<string>();
+
+    fwResult.suggestedMiniGoals.forEach((goal, idx) => {
+      if (!selectedMiniGoals[idx]) return;
+      const trimmedTitle = goal.title.trim();
+      if (!trimmedTitle) return;
+
+      const normTitle = normalizeTitle(trimmedTitle);
+      if (registeredTitlesInBatch.has(normTitle)) return;
+
+      const currentMaterials = useStudyStore.getState().materials;
+      const alreadyExists = currentMaterials.some(
+        (m) =>
+          normalizeTitle(m.name) === normTitle ||
+          m.sections.some(
+            (s) => s.isMiniGoal && normalizeTitle(s.title) === normTitle,
+          ),
       );
-      if (existing) {
-        fallbackMiniGoalMaterialId = existing.id;
-        return existing.id;
-      }
-      fallbackMiniGoalMaterialId = addMaterial({
-        name: "ミニ目標",
-        subject: "other",
+      if (alreadyExists) return;
+
+      const goalSubject = goal.subject ? toSafeSubject(goal.subject) : "other";
+      const linkedEventId = goal.eventTitle
+        ? eventIdByTitle.get(normalizeTitle(goal.eventTitle))
+        : undefined;
+
+      const materialId = addMaterial({
+        name: trimmedTitle,
+        subject: goalSubject,
         unit: "section",
-        totalAmount: 0,
+        totalAmount: 1,
         completedAmount: 0,
         currentLap: 1,
         minutesPerUnit: 30,
         priority: "medium",
         sections: [],
-        eventIds: [],
+        eventIds: linkedEventId ? [linkedEventId] : [],
       });
-      return fallbackMiniGoalMaterialId;
-    };
-
-    fwResult.suggestedMiniGoals.forEach((goal, idx) => {
-      if (!selectedMiniGoals[idx]) return;
-      const goalSubject = goal.subject ? toSafeSubject(goal.subject) : null;
-      const targetMaterial =
-        (goalSubject
-          ? materials.find((m) => m.subject === goalSubject)
-          : undefined) ?? null;
-      const materialId = targetMaterial
-        ? targetMaterial.id
-        : ensureFallbackMaterialId();
-      const linkedEventId = goal.eventTitle
-        ? eventIdByTitle.get(normalizeTitle(goal.eventTitle))
-        : undefined;
 
       addMaterialSection(materialId, {
-        title: goal.title.trim(),
+        title: trimmedTitle,
         startUnit: 1,
         endUnit: 1,
         isMiniGoal: true,
@@ -446,6 +443,8 @@ ${itemsSummary}`;
         memo: goal.note?.trim() || undefined,
         eventIds: linkedEventId ? [linkedEventId] : [],
       });
+
+      registeredTitlesInBatch.add(normTitle);
       addedMiniGoals += 1;
     });
 
@@ -660,17 +659,18 @@ ${itemsSummary}`;
                 >
                   キャンセル
                 </button>
-                {planPreview.unallocated && planPreview.unallocated.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={handleReallocateUnallocated}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
-                  >
-                    <i className="fa-solid fa-sparkles text-[10px]"></i>
-                    溢れ分をAIで再配置する
-                  </button>
-                )}
+                {planPreview.unallocated &&
+                  planPreview.unallocated.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleReallocateUnallocated}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                    >
+                      <i className="fa-solid fa-sparkles text-[10px]"></i>
+                      溢れ分をAIで再配置する
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={handleApplyRegenerate}
