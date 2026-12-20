@@ -80,6 +80,7 @@ export function CalendarView() {
     addBreak,
     updateBreak,
     deleteBreak,
+    toggleTaskCompleted,
   } = useStudyStore();
   const [mode, setMode] = useState<"week" | "month">("week");
   const [listTab, setListTab] = useState<"events" | "breaks">("events");
@@ -464,8 +465,8 @@ export function CalendarView() {
                     )}
                   </div>
                   <div className="flex-1 min-w-0 space-y-1.5">
-                    {(holidayName || dayBreaks.length > 0) && (
-                      <div className="flex flex-wrap items-center gap-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
                         {holidayName && (
                           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
                             {holidayName}
@@ -495,7 +496,18 @@ export function CalendarView() {
                           );
                         })}
                       </div>
-                    )}
+                      <button
+                        type="button"
+                        onClick={(evt) => {
+                          evt.stopPropagation();
+                          openAddModal(d.key);
+                        }}
+                        className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-indigo-500 hover:bg-indigo-500/10 transition cursor-pointer"
+                        aria-label={`${d.month}/${d.num}に予定を追加`}
+                      >
+                        ＋予定
+                      </button>
+                    </div>
                     {evs.map((e) => (
                       <div
                         key={e.id}
@@ -571,26 +583,77 @@ export function CalendarView() {
                         予定なし（クリックで追加）
                       </p>
                     ) : (
-                      <>
+                      <div
+                        className="space-y-1"
+                        onClick={(evt) => evt.stopPropagation()}
+                      >
                         {visibleTasks.map((t) => {
                           const info = formatTaskText(t);
                           return (
                             <div
                               key={t.id}
-                              className="text-xs font-bold flex items-center justify-between gap-2"
+                              onClick={(evt) => {
+                                evt.stopPropagation();
+                                toggleTaskCompleted(t.id);
+                              }}
+                              className={`text-xs font-bold flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 transition cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 ${
+                                t.isCompleted
+                                  ? "text-slate-400 dark:text-slate-500"
+                                  : ""
+                              }`}
                             >
                               <div className="min-w-0 flex items-center gap-1.5">
-                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={(evt) => {
+                                    evt.stopPropagation();
+                                    toggleTaskCompleted(t.id);
+                                  }}
+                                  aria-label={
+                                    t.isCompleted
+                                      ? `${info.label}を未完了に戻す`
+                                      : `${info.label}を完了にする`
+                                  }
+                                  className="shrink-0 flex items-center justify-center cursor-pointer"
+                                >
+                                  <i
+                                    className={
+                                      t.isCompleted
+                                        ? "fa-solid fa-circle-check text-emerald-500 text-sm"
+                                        : "fa-regular fa-circle text-slate-300 dark:text-slate-600 hover:text-emerald-500 text-sm"
+                                    }
+                                    aria-hidden="true"
+                                  ></i>
+                                </button>
+                                <span
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                    t.isCompleted
+                                      ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
+                                      : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                                  }`}
+                                >
                                   {info.subjectLabel}
                                 </span>
                                 {info.isHomework && (
-                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                                  <span
+                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                      t.isCompleted
+                                        ? "bg-amber-500/10 text-amber-500/60"
+                                        : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                    }`}
+                                  >
                                     宿題
                                   </span>
                                 )}
-                                <span className="truncate">{info.label}</span>
+                                <span
+                                  className={`truncate ${
+                                    t.isCompleted ? "line-through" : ""
+                                  }`}
+                                >
+                                  {info.label}
+                                </span>
                               </div>
-                              <span className="text-[10px] text-slate-500 shrink-0">
+                              <span className="text-[10px] text-slate-400 shrink-0">
                                 {t.estimatedMinutes}分
                               </span>
                             </div>
@@ -613,7 +676,7 @@ export function CalendarView() {
                               : `＋他${hiddenTaskCount}件を表示`}
                           </button>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
                 </div>
