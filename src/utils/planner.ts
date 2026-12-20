@@ -138,6 +138,7 @@ interface PlanItem {
   title: string;
   subject: StudyTask["subject"];
   materialId?: string;
+  sectionId?: string;
   homeworkId?: string;
   unit?: StudyTask["unit"];
   totalMinutes: number;
@@ -339,6 +340,7 @@ export function generateStudyPlan(
           title: `${mat.name}: ${sec.title}${rangeLabel ? ` (${rangeLabel})` : ""}`,
           subject: mat.subject,
           materialId: mat.id,
+          sectionId: sec.id,
           unit: mat.unit,
           totalMinutes: Math.max(1, secMinutes),
           targetEndKey: resolveTargetEndKey(
@@ -459,6 +461,7 @@ export function generateStudyPlan(
       title: item.title,
       subject: item.subject,
       materialId: item.materialId,
+      sectionId: item.sectionId,
       homeworkId: item.homeworkId,
       plannedAmount,
       unit: item.unit,

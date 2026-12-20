@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
-import type { StudyBreak, StudyEvent, Subject } from "../types/schemas";
+import type {
+  StudyBreak,
+  StudyEvent,
+  Subject,
+  Understanding,
+} from "../types/schemas";
 import {
   EVENT_PRIORITY_LABELS,
   EVENT_TYPE_LABELS,
   EventFormModal,
 } from "./EventFormModal";
 import { BREAK_KIND_LABELS, BreakFormModal } from "./BreakFormModal";
+import { UnderstandingButtons } from "./UnderstandingButtons";
 import {
   fetchJapaneseHolidays,
   getCachedHolidays,
@@ -40,9 +46,11 @@ const SUBJECT_LABELS: Record<Subject, string> = {
 interface CalendarMiniGoal {
   id: string;
   materialId: string;
+  sectionId: string;
   materialName: string;
   subject: Subject;
   title: string;
+  understanding?: Understanding;
   isDone: boolean;
 }
 
@@ -81,6 +89,7 @@ export function CalendarView() {
     updateBreak,
     deleteBreak,
     toggleTaskCompleted,
+    updateMaterialSection,
   } = useStudyStore();
   const [mode, setMode] = useState<"week" | "month">("week");
   const [listTab, setListTab] = useState<"events" | "breaks">("events");
@@ -179,9 +188,11 @@ export function CalendarView() {
         const item: CalendarMiniGoal = {
           id: `${m.id}_${s.id}`,
           materialId: m.id,
+          sectionId: s.id,
           materialName: m.name,
           subject: m.subject,
           title: s.title,
+          understanding: s.understanding,
           isDone: s.understanding === "perfect" || s.understanding === "ok",
         };
         const list = map.get(key);
@@ -545,13 +556,13 @@ export function CalendarView() {
                           <div
                             key={g.id}
                             onClick={(evt) => evt.stopPropagation()}
-                            className={`rounded-lg border px-2.5 py-1.5 text-left ${
+                            className={`rounded-lg border px-2.5 py-1.5 text-left flex flex-wrap items-center justify-between gap-1.5 ${
                               g.isDone
                                 ? "bg-slate-500/10 text-slate-400 border-slate-500/20"
                                 : "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30"
                             }`}
                           >
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                               <i
                                 className={`fa-solid ${
                                   g.isDone
@@ -561,17 +572,31 @@ export function CalendarView() {
                                 aria-hidden="true"
                               ></i>
                               <span
-                                className={`text-[11px] font-black ${g.isDone ? "line-through" : ""}`}
+                                className={`text-[11px] font-black truncate ${g.isDone ? "line-through" : ""}`}
                               >
                                 {g.title}
                               </span>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 shrink-0">
                                 {SUBJECT_LABELS[g.subject]}
                               </span>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-400">
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-400 shrink-0">
                                 ミニ目標
                               </span>
                             </div>
+                            <UnderstandingButtons
+                              value={g.understanding}
+                              size="sm"
+                              onChange={(next) =>
+                                updateMaterialSection(
+                                  g.materialId,
+                                  g.sectionId,
+                                  {
+                                    understanding: next,
+                                    updatedAt: Date.now(),
+                                  },
+                                )
+                              }
+                            />
                           </div>
                         ))}
                       </div>
@@ -589,6 +614,12 @@ export function CalendarView() {
                       >
                         {visibleTasks.map((t) => {
                           const info = formatTaskText(t);
+                          const targetSection =
+                            t.materialId && t.sectionId
+                              ? materialById
+                                  .get(t.materialId)
+                                  ?.sections.find((s) => s.id === t.sectionId)
+                              : undefined;
                           return (
                             <div
                               key={t.id}
@@ -602,7 +633,7 @@ export function CalendarView() {
                                   : ""
                               }`}
                             >
-                              <div className="min-w-0 flex items-center gap-1.5">
+                              <div className="min-w-0 flex items-center gap-1.5 flex-1">
                                 <button
                                   type="button"
                                   onClick={(evt) => {
@@ -625,6 +656,22 @@ export function CalendarView() {
                                     aria-hidden="true"
                                   ></i>
                                 </button>
+                                {t.materialId && t.sectionId && (
+                                  <UnderstandingButtons
+                                    value={targetSection?.understanding}
+                                    size="sm"
+                                    onChange={(next) =>
+                                      updateMaterialSection(
+                                        t.materialId!,
+                                        t.sectionId!,
+                                        {
+                                          understanding: next,
+                                          updatedAt: Date.now(),
+                                        },
+                                      )
+                                    }
+                                  />
+                                )}
                                 <span
                                   className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
                                     t.isCompleted

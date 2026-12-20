@@ -11,6 +11,7 @@ import { pickReviewCandidates } from "../utils/reviewPicker";
 import { EVENT_TYPE_LABELS, EventFormModal } from "./EventFormModal";
 import { LogModal } from "./LogModal";
 import { WeeklyReviewCard } from "./WeeklyReviewCard";
+import { UnderstandingButtons } from "./UnderstandingButtons";
 
 const WEEKDAY_KEYS: WeekdayKey[] = [
   "sun",
@@ -483,15 +484,27 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                         </div>
                       </button>
                     </div>
-                    {onNavigateToMaterials && (
-                      <button
-                        type="button"
-                        onClick={onNavigateToMaterials}
-                        className="text-[10px] font-bold text-teal-600 dark:text-teal-400 hover:bg-teal-500/10 px-2 py-1 rounded-lg shrink-0 cursor-pointer transition-colors"
-                      >
-                        教材で編集
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <UnderstandingButtons
+                        value={g.section.understanding}
+                        size="sm"
+                        onChange={(next) =>
+                          updateMaterialSection(g.materialId, g.section.id, {
+                            understanding: next,
+                            updatedAt: Date.now(),
+                          })
+                        }
+                      />
+                      {onNavigateToMaterials && (
+                        <button
+                          type="button"
+                          onClick={onNavigateToMaterials}
+                          className="text-[10px] font-bold text-teal-600 dark:text-teal-400 hover:bg-teal-500/10 px-2 py-1 rounded-lg shrink-0 cursor-pointer transition-colors"
+                        >
+                          教材で編集
+                        </button>
+                      )}
+                    </div>
                   </li>
                 );
               })}
@@ -781,31 +794,17 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                       ? `・${c.nearestEventTitle}(${c.nearestEventDate})`
                       : ""}
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <UnderstandingButtons
+                      value={c.section.understanding}
+                      size="sm"
+                      onChange={(next) =>
                         updateMaterialSection(c.materialId, c.section.id, {
-                          understanding: "ok",
+                          understanding: next,
                           updatedAt: Date.now(),
                         })
                       }
-                      className="px-2 py-1 rounded-lg bg-indigo-500/15 text-indigo-500 text-[10px] font-bold cursor-pointer"
-                    >
-                      〇にする
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateMaterialSection(c.materialId, c.section.id, {
-                          understanding: "perfect",
-                          updatedAt: Date.now(),
-                        })
-                      }
-                      className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 text-[10px] font-bold cursor-pointer"
-                    >
-                      ◎卒業
-                    </button>
+                    />
                     <button
                       type="button"
                       onClick={() =>
@@ -814,6 +813,7 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                           title: `復習: ${c.materialName} / ${c.section.title}`,
                           subject: c.subject,
                           materialId: c.materialId,
+                          sectionId: c.section.id,
                           estimatedMinutes: c.estimatedMinutes,
                           isCompleted: false,
                           isBufferSlot: true,

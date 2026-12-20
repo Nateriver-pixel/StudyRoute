@@ -6,7 +6,6 @@ import type {
   MaterialSection,
   MaterialUnit,
   Subject,
-  Understanding,
 } from "../types/schemas";
 import {
   getDisplaySubjectName,
@@ -22,6 +21,7 @@ import {
   EstimatedMinutesInput,
   type EstimatedMinutesValue,
 } from "./EstimatedMinutesInput";
+import { UnderstandingButtons } from "./UnderstandingButtons";
 
 const SUBJECTS: Record<Subject, string> = {
   english: "英語",
@@ -50,32 +50,6 @@ const UNITS: Record<MaterialUnit, string> = {
   section: "単元",
   minute: "分",
 };
-const UNDERSTANDING_OPTS: {
-  key: Understanding;
-  label: string;
-  activeCls: string;
-}[] = [
-  {
-    key: "perfect",
-    label: "◎",
-    activeCls: "bg-emerald-500 text-white border-emerald-500",
-  },
-  {
-    key: "ok",
-    label: "〇",
-    activeCls: "bg-indigo-500 text-white border-indigo-500",
-  },
-  {
-    key: "shaky",
-    label: "△",
-    activeCls: "bg-amber-500 text-white border-amber-500",
-  },
-  {
-    key: "ng",
-    label: "×",
-    activeCls: "bg-rose-500 text-white border-rose-500",
-  },
-];
 const getTodayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -1097,24 +1071,15 @@ export function MaterialsView() {
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {UNDERSTANDING_OPTS.map((opt) => {
-                            const active = s.understanding === opt.key;
-                            return (
-                              <button
-                                key={opt.key}
-                                type="button"
-                                onClick={() =>
-                                  updateMaterialSection(m.id, s.id, {
-                                    understanding: active ? undefined : opt.key,
-                                    updatedAt: Date.now(),
-                                  })
-                                }
-                                className={`w-7 h-7 rounded-lg text-xs font-black border cursor-pointer transition ${active ? opt.activeCls : "bg-white dark:bg-[#121622] border-slate-200 dark:border-slate-700 text-slate-500"}`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
+                          <UnderstandingButtons
+                            value={s.understanding}
+                            onChange={(next) =>
+                              updateMaterialSection(m.id, s.id, {
+                                understanding: next,
+                                updatedAt: Date.now(),
+                              })
+                            }
+                          />
                           <button
                             type="button"
                             onClick={() => deleteMaterialSection(m.id, s.id)}

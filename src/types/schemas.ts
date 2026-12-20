@@ -149,6 +149,7 @@ export const StudyTaskSchema = z.object({
   title: z.string(),
   subject: SubjectSchema,
   materialId: z.string().optional(),
+  sectionId: z.string().optional(),
   homeworkId: z.string().optional(),
   plannedAmount: z.number().optional(),
   unit: MaterialUnitSchema.optional(),
