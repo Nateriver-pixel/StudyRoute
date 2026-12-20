@@ -180,7 +180,10 @@ export function HomeworkImageModal({
         rangeText: d.rangeText.trim(),
         dueDate: d.dueDate,
         linkedEventId: d.linkedEventId,
-        estimatedMinutes: Math.max(1, Number(d.estimatedMinutes) || 30),
+        estimatedMinutes:
+          typeof d.estimatedMinutes === "number" && d.estimatedMinutes > 0
+            ? Math.round(d.estimatedMinutes)
+            : undefined,
         isDone: false,
         priority: "high",
       });

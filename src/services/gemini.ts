@@ -23,7 +23,7 @@ export const ExtractedHomeworkItemSchema = z.object({
   subject: SubjectSchema.catch("other"),
   rangeText: z.string().default(""),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  estimatedMinutes: z.number().finite().min(1).default(30),
+  estimatedMinutes: z.number().finite().min(1).optional(),
 });
 export type ExtractedHomeworkItem = z.infer<typeof ExtractedHomeworkItemSchema>;
 

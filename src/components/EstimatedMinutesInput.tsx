@@ -1,7 +1,7 @@
 export const UNIT_LABEL_OPTIONS = ["問", "ページ", "単元", "セット"] as const;
 
 export type EstimatedMinutesValue = {
-  estimatedMinutes: number;
+  estimatedMinutes?: number;
   unitCount?: number;
   unitLabel?: string;
   minutesPerUnit?: number;
@@ -28,6 +28,10 @@ export function EstimatedMinutesInput({
       ? String(value.minutesPerUnit)
       : "";
 
+  const estMinutesStr =
+    typeof value.estimatedMinutes === "number" && value.estimatedMinutes > 0
+      ? String(value.estimatedMinutes)
+      : "";
   const applyCalc = (
     nextCount: number | undefined,
     nextLabel: string,
@@ -67,18 +71,19 @@ export function EstimatedMinutesInput({
         <input
           type="number"
           min={1}
-          value={value.estimatedMinutes}
+          value={estMinutesStr}
           onChange={(e) => {
             const raw = e.target.value;
             const n = Number(raw);
             onChange({
               ...value,
               estimatedMinutes:
-                raw !== "" && Number.isFinite(n)
+                raw !== "" && Number.isFinite(n) && n > 0
                   ? Math.max(1, Math.round(n))
-                  : 1,
+                  : undefined,
             });
           }}
+          placeholder="任意"
           aria-label="目安時間（分）"
           className={`${inputCls} w-16`}
         />

@@ -274,9 +274,21 @@ export function generateStudyPlan(
 
     const trimmedTitle = hw.title.trim();
     const trimmedRange = hw.rangeText?.trim() ?? "";
-    let baseTitle = `宿題: ${trimmedTitle}`;
-    if (trimmedRange && baseTitle.endsWith(`(${trimmedRange})`)) {
-      baseTitle = baseTitle.slice(0, -`(${trimmedRange})`.length).trim();
+
+    // 二重表示を防ぐため、hw.titleからhw.rangeTextの表記や括弧部分を予め綺麗に整理する
+    // 例: 「数C 1章 例題 2 (例題 2)」や「ターゲット 1900 (1〜1900)」などを正規化
+    let baseTitle = trimmedTitle;
+    if (trimmedRange) {
+      // 括弧付きで末尾や内部にある同名のrangeTextを安全に削除または重複除去
+      const escapedRange = trimmedRange.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const bracketRegex = new RegExp(`\\s*\\(${escapedRange}\\)\\s*$`, "i");
+      baseTitle = baseTitle.replace(bracketRegex, "").trim();
+      const inlineBracketRegex = new RegExp(`\\(${escapedRange}\\)`, "ig");
+      baseTitle = baseTitle.replace(inlineBracketRegex, "").trim();
+    }
+    // 「宿題: 」プレフィックスの付与
+    if (!baseTitle.startsWith("宿題:")) {
+      baseTitle = `宿題: ${baseTitle}`;
     }
     const parsedRange = trimmedRange ? parseRangeUnits(trimmedRange) : null;
 

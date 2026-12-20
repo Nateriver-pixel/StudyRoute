@@ -146,14 +146,18 @@ export function resolveMaxUnitsPerSlot(unit?: string, prefix?: string): number {
   const normUnit = (unit ?? "").toLowerCase().trim();
   const normPrefix = (prefix ?? "").toLowerCase().trim();
 
+  // 単語やターゲット等の場合は、チャンクに分割せず全範囲（例: 1〜1900や1〜2000など）を1つとして扱いたい、
+  // あるいはユーザーが1つの宿題や教材としてまとめて計画できるように非常に大きな上限とする
   if (
     normUnit.includes("word") ||
     normUnit.includes("単語") ||
     normUnit.includes("語") ||
+    normUnit.includes("target") ||
+    normUnit.includes("ターゲット") ||
     normPrefix.includes("no.") ||
     normPrefix.includes("番号")
   ) {
-    return 500;
+    return 5000;
   }
 
   if (
@@ -162,8 +166,8 @@ export function resolveMaxUnitsPerSlot(unit?: string, prefix?: string): number {
     normPrefix.startsWith("p") ||
     normPrefix.includes("ページ")
   ) {
-    return 200;
+    return 1000;
   }
 
-  return 500;
+  return 5000;
 }

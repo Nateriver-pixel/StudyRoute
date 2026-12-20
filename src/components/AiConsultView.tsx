@@ -90,11 +90,11 @@ const toSafeEventType = (raw?: string): StudyEvent["type"] => {
   return "other";
 };
 
-const toSafeEstimatedMinutes = (val?: number): number => {
+const toSafeEstimatedMinutes = (val?: number): number | undefined => {
   if (typeof val === "number" && Number.isFinite(val) && val > 0) {
     return Math.max(1, Math.round(val));
   }
-  return 30;
+  return undefined;
 };
 
 export function AiConsultView() {
@@ -1231,8 +1231,10 @@ ${itemsSummary}`;
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
-                              締切: {hw.dueDate} / 教科: {hw.subject} / 目安:{" "}
-                              {toSafeEstimatedMinutes(hw.estimatedMinutes)}分
+                              締切: {hw.dueDate} / 教科: {hw.subject}
+                              {hw.estimatedMinutes
+                                ? ` / 目安: ${toSafeEstimatedMinutes(hw.estimatedMinutes)}分`
+                                : ""}
                               {hw.rangeText ? ` / 範囲: ${hw.rangeText}` : ""}
                             </div>
                           </div>

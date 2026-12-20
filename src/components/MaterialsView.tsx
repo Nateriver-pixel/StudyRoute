@@ -136,7 +136,7 @@ export function MaterialsView() {
   );
   const [hwMemo, setHwMemo] = useState("");
   const [hwEst, setHwEst] = useState<EstimatedMinutesValue>({
-    estimatedMinutes: 30,
+    estimatedMinutes: undefined,
   });
   const [hwError, setHwError] = useState<string | null>(null);
   const [editingHwId, setEditingHwId] = useState<string | null>(null);
@@ -147,7 +147,7 @@ export function MaterialsView() {
     string | undefined
   >(undefined);
   const [editHwEst, setEditHwEst] = useState<EstimatedMinutesValue>({
-    estimatedMinutes: 30,
+    estimatedMinutes: undefined,
   });
   const [tocMaterialId, setTocMaterialId] = useState<string | null>(null);
   const [examModalOpen, setExamModalOpen] = useState(false);
@@ -249,7 +249,7 @@ export function MaterialsView() {
     setHwDueDate(activeEvents[0]?.targetDate ?? getTodayKey());
     setHwLinkedEventId(activeEvents[0]?.id);
     setHwMemo("");
-    setHwEst({ estimatedMinutes: 30 });
+    setHwEst({ estimatedMinutes: undefined });
     setHwError(null);
     setHwManualOpen(false);
   };
@@ -277,7 +277,11 @@ export function MaterialsView() {
       rangeText: editHwRange.trim(),
       dueDate: editHwDueDate.trim(),
       linkedEventId: editHwLinkedEventId,
-      estimatedMinutes: Math.max(1, Number(editHwEst.estimatedMinutes) || 30),
+      estimatedMinutes:
+        typeof editHwEst.estimatedMinutes === "number" &&
+        editHwEst.estimatedMinutes > 0
+          ? Math.round(editHwEst.estimatedMinutes)
+          : undefined,
       unitCount: editHwEst.unitCount,
       unitLabel: editHwEst.unitLabel,
       minutesPerUnit: editHwEst.minutesPerUnit,
@@ -303,7 +307,10 @@ export function MaterialsView() {
       rangeText: hwMemo.trim(),
       dueDate,
       linkedEventId: hwLinkedEventId,
-      estimatedMinutes: Math.max(1, Number(hwEst.estimatedMinutes) || 30),
+      estimatedMinutes:
+        typeof hwEst.estimatedMinutes === "number" && hwEst.estimatedMinutes > 0
+          ? Math.round(hwEst.estimatedMinutes)
+          : undefined,
       unitCount: hwEst.unitCount,
       unitLabel: hwEst.unitLabel,
       minutesPerUnit: hwEst.minutesPerUnit,
