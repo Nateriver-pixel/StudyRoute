@@ -18,6 +18,10 @@ import { HomeworkImageModal } from "./HomeworkImageModal";
 import { TocImageModal } from "./TocImageModal";
 import { ExamScopeImageModal } from "./ExamScopeImageModal";
 import { DeadlineInput } from "./DeadlineInput";
+import {
+  EstimatedMinutesInput,
+  type EstimatedMinutesValue,
+} from "./EstimatedMinutesInput";
 
 const SUBJECTS: Record<Subject, string> = {
   english: "英語",
@@ -137,6 +141,9 @@ export function MaterialsView() {
   const [secMiniGoal, setSecMiniGoal] = useState(false);
   const [secMiniGoalMode, setSecMiniGoalMode] = useState<string>("");
   const [secMiniGoalDate, setSecMiniGoalDate] = useState("");
+  const [secEst, setSecEst] = useState<EstimatedMinutesValue>({
+    estimatedMinutes: 30,
+  });
   const [manualDateSecIds, setManualDateSecIds] = useState<
     Record<string, boolean>
   >({});
@@ -149,6 +156,9 @@ export function MaterialsView() {
     undefined,
   );
   const [hwMemo, setHwMemo] = useState("");
+  const [hwEst, setHwEst] = useState<EstimatedMinutesValue>({
+    estimatedMinutes: 30,
+  });
   const [hwError, setHwError] = useState<string | null>(null);
   const [editingHwId, setEditingHwId] = useState<string | null>(null);
   const [editHwTitle, setEditHwTitle] = useState("");
@@ -157,7 +167,9 @@ export function MaterialsView() {
   const [editHwLinkedEventId, setEditHwLinkedEventId] = useState<
     string | undefined
   >(undefined);
-  const [editHwMinutes, setEditHwMinutes] = useState(30);
+  const [editHwEst, setEditHwEst] = useState<EstimatedMinutesValue>({
+    estimatedMinutes: 30,
+  });
   const [tocMaterialId, setTocMaterialId] = useState<string | null>(null);
   const [examModalOpen, setExamModalOpen] = useState(false);
   const [expandedHwSubjects, setExpandedHwSubjects] = useState<
@@ -258,6 +270,7 @@ export function MaterialsView() {
     setHwDueDate(activeEvents[0]?.targetDate ?? getTodayKey());
     setHwLinkedEventId(activeEvents[0]?.id);
     setHwMemo("");
+    setHwEst({ estimatedMinutes: 30 });
     setHwError(null);
     setHwManualOpen(false);
   };
@@ -268,7 +281,12 @@ export function MaterialsView() {
     setEditHwRange(h.rangeText);
     setEditHwDueDate(h.dueDate);
     setEditHwLinkedEventId(h.linkedEventId);
-    setEditHwMinutes(h.estimatedMinutes);
+    setEditHwEst({
+      estimatedMinutes: h.estimatedMinutes,
+      unitCount: h.unitCount,
+      unitLabel: h.unitLabel,
+      minutesPerUnit: h.minutesPerUnit,
+    });
   };
 
   const saveEditHomework = (e: React.FormEvent, id: string) => {
@@ -280,7 +298,10 @@ export function MaterialsView() {
       rangeText: editHwRange.trim(),
       dueDate: editHwDueDate.trim(),
       linkedEventId: editHwLinkedEventId,
-      estimatedMinutes: Math.max(1, Number(editHwMinutes) || 30),
+      estimatedMinutes: Math.max(1, Number(editHwEst.estimatedMinutes) || 30),
+      unitCount: editHwEst.unitCount,
+      unitLabel: editHwEst.unitLabel,
+      minutesPerUnit: editHwEst.minutesPerUnit,
     });
     setEditingHwId(null);
   };
@@ -303,7 +324,10 @@ export function MaterialsView() {
       rangeText: hwMemo.trim(),
       dueDate,
       linkedEventId: hwLinkedEventId,
-      estimatedMinutes: 30,
+      estimatedMinutes: Math.max(1, Number(hwEst.estimatedMinutes) || 30),
+      unitCount: hwEst.unitCount,
+      unitLabel: hwEst.unitLabel,
+      minutesPerUnit: hwEst.minutesPerUnit,
       isDone: false,
       priority: "high",
     });
@@ -441,6 +465,7 @@ export function MaterialsView() {
                 />
               </label>
             </div>
+            <EstimatedMinutesInput value={hwEst} onChange={setHwEst} />
             {hwError && (
               <p className="text-[11px] font-bold text-rose-500">{hwError}</p>
             )}
@@ -548,20 +573,11 @@ export function MaterialsView() {
                                   }}
                                 />
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex items-center gap-1">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      value={editHwMinutes}
-                                      onChange={(e) =>
-                                        setEditHwMinutes(Number(e.target.value))
-                                      }
-                                      className="w-20 px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
-                                    />
-                                    <span className="text-[11px] text-slate-500">
-                                      分
-                                    </span>
-                                  </div>
+                                  <EstimatedMinutesInput
+                                    value={editHwEst}
+                                    onChange={setEditHwEst}
+                                    compact
+                                  />
                                   <div className="flex items-center gap-1.5">
                                     <button
                                       type="button"
@@ -893,7 +909,13 @@ export function MaterialsView() {
                               secMiniGoal && isManual && secMiniGoalDate.trim()
                                 ? secMiniGoalDate.trim()
                                 : undefined,
-                            estimatedMinutes: 30,
+                            estimatedMinutes: Math.max(
+                              1,
+                              Number(secEst.estimatedMinutes) || 30,
+                            ),
+                            unitCount: secEst.unitCount,
+                            unitLabel: secEst.unitLabel,
+                            minutesPerUnit: secEst.minutesPerUnit,
                             eventIds: [],
                             updatedAt: Date.now(),
                           });
@@ -903,12 +925,18 @@ export function MaterialsView() {
                           setSecMiniGoal(false);
                           setSecMiniGoalMode("");
                           setSecMiniGoalDate("");
+                          setSecEst({ estimatedMinutes: 30 });
                         }}
                         className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold cursor-pointer"
                       >
                         追加
                       </button>
                     </div>
+                    <EstimatedMinutesInput
+                      value={secEst}
+                      onChange={setSecEst}
+                      compact
+                    />
                   </div>
                   <button
                     type="button"
