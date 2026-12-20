@@ -128,8 +128,6 @@ export function AiConsultView() {
   >({});
 
   const todayKey = getTodayKey();
-  const effectiveStartKey =
-    startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
   const capacity = capacityProfiles[activeProfile];
 
   const existingEventTitles = useMemo(
@@ -171,9 +169,9 @@ export function AiConsultView() {
 
   const handleApplyRegenerate = () => {
     if (!planPreview) return;
-    replaceTasks(planPreview.tasks, effectiveStartKey);
+    replaceTasks(planPreview.tasks, todayKey);
     setNotice(
-      `計画を再生成しました（${planPreview.tasks.length}件・${effectiveStartKey === todayKey ? "今日" : effectiveStartKey}以降の未完了タスクを差し替え）`,
+      `計画を再生成しました（${planPreview.tasks.length}件・今日以降の未完了タスクを差し替え）`,
     );
     setPlanPreview(null);
   };
@@ -406,14 +404,14 @@ export function AiConsultView() {
       todayKey,
       startDateKey: startDateKey || undefined,
     });
-    latest.replaceTasks(generated.tasks, effectiveStartKey);
+    latest.replaceTasks(generated.tasks, todayKey);
     setFwPlanApplied(true);
     const warningSuffix =
       generated.warnings.length > 0
         ? ` / 注意: ${generated.warnings.length}件`
         : "";
     setFwNotice(
-      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・${effectiveStartKey === todayKey ? "今日" : effectiveStartKey}以降の未完了タスクを差し替え${warningSuffix}）`,
+      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`,
     );
   };
 
