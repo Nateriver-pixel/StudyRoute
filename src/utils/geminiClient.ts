@@ -92,10 +92,16 @@ export async function callGeminiBackend(
 }
 
 /**
- * コードフェンス (```json ... ``` や ``` ... ```) を除去して JSON 文字列を抽出する
+ * コードフェンス (```json ... ``` や ``` ... ```) を除去して JSON 文字列を抽出する。
+ * 前後に説明文が混ざっている場合でも、コードフェンス内の内容を優先して抽出する。
  */
 export function cleanCodeFence(text: string): string {
-  let cleaned = text.trim();
+  const trimmed = text.trim();
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fencedMatch?.[1] !== undefined) {
+    return fencedMatch[1].trim();
+  }
+  let cleaned = trimmed;
   if (cleaned.startsWith("```")) {
     cleaned = cleaned.replace(/^```(?:json)?\s*/i, "");
     cleaned = cleaned.replace(/\s*```$/, "");
