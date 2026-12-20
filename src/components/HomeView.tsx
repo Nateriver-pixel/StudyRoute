@@ -69,6 +69,7 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
     tasks,
     events,
     materials,
+    homeworks,
     logs,
     activeProfile,
     capacityProfiles,
@@ -171,6 +172,25 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
     .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
   const upcomingTop3 = upcoming.slice(0, 3);
   const majorGoal = upcoming.find((e) => e.type === "admission") ?? null;
+  const materialById = new Map(materials.map((m) => [m.id, m]));
+  const homeworkById = new Map(homeworks.map((h) => [h.id, h]));
+  const formatTaskText = (t: StudyTask) => {
+    const hw = t.homeworkId ? homeworkById.get(t.homeworkId) : undefined;
+    const mat = t.materialId ? materialById.get(t.materialId) : undefined;
+    const cleanedTitle = t.title.replace(/^宿題:\s*/, "").trim();
+    const baseName = mat?.name?.trim() || hw?.title?.trim() || cleanedTitle;
+    const rangeText = hw?.rangeText?.trim() ?? "";
+    const showRange = Boolean(rangeText) && !baseName.includes(rangeText);
+    const subjectLabel =
+      SUBJECT_OPTIONS.find((opt) => opt.value === t.subject)?.label ??
+      "教科なし";
+    return {
+      subjectLabel,
+      isHomework: Boolean(t.homeworkId || t.title.startsWith("宿題:")),
+      label: showRange ? `${baseName}（${rangeText}）` : baseName,
+    };
+  };
+
   const todayTasks = tasks.filter((t) => t.date === todayKey);
   const todayLogs = logs.filter((l) => l.date === todayKey);
   const todayTotalSec = todayLogs.reduce((s, l) => s + l.durationSec, 0);
@@ -656,45 +676,56 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
           </p>
         ) : (
           <ul className="space-y-2">
-            {todayTasks.map((t) => (
-              <li
-                key={t.id}
-                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
-              >
-                <button
-                  type="button"
-                  onClick={() => toggleTaskCompleted(t.id)}
-                  className="flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer"
+            {todayTasks.map((t) => {
+              const info = formatTaskText(t);
+              return (
+                <li
+                  key={t.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
                 >
-                  <i
-                    className={`fa-solid ${t.isCompleted ? "fa-circle-check text-emerald-500" : "fa-regular fa-circle text-slate-400"}`}
-                  ></i>
-                  <span
-                    className={`text-xs font-bold truncate ${t.isCompleted ? "line-through text-slate-400" : ""}`}
+                  <button
+                    type="button"
+                    onClick={() => toggleTaskCompleted(t.id)}
+                    className="flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    {t.title}
+                    <i
+                      className={`fa-solid ${t.isCompleted ? "fa-circle-check text-emerald-500" : "fa-regular fa-circle text-slate-400"} shrink-0`}
+                    ></i>
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                      {info.subjectLabel}
+                    </span>
+                    {info.isHomework && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                        宿題
+                      </span>
+                    )}
+                    <span
+                      className={`text-xs font-bold truncate ${t.isCompleted ? "line-through text-slate-400" : ""}`}
+                    >
+                      {info.label}
+                    </span>
+                  </button>
+                  <span className="text-[11px] font-bold text-slate-500 shrink-0">
+                    {t.estimatedMinutes}分
                   </span>
-                </button>
-                <span className="text-[11px] font-bold text-slate-500 shrink-0">
-                  {t.estimatedMinutes}分
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openTaskLog(t)}
-                  title="タイマー/記録"
-                  className="text-indigo-500 hover:text-indigo-400 p-1 cursor-pointer"
-                >
-                  <i className="fa-solid fa-stopwatch text-xs"></i>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteTask(t.id)}
-                  className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer"
-                >
-                  <i className="fa-solid fa-trash text-xs"></i>
-                </button>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => openTaskLog(t)}
+                    title="タイマー/記録"
+                    className="text-indigo-500 hover:text-indigo-400 p-1 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-stopwatch text-xs"></i>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteTask(t.id)}
+                    className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-trash text-xs"></i>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

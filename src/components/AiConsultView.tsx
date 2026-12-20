@@ -200,7 +200,31 @@ export function AiConsultView() {
         targetEndDate: filterEndDate || undefined,
         targetSubject: filterSubject || undefined,
       });
-      setProposal(res);
+      const taskById = new Map(tasks.map((t) => [t.id, t]));
+      const isInScopeDate = (date: string) => {
+        if (filterStartDate && date < filterStartDate) return false;
+        if (filterEndDate && date > filterEndDate) return false;
+        return true;
+      };
+      const isInScopeSubject = (subject: string) =>
+        !filterSubject || subject === filterSubject;
+      const filteredTasksToAdd = res.tasksToAdd.filter(
+        (t) => isInScopeDate(t.date) && isInScopeSubject(t.subject),
+      );
+      const filteredTaskIdsToRemove = res.taskIdsToRemove.filter((id) => {
+        const target = taskById.get(id);
+        if (!target) return false;
+        return (
+          !target.isCompleted &&
+          isInScopeDate(target.date) &&
+          isInScopeSubject(target.subject)
+        );
+      });
+      setProposal({
+        ...res,
+        tasksToAdd: filteredTasksToAdd,
+        taskIdsToRemove: filteredTaskIdsToRemove,
+      });
       setInput("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "AI相談に失敗しました。");

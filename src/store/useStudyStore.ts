@@ -98,6 +98,10 @@ export interface StudyStoreState {
   homeworks: Homework[];
   tasks: StudyTask[];
   previousTasks: StudyTask[] | null;
+  previousCapacityOverrides: {
+    profile: ProfileName;
+    overrides: Record<string, number>;
+  } | null;
   logs: StudyLog[];
   activeProfile: ProfileName;
   capacityProfiles: { regular: DayCapacity; vacation: DayCapacity };
@@ -184,6 +188,7 @@ export const useStudyStore = create<StudyStoreState>()(
       homeworks: [],
       tasks: [],
       previousTasks: null,
+      previousCapacityOverrides: null,
       logs: [],
       activeProfile: "regular",
       capacityProfiles: {
@@ -340,6 +345,10 @@ export const useStudyStore = create<StudyStoreState>()(
           });
           return {
             previousTasks: s.tasks,
+            previousCapacityOverrides: {
+              profile,
+              overrides: { ...s.capacityProfiles[profile].overrides },
+            },
             tasks: [...remaining, ...normalizedNew],
             capacityProfiles: {
               ...s.capacityProfiles,
@@ -353,9 +362,20 @@ export const useStudyStore = create<StudyStoreState>()(
       undoLastAiProposal: () =>
         set((s) => {
           if (!s.previousTasks) return s;
+          const nextCapacityProfiles = s.previousCapacityOverrides
+            ? {
+                ...s.capacityProfiles,
+                [s.previousCapacityOverrides.profile]: {
+                  ...s.capacityProfiles[s.previousCapacityOverrides.profile],
+                  overrides: s.previousCapacityOverrides.overrides,
+                },
+              }
+            : s.capacityProfiles;
           return {
             tasks: s.previousTasks,
             previousTasks: null,
+            previousCapacityOverrides: null,
+            capacityProfiles: nextCapacityProfiles,
           };
         }),
 
@@ -485,7 +505,11 @@ export const useStudyStore = create<StudyStoreState>()(
     {
       name: "studyroute_storage_v1",
       partialize: (state) => {
-        const { previousTasks: _omit, ...rest } = state;
+        const {
+          previousTasks: _omitTasks,
+          previousCapacityOverrides: _omitOverrides,
+          ...rest
+        } = state;
         return rest;
       },
     },

@@ -73,6 +73,7 @@ export function CalendarView() {
     events,
     breaks,
     materials,
+    homeworks,
     addEvent,
     updateEvent,
     deleteEvent,
@@ -113,6 +114,29 @@ export function CalendarView() {
   const todayKey = useMemo(() => toKey(new Date()), []);
   const year = cursorDate.getFullYear();
   const month = cursorDate.getMonth();
+
+  const materialById = useMemo(
+    () => new Map(materials.map((m) => [m.id, m])),
+    [materials],
+  );
+  const homeworkById = useMemo(
+    () => new Map(homeworks.map((h) => [h.id, h])),
+    [homeworks],
+  );
+
+  const formatTaskText = (t: (typeof tasks)[number]) => {
+    const hw = t.homeworkId ? homeworkById.get(t.homeworkId) : undefined;
+    const mat = t.materialId ? materialById.get(t.materialId) : undefined;
+    const cleanedTitle = t.title.replace(/^宿題:\s*/, "").trim();
+    const baseName = mat?.name?.trim() || hw?.title?.trim() || cleanedTitle;
+    const rangeText = hw?.rangeText?.trim() ?? "";
+    const showRange = Boolean(rangeText) && !baseName.includes(rangeText);
+    return {
+      subjectLabel: SUBJECT_LABELS[t.subject],
+      isHomework: Boolean(t.homeworkId || t.title.startsWith("宿題:")),
+      label: showRange ? `${baseName}（${rangeText}）` : baseName,
+    };
+  };
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, StudyEvent[]>();
@@ -548,17 +572,30 @@ export function CalendarView() {
                       </p>
                     ) : (
                       <>
-                        {visibleTasks.map((t) => (
-                          <div
-                            key={t.id}
-                            className="text-xs font-bold flex justify-between gap-2"
-                          >
-                            <span className="truncate">{t.title}</span>
-                            <span className="text-[10px] text-slate-500 shrink-0">
-                              {t.estimatedMinutes}分
-                            </span>
-                          </div>
-                        ))}
+                        {visibleTasks.map((t) => {
+                          const info = formatTaskText(t);
+                          return (
+                            <div
+                              key={t.id}
+                              className="text-xs font-bold flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex items-center gap-1.5">
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                                  {info.subjectLabel}
+                                </span>
+                                {info.isHomework && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                                    宿題
+                                  </span>
+                                )}
+                                <span className="truncate">{info.label}</span>
+                              </div>
+                              <span className="text-[10px] text-slate-500 shrink-0">
+                                {t.estimatedMinutes}分
+                              </span>
+                            </div>
+                          );
+                        })}
                         {hiddenTaskCount > 0 && (
                           <button
                             type="button"

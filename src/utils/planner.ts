@@ -249,9 +249,18 @@ export function generateStudyPlan(
       diffDays(effectiveStartKey, deadlineKey),
     );
 
+    const trimmedTitle = hw.title.trim();
+    const trimmedRange = hw.rangeText?.trim() ?? "";
+    const hasRangeInTitle =
+      Boolean(trimmedRange) && trimmedTitle.includes(trimmedRange);
+    const hwTaskTitle =
+      trimmedRange && !hasRangeInTitle
+        ? `宿題: ${trimmedTitle} (${trimmedRange})`
+        : `宿題: ${trimmedTitle}`;
+
     items.push({
       key: `hw_${hw.id}`,
-      title: `宿題: ${hw.title}${hw.rangeText ? ` (${hw.rangeText})` : ""}`,
+      title: hwTaskTitle,
       subject: hw.subject,
       materialId: hw.materialId,
       homeworkId: hw.id,
