@@ -8,8 +8,17 @@ import {
 import {
   compressImageToBase64,
   extractImageFromClipboard,
+  readFileAsBase64,
   type CompressedImage,
 } from "../utils/imageUtils";
+
+type AttachedHomeworkFile = CompressedImage & {
+  fileName?: string;
+};
+
+const isPdfFile = (file: File | Blob): boolean =>
+  file.type === "application/pdf" ||
+  (file instanceof File && file.name.toLowerCase().endsWith(".pdf"));
 
 const SUBJECTS: Record<Subject, string> = {
   english: "英語",
@@ -35,7 +44,7 @@ export function HomeworkImageModal({
 }) {
   const { addHomework } = useStudyStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [image, setImage] = useState<CompressedImage | null>(null);
+  const [image, setImage] = useState<AttachedHomeworkFile | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<ExtractedHomeworkItem[] | null>(null);
@@ -51,11 +60,20 @@ export function HomeworkImageModal({
   const handleFile = async (file: File | Blob) => {
     setError(null);
     try {
-      setImage(await compressImageToBase64(file, 1600, 0.8));
+      if (isPdfFile(file)) {
+        const pdf = await readFileAsBase64(file);
+        setImage({
+          ...pdf,
+          mimeType: file.type || "application/pdf",
+          fileName: file instanceof File ? file.name : "document.pdf",
+        });
+      } else {
+        setImage(await compressImageToBase64(file, 1600, 0.8));
+      }
       setDrafts(null);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "画像の処理に失敗しました。",
+        err instanceof Error ? err.message : "ファイルの処理に失敗しました。",
       );
     }
   };
@@ -130,7 +148,7 @@ export function HomeworkImageModal({
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-black flex items-center gap-2">
             <i className="fa-solid fa-camera text-indigo-500"></i>
-            画像から宿題を読み込む
+            画像・PDFから宿題を読み込む
           </h3>
           <button
             type="button"
@@ -147,7 +165,7 @@ export function HomeworkImageModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -157,23 +175,37 @@ export function HomeworkImageModal({
           />
           {image ? (
             <div className="space-y-1">
-              <img
-                src={image.dataUrl}
-                alt="宿題プレビュー"
-                className="max-h-44 mx-auto rounded-lg object-contain"
-              />
+              {image.mimeType === "application/pdf" ? (
+                <div className="flex flex-col items-center justify-center gap-2 py-4">
+                  <div className="flex items-center gap-2">
+                    <i className="fa-solid fa-file-pdf text-2xl text-rose-500"></i>
+                    <span className="inline-flex items-center rounded-md bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                      PDF
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200 max-w-full truncate px-2">
+                    {image.fileName ?? "PDFファイル"}
+                  </p>
+                </div>
+              ) : (
+                <img
+                  src={image.dataUrl}
+                  alt="宿題プレビュー"
+                  className="max-h-44 mx-auto rounded-lg object-contain"
+                />
+              )}
               <p className="text-[10px] text-slate-500">
-                クリックで変更 / Ctrl+V で貼り付け
+                クリックで変更 / Ctrl+V で画像を貼り付け
               </p>
             </div>
           ) : (
             <div className="space-y-1 py-2">
               <i className="fa-regular fa-image text-2xl text-slate-400"></i>
               <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                画像を選択 / カメラ起動
+                画像・PDFを選択 / カメラ起動
               </p>
               <p className="text-[10px] text-slate-500">
-                または Ctrl+V で貼り付け
+                または Ctrl+V で画像を貼り付け
               </p>
             </div>
           )}

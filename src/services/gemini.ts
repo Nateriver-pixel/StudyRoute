@@ -89,7 +89,7 @@ function parseJsonArray(raw: string): unknown[] {
 }
 
 /**
- * 画像（スクショ・写真）から宿題リストを抽出する。
+ * 画像（スクショ・写真）またはPDFから宿題リストを抽出する。
  */
 export async function extractHomeworkFromImage(
   imageBase64: string,
@@ -98,7 +98,7 @@ export async function extractHomeworkFromImage(
 ): Promise<ExtractedHomeworkItem[]> {
   const prompt = [
     "あなたは学習管理アプリ StudyRoute の宿題抽出アシスタントです。",
-    "添付された画像（課題一覧のスクリーンショット、黒板、プリント、ノートなど）から宿題の項目をすべて抽出してください。",
+    "添付された画像またはPDF（課題一覧のスクリーンショット、黒板、プリント、ノート、PDF内のテキスト・表など）から宿題の項目をすべて抽出してください。",
     `今日の日付は ${todayKey} です。`,
     "",
     "【出力ルール】",

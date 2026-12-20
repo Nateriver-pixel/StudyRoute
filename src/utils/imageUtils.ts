@@ -58,6 +58,29 @@ export async function compressImageToBase64(
 }
 
 /**
+ * ファイルを圧縮せずそのまま Base64 化する（PDFなど画像以外の添付用）。
+ */
+export async function readFileAsBase64(file: Blob): Promise<CompressedImage> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("ファイルの読み込みに失敗しました。"));
+      }
+    };
+    reader.onerror = () =>
+      reject(new Error("ファイルの読み込みに失敗しました。"));
+    reader.readAsDataURL(file);
+  });
+
+  const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+  const mimeType = file.type || "application/pdf";
+  return { dataUrl, base64, mimeType };
+}
+
+/**
  * ClipboardEvent から画像ファイルを取り出す。見つからなければ null を返す。
  */
 export function extractImageFromClipboard(event: ClipboardEvent): File | null {
