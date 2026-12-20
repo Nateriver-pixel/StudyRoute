@@ -7,6 +7,7 @@ import {
 } from "../services/gemini";
 import {
   generateStudyPlan,
+  normalizeAndEnforcePlan,
   type GenerateStudyPlanOutput,
 } from "../utils/planner";
 import {
@@ -124,6 +125,8 @@ export function AiConsultView() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [proposal, setProposal] = useState<ProposalWithMeta | null>(null);
+  const [refinementHistory, setRefinementHistory] = useState<string[]>([]);
+  const [refinementInput, setRefinementInput] = useState("");
   const [planPreview, setPlanPreview] =
     useState<GenerateStudyPlanOutput | null>(null);
   const [startDateKey, setStartDateKey] = useState("");
@@ -199,18 +202,28 @@ export function AiConsultView() {
     setPlanPreview(null);
   };
 
-  const handleConsult = async (promptText: string, customEndDate?: string) => {
-    const trimmed = promptText.trim();
+  const handleConsult = async (
+    promptText: string,
+    customEndDate?: string,
+    isRefinement: boolean = false,
+  ) => {
+    const trimmed = isRefinement ? refinementInput.trim() : promptText.trim();
     if (!trimmed || loading) return;
     const effectiveEndDate = customEndDate ?? filterEndDate;
     setLoading(true);
     setError(null);
     setNotice(null);
     setPlanPreview(null);
-    setProposal(null);
+    if (!isRefinement) {
+      setProposal(null);
+    }
+
+    const prevProposal = isRefinement ? proposal : undefined;
+    const refInstruction = isRefinement ? trimmed : undefined;
+
     try {
       const res = await consultAiPlan({
-        prompt: trimmed,
+        prompt: isRefinement && proposal ? proposal.summary : trimmed,
         todayKey,
         planMode,
         events,
@@ -221,6 +234,8 @@ export function AiConsultView() {
         targetStartDate: filterStartDate || undefined,
         targetEndDate: effectiveEndDate || undefined,
         targetSubject: filterSubject || undefined,
+        previousProposal: prevProposal ?? undefined,
+        refinementInstruction: refInstruction ?? undefined,
       });
       const taskById = new Map(tasks.map((t) => [t.id, t]));
       const isInScopeDate = (date: string) => {
@@ -246,18 +261,34 @@ export function AiConsultView() {
         res.tasksToAdd.length -
         filteredTasksToAdd.length +
         (res.taskIdsToRemove.length - filteredTaskIdsToRemove.length);
+      const correctedTasksToAdd = normalizeAndEnforcePlan(
+        filteredTasksToAdd,
+        capacity,
+      );
       setProposal({
         ...res,
-        tasksToAdd: filteredTasksToAdd,
+        tasksToAdd: correctedTasksToAdd,
         taskIdsToRemove: filteredTaskIdsToRemove,
         excludedScopeCount,
       });
-      setInput("");
+      if (isRefinement) {
+        setRefinementHistory((prev) => [...prev, trimmed]);
+        setRefinementInput("");
+      } else {
+        setInput("");
+        setRefinementHistory([]);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "AI相談に失敗しました。");
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleResetProposal = () => {
+    setProposal(null);
+    setRefinementHistory([]);
+    setRefinementInput("");
   };
 
   const handleReallocateUnallocated = () => {
@@ -791,11 +822,20 @@ ${itemsSummary}`;
                 <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
                   Before / After 差分確認
                 </span>
-                <span
-                  className={`text-[10px] font-black px-2 py-0.5 rounded-full ${proposal.changeScope === "major" ? "bg-rose-500/15 text-rose-500" : "bg-indigo-500/15 text-indigo-500"}`}
-                >
-                  {proposal.changeScope === "major" ? "大幅変更" : "微修正"}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-[10px] font-black px-2 py-0.5 rounded-full ${proposal.changeScope === "major" ? "bg-rose-500/15 text-rose-500" : "bg-indigo-500/15 text-indigo-500"}`}
+                  >
+                    {proposal.changeScope === "major" ? "大幅変更" : "微修正"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetProposal}
+                    className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold hover:brightness-95 cursor-pointer"
+                  >
+                    やり直す（最初に戻す）
+                  </button>
+                </div>
               </div>
               <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
                 {proposal.summary}
@@ -891,10 +931,63 @@ ${itemsSummary}`;
                   </div>
                 )}
               </div>
+
+              {/* 反復調整ループ（追加の修正指示）セクション */}
+              <div className="pt-3 mt-2 border-t border-indigo-500/20 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  <span className="flex items-center gap-1">
+                    <i className="fa-solid fa-comments text-indigo-500"></i>
+                    この案に修正指示を出して再生成（反復調整）
+                  </span>
+                  {refinementHistory.length > 0 && (
+                    <span className="text-[10px] text-slate-400">
+                      修正履歴: {refinementHistory.length}件
+                    </span>
+                  )}
+                </div>
+                {refinementHistory.length > 0 && (
+                  <div className="space-y-1 bg-white/60 dark:bg-[#121622]/60 rounded-lg p-2 border border-slate-200 dark:border-slate-800 text-[11px]">
+                    <span className="text-[10px] font-bold text-slate-400">
+                      これまでの修正指示:
+                    </span>
+                    <ul className="list-disc list-inside space-y-0.5 text-slate-600 dark:text-slate-300">
+                      {refinementHistory.map((hist, hidx) => (
+                        <li key={hidx} className="truncate">
+                          {hist}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={refinementInput}
+                    onChange={(e) => setRefinementInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        handleConsult("", undefined, true);
+                      }
+                    }}
+                    placeholder="例: もう少し数学のペースを落として / 木曜日は空けておいて..."
+                    className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading || !refinementInput.trim()}
+                    onClick={() => handleConsult("", undefined, true)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition shrink-0"
+                  >
+                    {loading ? "再生成中..." : "追加で再生成"}
+                  </button>
+                </div>
+              </div>
+
               <div className="flex gap-2 justify-end pt-1">
                 <button
                   type="button"
-                  onClick={() => setProposal(null)}
+                  onClick={handleResetProposal}
                   className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer"
                 >
                   見送る

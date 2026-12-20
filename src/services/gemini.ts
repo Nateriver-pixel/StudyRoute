@@ -331,6 +331,8 @@ export interface ConsultAiPlanInput {
   targetStartDate?: string;
   targetEndDate?: string;
   targetSubject?: string;
+  previousProposal?: AiConsultResult;
+  refinementInstruction?: string;
 }
 
 function parseJsonObject(raw: string): unknown {
@@ -374,6 +376,8 @@ export async function consultAiPlan(
     targetStartDate,
     targetEndDate,
     targetSubject,
+    previousProposal,
+    refinementInstruction,
   } = input;
   const upcomingTasks = tasks
     .filter((t) => {
@@ -399,6 +403,19 @@ export async function consultAiPlan(
     priority: m.priority,
   }));
 
+  const refinementBlock =
+    previousProposal && refinementInstruction
+      ? [
+          "",
+          "【反復調整モード（前回の提案に対する追加修正指示）】",
+          "ゼロから計画を作り直さず、以下の「直前の提案案」をベースにし、今回の「追加の修正指示」を反映した差分・調整案を生成すること：",
+          `直前の提案サマリー: ${previousProposal.summary}`,
+          `直前の追加予定タスク: ${JSON.stringify(previousProposal.tasksToAdd)}`,
+          `直前の削除予定タスクID: ${JSON.stringify(previousProposal.taskIdsToRemove)}`,
+          `追加の修正指示: ${refinementInstruction}`,
+        ].join("\n")
+      : "";
+
   const fullPrompt = [
     "あなたは学習管理アプリ StudyRoute のAIプランナーです。",
     "ユーザーの相談内容と現在の学習データをもとに、リスケジュール・計画調整案を JSON のみで返してください。",
@@ -411,6 +428,7 @@ export async function consultAiPlan(
     `今日以降の未完了タスク: ${JSON.stringify(upcomingTasks)}`,
     `対象期間: ${targetStartDate || todayKey} 〜 ${targetEndDate || "未指定"}`,
     `対象教科: ${targetSubject || "全教科"}`,
+    refinementBlock,
     "",
     `ユーザーの相談: ${prompt}`,
     "",

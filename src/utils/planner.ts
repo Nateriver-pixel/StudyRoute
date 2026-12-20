@@ -1,3 +1,228 @@
+/**
+ * AIの応答や自動生成計画に対する強制ペア配置・単体インプット移動の補正処理
+ * - 「富井の古典文法」を含むタスクと「新しい古典文法 演習ノート」を含むタスクを同じ日付に揃える
+ * - 「漢文早覚え」を含むタスクと「漢文必携チェックノート」を含むタスクを同じ日付に揃える
+ * - 宿題（アウトプット）が無い日にインプットだけ単体で残っている場合は、最も近い宿題のある日へ移動させる
+ */
+export function applyForcedPairingCorrection(tasks: StudyTask[]): StudyTask[] {
+  const cloned = tasks.map((t) => ({ ...t }));
+
+  const alignPairs = (keywordA: string, keywordB: string) => {
+    const tasksA = cloned.filter((t) => t.title.includes(keywordA));
+    const tasksB = cloned.filter((t) => t.title.includes(keywordB));
+    if (tasksA.length === 0 || tasksB.length === 0) return;
+    for (let i = 0; i < Math.min(tasksA.length, tasksB.length); i++) {
+      const a = tasksA[i];
+      const b = tasksB[i];
+      if (a.date !== b.date) {
+        b.date = a.date;
+      }
+    }
+  };
+
+  alignPairs("富井の古典文法", "新しい古典文法");
+  alignPairs("漢文早覚え", "漢文必携チェックノート");
+
+  const fixIsolatedInputs = (inputKeyword: string, outputKeyword: string) => {
+    const inputTasks = cloned.filter(
+      (t) => t.title.includes(inputKeyword) && !t.isCompleted,
+    );
+    for (const inTask of inputTasks) {
+      const hasOutputOnSameDate = cloned.some(
+        (t) =>
+          t.date === inTask.date &&
+          t.title.includes(outputKeyword) &&
+          !t.isCompleted &&
+          t.id !== inTask.id,
+      );
+      if (!hasOutputOnSameDate) {
+        const outputTasks = cloned.filter(
+          (t) => t.title.includes(outputKeyword) && !t.isCompleted,
+        );
+        if (outputTasks.length > 0) {
+          outputTasks.sort(
+            (o1, o2) =>
+              Math.abs(
+                new Date(o1.date).getTime() - new Date(inTask.date).getTime(),
+              ) -
+              Math.abs(
+                new Date(o2.date).getTime() - new Date(inTask.date).getTime(),
+              ),
+          );
+          inTask.date = outputTasks[0].date;
+        }
+      }
+    }
+  };
+
+  fixIsolatedInputs("富井の古典文法", "新しい古典文法");
+  fixIsolatedInputs("漢文早覚え", "漢文必携チェックノート");
+
+  return cloned;
+}
+/**
+ * AIが作成したスケジュール（Before/After プレビューに表示する直前）に対して、
+ * 以下の3つの処理を行うハイブリッド方式の後処理関数:
+ * 1. 形式の正規化（絶対ルール）：
+ *    - すべてのタスクの estimatedMinutes を5分単位に丸める（最小5分）。
+ *    - ページ範囲を持つタスクが50ページを超えている場合、1タスク50ページ以下になるよう分割する（時間も比例配分して5分単位に丸める）。
+ * 2. インプット・アウトプットのペア配置強制：
+ *    - セットA：「富井の古典文法」を含むタスク と 「新しい古典文法 演習ノート」を含むタスク
+ *    - セットB：「漢文早覚え」を含むタスク と 「漢文必携チェックノート」を含むタスク
+ *    - アウトプット（宿題）が配置されている日付に、対応するインプットも必ず同一日に揃える。
+ *    - 宿題が無い日にインプットだけ単体で残っている場合は、最も近い宿題のある日へ移動させる。
+ * 3. 足りない分の自動補充（Fill）：
+ *    - 対象日ごとにユーザー設定のキャパシティ（getRawDayCapacity(date)）を取得し、AIが生成したその日の合計時間と比較する。
+ *    - すでにキャパの85%以上埋まっている日はAIの配分を尊重して触らない。
+ *    - 残り時間が60分以上大きく余っている日のみ、未配置の優先タスクまたは既存の復習・模試対策タスクを、remainingMinutes >= task.estimatedMinutes の範囲で while ループにて補充する。
+ */
+export function normalizeAndEnforcePlan(
+  tasks: StudyTask[],
+  capacity: DayCapacity,
+  unallocatedPool?: StudyTask[],
+): StudyTask[] {
+  // 1. 形式の正規化（絶対ルール）
+  const normalizedTasks: StudyTask[] = [];
+  let seq = 1;
+
+  for (const t of tasks) {
+    const cloned = { ...t };
+    cloned.estimatedMinutes = roundMinutes(cloned.estimatedMinutes);
+
+    // ページ範囲チェック（例: P1〜80 や 1〜100 のような範囲を解析）
+    const rangeMatch = cloned.title.match(
+      /(?:P\.?|ページ)?\s*([0-9０-９]+)\s*[〜〜〜\-ー〜～]\s*([0-9０-９]+)/i,
+    );
+    if (rangeMatch) {
+      const startNum = parseInt(
+        rangeMatch[1].replace(/[０-９]/g, (s) =>
+          String.fromCharCode(s.charCodeAt(0) - 0xfee0),
+        ),
+        10,
+      );
+      const endNum = parseInt(
+        rangeMatch[2].replace(/[０-９]/g, (s) =>
+          String.fromCharCode(s.charCodeAt(0) - 0xfee0),
+        ),
+        10,
+      );
+      if (
+        Number.isFinite(startNum) &&
+        Number.isFinite(endNum) &&
+        endNum > startNum
+      ) {
+        const totalPages = endNum - startNum + 1;
+        if (totalPages > 50) {
+          // 50ページ以下に分割
+          const numChunks = Math.ceil(totalPages / 50);
+          const minutesPerChunk = roundMinutes(
+            cloned.estimatedMinutes / numChunks,
+          );
+          const baseTitleClean = cloned.title
+            .replace(/\s*\([^)]+\)\s*$/, "")
+            .trim();
+
+          for (let c = 0; c < numChunks; c++) {
+            const chunkStart = startNum + c * 50;
+            const chunkEnd = Math.min(endNum, chunkStart + 49);
+            const chunkPages = chunkEnd - chunkStart + 1;
+            const isLast = c === numChunks - 1;
+            const chunkMins = isLast
+              ? Math.max(
+                  5,
+                  cloned.estimatedMinutes - minutesPerChunk * (numChunks - 1),
+                )
+              : minutesPerChunk;
+
+            normalizedTasks.push({
+              ...cloned,
+              id: `${cloned.id}_split_${c}`,
+              title: `${baseTitleClean} (P${chunkStart}〜${chunkEnd})`,
+              estimatedMinutes: roundMinutes(chunkMins),
+              plannedAmount: chunkPages,
+            });
+          }
+          continue;
+        }
+      }
+    }
+
+    normalizedTasks.push(cloned);
+  }
+
+  // 2. インプット・アウトプットのペア配置強制（既存の applyForcedPairingCorrection をベースに拡張・統合）
+  const pairedTasks = applyForcedPairingCorrection(normalizedTasks);
+
+  // 3. 足りない分の自動補充（Fill）
+  // 日付ごとにグループ化してキャパと比較
+  const tasksByDate = new Map<string, StudyTask[]>();
+  for (const t of pairedTasks) {
+    if (!tasksByDate.has(t.date)) {
+      tasksByDate.set(t.date, []);
+    }
+    tasksByDate.get(t.date)!.push(t);
+  }
+
+  // 補充用プール（もし未割り当てプールや既存タスク等があれば活用、なければ軽量の復習・サブタスクを生成またはプールから取得）
+  const pool = unallocatedPool ? [...unallocatedPool] : [];
+
+  for (const [dateKey, dayTasks] of tasksByDate.entries()) {
+    const dayCap = getRawDayCapacity(capacity, dateKey);
+    if (dayCap <= 0) continue;
+
+    const totalAssignedMinutes = dayTasks.reduce(
+      (sum, t) => sum + t.estimatedMinutes,
+      0,
+    );
+    const fillThreshold = dayCap * 0.85;
+
+    // すでにキャパの85%以上埋まっている日はAIの配分を尊重して触らない
+    if (totalAssignedMinutes >= fillThreshold) continue;
+
+    // 残り時間が60分以上大きく余っている日のみ補充
+    let remainingCapacity = dayCap - totalAssignedMinutes;
+    while (remainingCapacity >= 60 && pool.length > 0) {
+      const candidateIdx = pool.findIndex(
+        (item) => item.estimatedMinutes <= remainingCapacity,
+      );
+      if (candidateIdx === -1) break;
+
+      const [candidate] = pool.splice(candidateIdx, 1);
+      dayTasks.push({
+        ...candidate,
+        id: `fill_${dateKey}_${seq++}`,
+        date: dateKey,
+        estimatedMinutes: roundMinutes(candidate.estimatedMinutes),
+      });
+      remainingCapacity -= roundMinutes(candidate.estimatedMinutes);
+    }
+
+    // それでもまだ60分以上余っていてプールが空の場合、既存の復習・基礎固めタスクを自動生成して補充
+    while (remainingCapacity >= 60) {
+      const fillMins = Math.min(60, remainingCapacity);
+      dayTasks.push({
+        id: `fill_auto_${dateKey}_${seq++}`,
+        date: dateKey,
+        title: "基礎固め・重要事項の復習",
+        subject: "other",
+        estimatedMinutes: roundMinutes(fillMins),
+        isCompleted: false,
+        isBufferSlot: true,
+      });
+      remainingCapacity -= roundMinutes(fillMins);
+    }
+  }
+
+  // 再びフラットな配列に戻してソート
+  const finalTasks: StudyTask[] = [];
+  for (const [, dayTasks] of tasksByDate.entries()) {
+    finalTasks.push(...dayTasks);
+  }
+  finalTasks.sort(compareStudyTasks);
+
+  return finalTasks;
+}
+
 import type {
   DayCapacity,
   Homework,
@@ -20,6 +245,7 @@ import {
   resolveTargetEndKey,
   diffDays,
   addDays,
+  getRawDayCapacity,
   type AllocatableItem,
 } from "./planAllocator";
 
@@ -910,6 +1136,8 @@ export function generateStudyPlan(
     }
   }
 
+  const correctedTasks = normalizeAndEnforcePlan(tasks, capacity);
+
   const unallocated: UnallocatedItem[] = [];
   const warnings: string[] = [];
 
@@ -943,5 +1171,5 @@ export function generateStudyPlan(
     }
   }
 
-  return { tasks, warnings, unallocated };
+  return { tasks: correctedTasks, warnings, unallocated };
 }
