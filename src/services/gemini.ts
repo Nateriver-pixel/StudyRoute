@@ -402,6 +402,18 @@ export async function consultAiPlan(
     minutesPerUnit: m.minutesPerUnit,
     priority: m.priority,
   }));
+  const miniGoalSummaries = materials.flatMap((m) =>
+    m.sections
+      .filter((s) => s.isMiniGoal)
+      .map((s) => ({
+        title: s.title,
+        subject: m.subject,
+        materialName: m.name,
+        targetDate: s.miniGoalTargetDate,
+        eventId: s.miniGoalEventId,
+        understanding: s.understanding,
+      })),
+  );
 
   const refinementBlock =
     previousProposal && refinementInstruction
@@ -425,6 +437,7 @@ export async function consultAiPlan(
     `直近イベント: ${JSON.stringify(activeEvents)}`,
     `未完了宿題: ${JSON.stringify(pendingHomeworks)}`,
     `教材一覧: ${JSON.stringify(matSummaries)}`,
+    `登録済みミニ目標（期限・対象教材・達成条件）: ${JSON.stringify(miniGoalSummaries)}`,
     `今日以降の未完了タスク: ${JSON.stringify(upcomingTasks)}`,
     `対象期間: ${targetStartDate || todayKey} 〜 ${targetEndDate || "未指定"}`,
     `対象教科: ${targetSubject || "全教科"}`,

@@ -163,8 +163,36 @@ export function normalizeAndEnforcePlan(
     tasksByDate.get(t.date)!.push(t);
   }
 
-  // 補充用プール（もし未割り当てプールや既存タスク等があれば活用、なければ軽量の復習・サブタスクを生成またはプールから取得）
+  // 補充用プール（未割り当てプールを活用、架空のダミータスクは絶対に生成しない）
   const pool = unallocatedPool ? [...unallocatedPool] : [];
+
+  // ① 提出必須の宿題 → ② 期限が近いミニ目標に紐づく未配置タスク → ③ 英検・模試対策 → ④ その他 の順に明示的にソート
+  pool.sort((a, b) => {
+    const getPriorityRank = (t: StudyTask) => {
+      // ① 提出必須の宿題
+      if (t.homeworkId || t.title.includes("宿題")) return 1;
+      // ② ミニ目標に紐づく未配置タスク
+      if (
+        t.sectionId ||
+        t.title.includes("ミニ目標") ||
+        t.title.includes("目標")
+      )
+        return 2;
+      // ③ 英検・模試対策
+      if (
+        t.title.includes("模試") ||
+        t.title.includes("英検") ||
+        t.title.includes("共通テスト")
+      )
+        return 3;
+      // ④ その他
+      return 4;
+    };
+    const rankA = getPriorityRank(a);
+    const rankB = getPriorityRank(b);
+    if (rankA !== rankB) return rankA - rankB;
+    return 0;
+  });
 
   for (const [dateKey, dayTasks] of tasksByDate.entries()) {
     const dayCap = getRawDayCapacity(capacity, dateKey);
