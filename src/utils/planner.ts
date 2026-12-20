@@ -124,9 +124,9 @@ function understandingWeight(u?: Understanding): number {
 }
 
 /**
- * 端数時間を5分刻み（最小5分）に丸めるヘルパー
+ * 端数時間を5分刻み（最小5分）に丸めるヘルパー（エクスポートしてAI適用処理等でも利用）
  */
-function roundMinutes(mins: number): number {
+export function roundMinutes(mins: number): number {
   return Math.max(5, Math.round(mins / 5) * 5);
 }
 
@@ -134,6 +134,70 @@ function priorityWeight(priority: "high" | "medium" | "low"): number {
   if (priority === "high") return 3;
   if (priority === "medium") return 2;
   return 1;
+}
+
+/**
+ * タスクタイトルやレンジテキストから数値（例題番号・ページ番号等）を抽出し、ソート用の数値を返すヘルパー
+ */
+export function extractTaskNumberKey(title: string): number {
+  // 例: 「例題 2」や「P92」「(P92〜106)」などの最初の数字を抽出
+  const match = title.match(/(?:例題|問題|問|P\.?|ページ)?\s*([0-9０-９]+)/i);
+  if (match) {
+    const numStr = match[1].replace(/[０-９]/g, (s) =>
+      String.fromCharCode(s.charCodeAt(0) - 0xfee0),
+    );
+    const n = parseInt(numStr, 10);
+    if (Number.isFinite(n)) return n;
+  }
+  return 0;
+}
+
+/**
+ * 同一日のタスクリスト、および再生成時の割り当てで、自然なソート順序を決定する共通比較関数
+ */
+export function compareStudyTasks(
+  a: {
+    title: string;
+    subject: string;
+    date?: string;
+    estimatedMinutes?: number;
+  },
+  b: {
+    title: string;
+    subject: string;
+    date?: string;
+    estimatedMinutes?: number;
+  },
+): number {
+  // 1. まず日付順（もし日付があれば）
+  if (a.date && b.date && a.date !== b.date) {
+    return a.date.localeCompare(b.date);
+  }
+  // 2. 同一教科（またはサブジェクト名）のグループ化
+  const normSubA = normalizeSubjectName(a.subject) ?? "other";
+  const normSubB = normalizeSubjectName(b.subject) ?? "other";
+  if (normSubA !== normSubB) {
+    const phaseA = resolveExamPhaseRank(normSubA);
+    const phaseB = resolveExamPhaseRank(normSubB);
+    if (phaseA !== phaseB) return phaseA - phaseB;
+    return normSubA.localeCompare(normSubB, "ja");
+  }
+  // 3. 教材名・タイトルベースのソート（例題番号・ページ番号等の昇順）
+  // タイトルから純粋なベース部分（括弧前など）を比較
+  const baseA = a.title.split("(")[0].trim();
+  const baseB = b.title.split("(")[0].trim();
+  if (baseA !== baseB) {
+    const cmpBase = baseA.localeCompare(baseB, "ja");
+    if (cmpBase !== 0) return cmpBase;
+  }
+  // 4. 番号（例題番号やページ番号）の数値昇順
+  const numA = extractTaskNumberKey(a.title);
+  const numB = extractTaskNumberKey(b.title);
+  if (numA !== numB) {
+    return numA - numB;
+  }
+  // 5. フルタイトル文字列の比較
+  return a.title.localeCompare(b.title, "ja");
 }
 
 export interface UnallocatedItem {

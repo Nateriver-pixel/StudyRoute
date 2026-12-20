@@ -166,7 +166,7 @@ export function resolveMaxUnitsPerSlot(unit?: string, prefix?: string): number {
     normPrefix.startsWith("p") ||
     normPrefix.includes("ページ")
   ) {
-    return 1000;
+    return 50;
   }
 
   return 5000;

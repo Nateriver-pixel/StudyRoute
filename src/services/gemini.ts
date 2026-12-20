@@ -17,6 +17,7 @@ import {
   normalizeSubjectName,
   type MasterSubject,
 } from "../utils/subjects";
+import { formatUnitsToRange } from "../utils/rangeParser";
 
 export const ExtractedHomeworkItemSchema = z.object({
   title: z.string().min(1),
@@ -230,7 +231,83 @@ export async function extractExamScopeFromImage(
 export const AiConsultResultSchema = z.object({
   summary: z.string().min(1),
   changeScope: z.enum(["minor", "major"]),
-  tasksToAdd: z.array(StudyTaskSchema).default([]),
+  tasksToAdd: z
+    .preprocess((val) => {
+      if (!Array.isArray(val)) return val;
+      // 万が一50P超のタスクがAIから返ってきた場合に50P以下に再分割するガード処理
+      const expandedTasks: StudyTask[] = [];
+      for (const t of val) {
+        if (!t || typeof t !== "object") {
+          expandedTasks.push(t);
+          continue;
+        }
+        const taskObj = t as StudyTask;
+        const title = taskObj.title ?? "";
+        // タイトルやrangeからページ範囲を検出（例: (P1〜P304) など）
+        const rangeMatch = title.match(
+          /\((?:[PｐP\.　]*)([0-9０-９]+)\s*[〜〜\-ー〜～]\s*([0-9０-９]+)\)/i,
+        );
+        if (rangeMatch) {
+          const toNum = (s: string) =>
+            parseInt(
+              s.replace(/[０-９]/g, (ch) =>
+                String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+              ),
+              10,
+            );
+          const start = toNum(rangeMatch[1]);
+          const end = toNum(rangeMatch[2]);
+          if (
+            Number.isFinite(start) &&
+            Number.isFinite(end) &&
+            end - start + 1 > 50
+          ) {
+            // 50ページごとに分割
+            const units: number[] = [];
+            for (let u = start; u <= end; u++) units.push(u);
+            const prefix = "P";
+            const baseTitle = title.replace(/\s*\([^)]+\)$/, "").trim();
+
+            const maxP = 50;
+            const numChunks = Math.ceil(units.length / maxP);
+            let startIdx = 0;
+            const totalMin = taskObj.estimatedMinutes ?? units.length * 2;
+            let remainingMin = totalMin;
+
+            for (let c = 0; c < numChunks; c++) {
+              const isLast = c === numChunks - 1;
+              const endIdx = isLast
+                ? units.length
+                : Math.min(units.length, startIdx + maxP);
+              const slice = units.slice(startIdx, endIdx);
+              startIdx = endIdx;
+
+              const chunkRangeStr = formatUnitsToRange(slice, prefix);
+              const chunkTitle = `${baseTitle} (${chunkRangeStr})`;
+              const chunkMin = isLast
+                ? remainingMin
+                : Math.max(
+                    5,
+                    Math.round((totalMin * slice.length) / units.length),
+                  );
+              remainingMin -= chunkMin;
+
+              expandedTasks.push({
+                ...taskObj,
+                id: c === 0 && taskObj.id ? taskObj.id : `${taskObj.id}_c${c}`,
+                title: chunkTitle,
+                plannedAmount: slice.length,
+                estimatedMinutes: Math.max(5, Math.round(chunkMin / 5) * 5),
+              });
+            }
+            continue;
+          }
+        }
+        expandedTasks.push(taskObj);
+      }
+      return expandedTasks;
+    }, z.array(StudyTaskSchema))
+    .default([]),
   taskIdsToRemove: z.array(z.string()).default([]),
   capacityOverrides: z
     .record(z.string(), z.number().finite().min(0))
@@ -339,6 +416,7 @@ export async function consultAiPlan(
     "",
     "【出力ルール（厳守）】",
     "- 1タスクの estimatedMinutes は必ず最大60分以下にし、60分を超える場合は複数タスクに分割すること。",
+    "- ページ範囲を持つタスク（P.〜等）は1タスクあたり絶対に50ページ以下（最大50P）に分割すること。",
     '- 渡された対象範囲（対象期間・対象教科）のタスクのみ最小限の差分で変更し、範囲外のタスクは追加・削除しないこと。大幅な変更でない限り "changeScope": "minor" とすること。',
     "- タスクを移動・変更・削除・追加する際のルール：",
     "  - タスクの日程移動・時間変更・タイトル変更・分割を行う場合は、既存タスクを「taskIdsToRemove に既存タスクの id を指定して削除」し、「tasksToAdd に変更後の新しいタスクを追加」することで表現してください。",

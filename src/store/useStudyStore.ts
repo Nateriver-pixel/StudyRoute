@@ -18,6 +18,7 @@ import {
   type StudyLog,
   type StudyTask,
 } from "../types/schemas";
+import { roundMinutes, compareStudyTasks } from "../utils/planner";
 
 export type PlanMode = "minimum" | "balanced";
 export type ThemeMode = "light" | "dark";
@@ -324,11 +325,18 @@ export const useStudyStore = create<StudyStoreState>()(
         })),
       replaceTasks: (nextTasks, todayKey) =>
         set((s) => {
-          if (!todayKey) return { tasks: nextTasks };
+          const processedNext = nextTasks.map((t) => ({
+            ...t,
+            estimatedMinutes: roundMinutes(t.estimatedMinutes),
+          }));
+          processedNext.sort(compareStudyTasks);
+          if (!todayKey) return { tasks: processedNext };
           const preserved = s.tasks.filter(
             (t) => t.date < todayKey || t.isCompleted,
           );
-          return { tasks: [...preserved, ...nextTasks] };
+          const combined = [...preserved, ...processedNext];
+          combined.sort(compareStudyTasks);
+          return { tasks: combined };
         }),
       applyAiProposal: ({ tasksToAdd, taskIdsToRemove, capacityOverrides }) =>
         set((s) => {
@@ -337,19 +345,22 @@ export const useStudyStore = create<StudyStoreState>()(
           const normalizedNew = tasksToAdd.map((t) => ({
             ...t,
             id: t.id || genId("task"),
+            estimatedMinutes: roundMinutes(t.estimatedMinutes),
           }));
           const profile = s.activeProfile;
           const nextOverrides = { ...s.capacityProfiles[profile].overrides };
           Object.entries(capacityOverrides).forEach(([date, mins]) => {
             nextOverrides[date] = Math.max(0, Math.round(mins));
           });
+          const combinedTasks = [...remaining, ...normalizedNew];
+          combinedTasks.sort(compareStudyTasks);
           return {
             previousTasks: s.tasks,
             previousCapacityOverrides: {
               profile,
               overrides: { ...s.capacityProfiles[profile].overrides },
             },
-            tasks: [...remaining, ...normalizedNew],
+            tasks: combinedTasks,
             capacityProfiles: {
               ...s.capacityProfiles,
               [profile]: {
