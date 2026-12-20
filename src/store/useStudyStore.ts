@@ -41,19 +41,36 @@ export type ImportBackupResult = { ok: true } | { ok: false; error: string };
 
 const DEFAULT_REGULAR: DayCapacity = {
   profileName: "regular",
-  weekdayMinutes: { mon: 120, tue: 120, wed: 120, thu: 120, fri: 120, sat: 240, sun: 180 },
+  weekdayMinutes: {
+    mon: 120,
+    tue: 120,
+    wed: 120,
+    thu: 120,
+    fri: 120,
+    sat: 240,
+    sun: 180,
+  },
   overrides: {},
   bufferWeekdays: ["sun"],
 };
 
 const DEFAULT_VACATION: DayCapacity = {
   profileName: "vacation",
-  weekdayMinutes: { mon: 300, tue: 300, wed: 300, thu: 300, fri: 300, sat: 300, sun: 180 },
+  weekdayMinutes: {
+    mon: 300,
+    tue: 300,
+    wed: 300,
+    thu: 300,
+    fri: 300,
+    sat: 300,
+    sun: 180,
+  },
   overrides: {},
   bufferWeekdays: ["sun"],
 };
 
-const genId = (p: string) => `${p}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+const genId = (p: string) =>
+  `${p}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
 export interface StudyStoreState {
   materials: Material[];
@@ -69,8 +86,15 @@ export interface StudyStoreState {
   addMaterial: (input: Omit<Material, "id" | "updatedAt">) => void;
   updateMaterial: (id: string, patch: Partial<Omit<Material, "id">>) => void;
   deleteMaterial: (id: string) => void;
-  addMaterialSection: (materialId: string, section: Omit<MaterialSection, "id">) => void;
-  updateMaterialSection: (materialId: string, sectionId: string, patch: Partial<Omit<MaterialSection, "id">>) => void;
+  addMaterialSection: (
+    materialId: string,
+    section: Omit<MaterialSection, "id">,
+  ) => void;
+  updateMaterialSection: (
+    materialId: string,
+    sectionId: string,
+    patch: Partial<Omit<MaterialSection, "id">>,
+  ) => void;
   deleteMaterialSection: (materialId: string, sectionId: string) => void;
 
   addEvent: (input: Omit<StudyEvent, "id">) => void;
@@ -88,7 +112,11 @@ export interface StudyStoreState {
   toggleTaskCompleted: (id: string) => void;
 
   replaceTasks: (tasks: StudyTask[], todayKey?: string) => void;
-  applyAiProposal: (proposal: { tasksToAdd: StudyTask[]; taskIdsToRemove: string[]; capacityOverrides: Record<string, number> }) => void;
+  applyAiProposal: (proposal: {
+    tasksToAdd: StudyTask[];
+    taskIdsToRemove: string[];
+    capacityOverrides: Record<string, number>;
+  }) => void;
 
   addLog: (input: Omit<StudyLog, "id" | "timestamp">) => void;
   updateLog: (id: string, patch: Partial<Omit<StudyLog, "id">>) => void;
@@ -96,8 +124,16 @@ export interface StudyStoreState {
   mergeExternalLogs: (incoming: StudyLog[]) => number;
 
   setActiveProfile: (profile: ProfileName) => void;
-  updateWeekdayCapacity: (profile: ProfileName, day: WeekdayKey, minutes: number) => void;
-  setCapacityOverride: (profile: ProfileName, date: string, minutes: number | null) => void;
+  updateWeekdayCapacity: (
+    profile: ProfileName,
+    day: WeekdayKey,
+    minutes: number,
+  ) => void;
+  setCapacityOverride: (
+    profile: ProfileName,
+    date: string,
+    minutes: number | null,
+  ) => void;
   setPlanMode: (mode: PlanMode) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
@@ -113,50 +149,128 @@ export const useStudyStore = create<StudyStoreState>()(
       tasks: [],
       logs: [],
       activeProfile: "regular",
-      capacityProfiles: { regular: DEFAULT_REGULAR, vacation: DEFAULT_VACATION },
+      capacityProfiles: {
+        regular: DEFAULT_REGULAR,
+        vacation: DEFAULT_VACATION,
+      },
       planMode: "balanced",
       theme: "dark",
 
-      addMaterial: (input) => set((s) => ({ materials: [...s.materials, { ...input, id: genId("mat"), updatedAt: Date.now() }] })),
-      updateMaterial: (id, patch) => set((s) => ({ materials: s.materials.map((m) => (m.id === id ? { ...m, ...patch, updatedAt: Date.now() } : m)) })),
-      deleteMaterial: (id) => set((s) => ({ materials: s.materials.filter((m) => m.id !== id) })),
+      addMaterial: (input) =>
+        set((s) => ({
+          materials: [
+            ...s.materials,
+            { ...input, id: genId("mat"), updatedAt: Date.now() },
+          ],
+        })),
+      updateMaterial: (id, patch) =>
+        set((s) => ({
+          materials: s.materials.map((m) =>
+            m.id === id ? { ...m, ...patch, updatedAt: Date.now() } : m,
+          ),
+        })),
+      deleteMaterial: (id) =>
+        set((s) => ({ materials: s.materials.filter((m) => m.id !== id) })),
       addMaterialSection: (materialId, section) =>
         set((s) => ({
-          materials: s.materials.map((m) => (m.id === materialId ? { ...m, sections: [...m.sections, { ...section, id: genId("sec") }], updatedAt: Date.now() } : m)),
+          materials: s.materials.map((m) =>
+            m.id === materialId
+              ? {
+                  ...m,
+                  sections: [...m.sections, { ...section, id: genId("sec") }],
+                  updatedAt: Date.now(),
+                }
+              : m,
+          ),
         })),
       updateMaterialSection: (materialId, sectionId, patch) =>
         set((s) => ({
-          materials: s.materials.map((m) => (m.id === materialId ? { ...m, sections: m.sections.map((sec) => (sec.id === sectionId ? { ...sec, ...patch } : sec)), updatedAt: Date.now() } : m)),
+          materials: s.materials.map((m) =>
+            m.id === materialId
+              ? {
+                  ...m,
+                  sections: m.sections.map((sec) =>
+                    sec.id === sectionId ? { ...sec, ...patch } : sec,
+                  ),
+                  updatedAt: Date.now(),
+                }
+              : m,
+          ),
         })),
       deleteMaterialSection: (materialId, sectionId) =>
         set((s) => ({
-          materials: s.materials.map((m) => (m.id === materialId ? { ...m, sections: m.sections.filter((sec) => sec.id !== sectionId), updatedAt: Date.now() } : m)),
+          materials: s.materials.map((m) =>
+            m.id === materialId
+              ? {
+                  ...m,
+                  sections: m.sections.filter((sec) => sec.id !== sectionId),
+                  updatedAt: Date.now(),
+                }
+              : m,
+          ),
         })),
 
-      addEvent: (input) => set((s) => ({ events: [...s.events, { ...input, id: genId("evt") }] })),
-      updateEvent: (id, patch) => set((s) => ({ events: s.events.map((e) => (e.id === id ? { ...e, ...patch } : e)) })),
-      deleteEvent: (id) => set((s) => ({ events: s.events.filter((e) => e.id !== id) })),
+      addEvent: (input) =>
+        set((s) => ({ events: [...s.events, { ...input, id: genId("evt") }] })),
+      updateEvent: (id, patch) =>
+        set((s) => ({
+          events: s.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+        })),
+      deleteEvent: (id) =>
+        set((s) => ({ events: s.events.filter((e) => e.id !== id) })),
 
-      addHomework: (input) => set((s) => ({ homeworks: [...s.homeworks, { ...input, id: genId("hw"), createdAt: Date.now() }] })),
-      updateHomework: (id, patch) => set((s) => ({ homeworks: s.homeworks.map((h) => (h.id === id ? { ...h, ...patch } : h)) })),
-      deleteHomework: (id) => set((s) => ({ homeworks: s.homeworks.filter((h) => h.id !== id) })),
-      toggleHomeworkDone: (id) => set((s) => ({ homeworks: s.homeworks.map((h) => (h.id === id ? { ...h, isDone: !h.isDone } : h)) })),
+      addHomework: (input) =>
+        set((s) => ({
+          homeworks: [
+            ...s.homeworks,
+            { ...input, id: genId("hw"), createdAt: Date.now() },
+          ],
+        })),
+      updateHomework: (id, patch) =>
+        set((s) => ({
+          homeworks: s.homeworks.map((h) =>
+            h.id === id ? { ...h, ...patch } : h,
+          ),
+        })),
+      deleteHomework: (id) =>
+        set((s) => ({ homeworks: s.homeworks.filter((h) => h.id !== id) })),
+      toggleHomeworkDone: (id) =>
+        set((s) => ({
+          homeworks: s.homeworks.map((h) =>
+            h.id === id ? { ...h, isDone: !h.isDone } : h,
+          ),
+        })),
 
-      addTask: (input) => set((s) => ({ tasks: [...s.tasks, { ...input, id: genId("task") }] })),
-      updateTask: (id, patch) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
-      deleteTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
-      toggleTaskCompleted: (id) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, isCompleted: !t.isCompleted } : t)) })),
+      addTask: (input) =>
+        set((s) => ({ tasks: [...s.tasks, { ...input, id: genId("task") }] })),
+      updateTask: (id, patch) =>
+        set((s) => ({
+          tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        })),
+      deleteTask: (id) =>
+        set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
+      toggleTaskCompleted: (id) =>
+        set((s) => ({
+          tasks: s.tasks.map((t) =>
+            t.id === id ? { ...t, isCompleted: !t.isCompleted } : t,
+          ),
+        })),
       replaceTasks: (nextTasks, todayKey) =>
         set((s) => {
           if (!todayKey) return { tasks: nextTasks };
-          const preserved = s.tasks.filter((t) => t.date < todayKey || t.isCompleted);
+          const preserved = s.tasks.filter(
+            (t) => t.date < todayKey || t.isCompleted,
+          );
           return { tasks: [...preserved, ...nextTasks] };
         }),
       applyAiProposal: ({ tasksToAdd, taskIdsToRemove, capacityOverrides }) =>
         set((s) => {
           const removeSet = new Set(taskIdsToRemove);
           const remaining = s.tasks.filter((t) => !removeSet.has(t.id));
-          const normalizedNew = tasksToAdd.map((t) => ({ ...t, id: t.id || genId("task") }));
+          const normalizedNew = tasksToAdd.map((t) => ({
+            ...t,
+            id: t.id || genId("task"),
+          }));
           const profile = s.activeProfile;
           const nextOverrides = { ...s.capacityProfiles[profile].overrides };
           Object.entries(capacityOverrides).forEach(([date, mins]) => {
@@ -166,23 +280,41 @@ export const useStudyStore = create<StudyStoreState>()(
             tasks: [...remaining, ...normalizedNew],
             capacityProfiles: {
               ...s.capacityProfiles,
-              [profile]: { ...s.capacityProfiles[profile], overrides: nextOverrides },
+              [profile]: {
+                ...s.capacityProfiles[profile],
+                overrides: nextOverrides,
+              },
             },
           };
         }),
 
-      addLog: (input) => set((s) => ({ logs: [{ ...input, id: genId("log"), timestamp: Date.now() }, ...s.logs] })),
-      updateLog: (id, patch) => set((s) => ({ logs: s.logs.map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
-      deleteLog: (id) => set((s) => ({ logs: s.logs.filter((l) => l.id !== id) })),
+      addLog: (input) =>
+        set((s) => ({
+          logs: [
+            { ...input, id: genId("log"), timestamp: Date.now() },
+            ...s.logs,
+          ],
+        })),
+      updateLog: (id, patch) =>
+        set((s) => ({
+          logs: s.logs.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+        })),
+      deleteLog: (id) =>
+        set((s) => ({ logs: s.logs.filter((l) => l.id !== id) })),
       mergeExternalLogs: (incoming) => {
         let addedCount = 0;
         set((s) => {
           const existingIds = new Set(s.logs.map((l) => l.id));
-          const existingFingerprints = new Set(s.logs.map((l) => `${l.date}|${l.durationSec}|${(l.memo ?? "").trim()}`));
+          const existingFingerprints = new Set(
+            s.logs.map(
+              (l) => `${l.date}|${l.durationSec}|${(l.memo ?? "").trim()}`,
+            ),
+          );
           const toAdd: StudyLog[] = [];
           for (const log of incoming) {
             const fp = `${log.date}|${log.durationSec}|${(log.memo ?? "").trim()}`;
-            if (existingIds.has(log.id) || existingFingerprints.has(fp)) continue;
+            if (existingIds.has(log.id) || existingFingerprints.has(fp))
+              continue;
             existingIds.add(log.id);
             existingFingerprints.add(fp);
             toAdd.push(log);
@@ -199,7 +331,13 @@ export const useStudyStore = create<StudyStoreState>()(
         set((s) => ({
           capacityProfiles: {
             ...s.capacityProfiles,
-            [profile]: { ...s.capacityProfiles[profile], weekdayMinutes: { ...s.capacityProfiles[profile].weekdayMinutes, [day]: Math.max(0, minutes) } },
+            [profile]: {
+              ...s.capacityProfiles[profile],
+              weekdayMinutes: {
+                ...s.capacityProfiles[profile].weekdayMinutes,
+                [day]: Math.max(0, minutes),
+              },
+            },
           },
         })),
       setCapacityOverride: (profile, date, minutes) =>
@@ -207,11 +345,17 @@ export const useStudyStore = create<StudyStoreState>()(
           const next = { ...s.capacityProfiles[profile].overrides };
           if (minutes === null) delete next[date];
           else next[date] = Math.max(0, minutes);
-          return { capacityProfiles: { ...s.capacityProfiles, [profile]: { ...s.capacityProfiles[profile], overrides: next } } };
+          return {
+            capacityProfiles: {
+              ...s.capacityProfiles,
+              [profile]: { ...s.capacityProfiles[profile], overrides: next },
+            },
+          };
         }),
       setPlanMode: (planMode) => set({ planMode }),
       setTheme: (theme) => set({ theme }),
-      toggleTheme: () => set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
+      toggleTheme: () =>
+        set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
       importBackupData: (data) => {
         const parsed = BackupPayloadSchema.safeParse(data);
         if (!parsed.success) {

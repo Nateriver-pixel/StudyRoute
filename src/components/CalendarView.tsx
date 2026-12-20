@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
 
-const toKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const toKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export function CalendarView() {
   const { tasks, events } = useStudyStore();
@@ -14,7 +15,11 @@ export function CalendarView() {
   const weekDays = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(today);
     d.setDate(today.getDate() - today.getDay() + i);
-    return { key: toKey(d), label: ["日", "月", "火", "水", "木", "金", "土"][d.getDay()], num: d.getDate() };
+    return {
+      key: toKey(d),
+      label: ["日", "月", "火", "水", "木", "金", "土"][d.getDay()],
+      num: d.getDate(),
+    };
   });
 
   const firstWeekday = new Date(year, month, 1).getDay();
@@ -36,7 +41,12 @@ export function CalendarView() {
         </h2>
         <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#181d2c] p-0.5 border border-slate-200 dark:border-slate-800">
           {(["week", "month"] as const).map((m) => (
-            <button key={m} type="button" onClick={() => setMode(m)} className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${mode === m ? "bg-indigo-600 text-white" : "text-slate-500"}`}>
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMode(m)}
+              className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${mode === m ? "bg-indigo-600 text-white" : "text-slate-500"}`}
+            >
               {m === "week" ? "週間" : "月間"}
             </button>
           ))}
@@ -54,12 +64,17 @@ export function CalendarView() {
                 className={`flex gap-3 p-3 rounded-xl border ${d.key === todayKey ? "bg-indigo-600/10 border-indigo-500/40" : "bg-slate-50 dark:bg-[#181d2c] border-slate-200 dark:border-slate-800"}`}
               >
                 <div className="w-8 text-center shrink-0">
-                  <div className="text-[10px] font-bold text-slate-500">{d.label}</div>
+                  <div className="text-[10px] font-bold text-slate-500">
+                    {d.label}
+                  </div>
                   <div className="text-sm font-black">{d.num}</div>
                 </div>
                 <div className="flex-1 min-w-0 space-y-1">
                   {evs.map((e) => (
-                    <span key={e.id} className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-500 inline-block mr-1">
+                    <span
+                      key={e.id}
+                      className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-500 inline-block mr-1"
+                    >
                       {e.title}
                     </span>
                   ))}
@@ -67,9 +82,14 @@ export function CalendarView() {
                     <p className="text-[11px] text-slate-400">予定なし</p>
                   ) : (
                     list.map((t) => (
-                      <div key={t.id} className="text-xs font-bold flex justify-between gap-2">
+                      <div
+                        key={t.id}
+                        className="text-xs font-bold flex justify-between gap-2"
+                      >
                         <span className="truncate">{t.title}</span>
-                        <span className="text-[10px] text-slate-500 shrink-0">{t.estimatedMinutes}分</span>
+                        <span className="text-[10px] text-slate-500 shrink-0">
+                          {t.estimatedMinutes}分
+                        </span>
                       </div>
                     ))
                   )}
@@ -97,8 +117,14 @@ export function CalendarView() {
                 >
                   <span className="text-[10px] font-black">{c.num}</span>
                   <div className="flex items-center gap-1">
-                    {hasEv && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
-                    {count > 0 && <span className="text-[9px] font-bold text-indigo-500">{count}</span>}
+                    {hasEv && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                    )}
+                    {count > 0 && (
+                      <span className="text-[9px] font-bold text-indigo-500">
+                        {count}
+                      </span>
+                    )}
                   </div>
                 </div>
               );

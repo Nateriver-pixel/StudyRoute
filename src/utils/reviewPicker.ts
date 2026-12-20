@@ -1,4 +1,9 @@
-import type { Material, MaterialSection, StudyEvent, Subject } from "../types/schemas";
+import type {
+  Material,
+  MaterialSection,
+  StudyEvent,
+  Subject,
+} from "../types/schemas";
 
 export interface ReviewPickerConfig {
   mode: "weekly_buffer" | "next_day_plus_weekly" | "off";
@@ -45,13 +50,24 @@ export function pickReviewCandidates({
   todayKey: string;
   config?: ReviewPickerConfig;
 }): ReviewPickResult {
-  const budgetMinutes = Math.max(0, Math.floor(capacityMinutes * config.maxCapacityRatio));
+  const budgetMinutes = Math.max(
+    0,
+    Math.floor(capacityMinutes * config.maxCapacityRatio),
+  );
 
   if (config.mode === "off") {
-    return { picked: [], overflowCount: 0, totalMinutes: 0, budgetMinutes, totalEligibleCount: 0 };
+    return {
+      picked: [],
+      overflowCount: 0,
+      totalMinutes: 0,
+      budgetMinutes,
+      totalEligibleCount: 0,
+    };
   }
 
-  const activeEvents = events.filter((e) => !e.isArchived && e.targetDate >= todayKey);
+  const activeEvents = events.filter(
+    (e) => !e.isArchived && e.targetDate >= todayKey,
+  );
   const eventMap = new Map(activeEvents.map((e) => [e.id, e]));
   const multiplier = config.reviewTimeMultiplier ?? 0.5;
 
@@ -61,7 +77,9 @@ export function pickReviewCandidates({
     for (const sec of m.sections) {
       if (sec.understanding !== "ng" && sec.understanding !== "shaky") continue;
 
-      const linkedEventIds = Array.from(new Set([...(sec.eventIds ?? []), ...(m.eventIds ?? [])]));
+      const linkedEventIds = Array.from(
+        new Set([...(sec.eventIds ?? []), ...(m.eventIds ?? [])]),
+      );
       let nearestEvent: StudyEvent | null = null;
       for (const eid of linkedEventIds) {
         const ev = eventMap.get(eid);
@@ -72,7 +90,10 @@ export function pickReviewCandidates({
       }
 
       const span = Math.max(1, sec.endUnit - sec.startUnit + 1);
-      const estimatedMinutes = Math.max(1, Math.round(span * m.minutesPerUnit * multiplier));
+      const estimatedMinutes = Math.max(
+        1,
+        Math.round(span * m.minutesPerUnit * multiplier),
+      );
 
       candidates.push({
         materialId: m.id,

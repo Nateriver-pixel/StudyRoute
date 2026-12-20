@@ -1,9 +1,24 @@
 import { z } from "zod";
 
-export const SubjectSchema = z.enum(["english", "math", "japanese", "science", "social", "info", "other"]);
+export const SubjectSchema = z.enum([
+  "english",
+  "math",
+  "japanese",
+  "science",
+  "social",
+  "info",
+  "other",
+]);
 export type Subject = z.infer<typeof SubjectSchema>;
 
-export const MaterialUnitSchema = z.enum(["page", "question", "word", "section", "minute"]);
+export const MaterialUnitSchema = z.enum([
+  "page",
+  "question",
+  "example",
+  "word",
+  "section",
+  "minute",
+]);
 export type MaterialUnit = z.infer<typeof MaterialUnitSchema>;
 
 export const UnderstandingSchema = z.enum(["perfect", "ok", "shaky", "ng"]);
@@ -31,6 +46,9 @@ export const MaterialSectionSchema = z.object({
   title: z.string(),
   startUnit: z.number(),
   endUnit: z.number(),
+  rangeText: z.string().optional(),
+  isExamScope: z.boolean().optional(),
+  estimatedMinutes: z.number().min(1).optional(),
   understanding: UnderstandingSchema.optional(),
   eventIds: z.array(z.string()).default([]),
   memo: z.string().optional(),
@@ -43,8 +61,9 @@ export const MaterialSchema = z.object({
   id: z.string(),
   name: z.string(),
   subject: SubjectSchema,
+  subjectName: z.string().optional(),
   unit: MaterialUnitSchema,
-  totalAmount: z.number().min(1),
+  totalAmount: z.number().min(0),
   completedAmount: z.number().min(0).default(0),
   currentLap: z.number().min(1).default(1),
   minutesPerUnit: z.number().positive(),
@@ -128,6 +147,8 @@ export const DayCapacitySchema = z.object({
     sun: z.number().min(0),
   }),
   overrides: z.record(z.string(), z.number().min(0)).default({}),
-  bufferWeekdays: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).default(["sun"]),
+  bufferWeekdays: z
+    .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
+    .default(["sun"]),
 });
 export type DayCapacity = z.infer<typeof DayCapacitySchema>;

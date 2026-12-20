@@ -12,18 +12,23 @@ function openPdfDb(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDBのオープンに失敗しました"));
+    request.onerror = () =>
+      reject(request.error ?? new Error("IndexedDBのオープンに失敗しました"));
   });
 }
 
-export async function savePdf(id: string, file: Blob | ArrayBuffer): Promise<void> {
+export async function savePdf(
+  id: string,
+  file: Blob | ArrayBuffer,
+): Promise<void> {
   const db = await openPdfDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const req = store.put(file, id);
     req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error ?? new Error("PDFの保存に失敗しました"));
+    req.onerror = () =>
+      reject(req.error ?? new Error("PDFの保存に失敗しました"));
     tx.oncomplete = () => db.close();
   });
 }
@@ -46,7 +51,8 @@ export async function getPdf(id: string): Promise<Blob | null> {
         resolve(null);
       }
     };
-    req.onerror = () => reject(req.error ?? new Error("PDFの取得に失敗しました"));
+    req.onerror = () =>
+      reject(req.error ?? new Error("PDFの取得に失敗しました"));
     tx.oncomplete = () => db.close();
   });
 }
@@ -58,7 +64,8 @@ export async function deletePdf(id: string): Promise<void> {
     const store = tx.objectStore(STORE_NAME);
     const req = store.delete(id);
     req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error ?? new Error("PDFの削除に失敗しました"));
+    req.onerror = () =>
+      reject(req.error ?? new Error("PDFの削除に失敗しました"));
     tx.oncomplete = () => db.close();
   });
 }

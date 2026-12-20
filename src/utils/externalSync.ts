@@ -38,12 +38,25 @@ function toTimestamp(value: unknown): number {
 }
 
 function toDurationSec(record: Record<string, unknown>): number {
-  const secCandidate = record.durationSec ?? record.duration_sec ?? record.elapsedSec ?? record.seconds;
-  if (typeof secCandidate === "number" && Number.isFinite(secCandidate) && secCandidate >= 0) {
+  const secCandidate =
+    record.durationSec ??
+    record.duration_sec ??
+    record.elapsedSec ??
+    record.seconds;
+  if (
+    typeof secCandidate === "number" &&
+    Number.isFinite(secCandidate) &&
+    secCandidate >= 0
+  ) {
     return Math.round(secCandidate);
   }
-  const minCandidate = record.durationMin ?? record.durationMinutes ?? record.minutes;
-  if (typeof minCandidate === "number" && Number.isFinite(minCandidate) && minCandidate >= 0) {
+  const minCandidate =
+    record.durationMin ?? record.durationMinutes ?? record.minutes;
+  if (
+    typeof minCandidate === "number" &&
+    Number.isFinite(minCandidate) &&
+    minCandidate >= 0
+  ) {
     return Math.round(minCandidate * 60);
   }
   return 0;
@@ -54,7 +67,15 @@ function extractRawEntries(rawData: unknown): unknown[] {
   if (!rawData || typeof rawData !== "object") return [];
 
   const obj = rawData as Record<string, unknown>;
-  for (const key of ["logs", "history", "records", "sessions", "studyLogs", "items", "data"]) {
+  for (const key of [
+    "logs",
+    "history",
+    "records",
+    "sessions",
+    "studyLogs",
+    "items",
+    "data",
+  ]) {
     const candidate = obj[key];
     if (Array.isArray(candidate)) return candidate;
   }
@@ -75,7 +96,9 @@ function extractRawEntries(rawData: unknown): unknown[] {
   return [];
 }
 
-function getFingerprint(log: Pick<StudyLog, "date" | "durationSec" | "memo">): string {
+function getFingerprint(
+  log: Pick<StudyLog, "date" | "durationSec" | "memo">,
+): string {
   return `${log.date}|${log.durationSec}|${(log.memo ?? "").trim()}`;
 }
 
@@ -105,8 +128,17 @@ export function convertTagetomoLogsToStudyLogs(
     if (!entry || typeof entry !== "object") continue;
 
     const rec = entry as Record<string, unknown>;
-    const timestamp = toTimestamp(rec.timestamp ?? rec.studiedAt ?? rec.createdAt ?? rec.updatedAt ?? rec.date);
-    const date = toDateKey(rec.date ?? rec.studiedAt ?? rec.createdAt, timestamp);
+    const timestamp = toTimestamp(
+      rec.timestamp ??
+        rec.studiedAt ??
+        rec.createdAt ??
+        rec.updatedAt ??
+        rec.date,
+    );
+    const date = toDateKey(
+      rec.date ?? rec.studiedAt ?? rec.createdAt,
+      timestamp,
+    );
     const durationSec = toDurationSec(rec);
 
     const materialName =
@@ -117,7 +149,8 @@ export function convertTagetomoLogsToStudyLogs(
           : DEFAULT_MATERIAL_NAME;
 
     const rawMemo = rec.memo ?? rec.note ?? rec.comment;
-    const wordText = typeof rec.word === "string" && rec.word.trim() ? rec.word.trim() : "";
+    const wordText =
+      typeof rec.word === "string" && rec.word.trim() ? rec.word.trim() : "";
     const memo =
       typeof rawMemo === "string" && rawMemo.trim()
         ? rawMemo.trim()
@@ -125,9 +158,12 @@ export function convertTagetomoLogsToStudyLogs(
           ? `単語: ${wordText}`
           : undefined;
 
-    const rawAmount = rec.amount ?? rec.count ?? rec.wordCount ?? rec.reviewedCount;
+    const rawAmount =
+      rec.amount ?? rec.count ?? rec.wordCount ?? rec.reviewedCount;
     const amount =
-      typeof rawAmount === "number" && Number.isFinite(rawAmount) && rawAmount >= 0
+      typeof rawAmount === "number" &&
+      Number.isFinite(rawAmount) &&
+      rawAmount >= 0
         ? rawAmount
         : undefined;
 

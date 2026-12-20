@@ -296,7 +296,6 @@ select {
     screen-damage-flash 0.55s ease-out;
 }
 
-
 html {
   font-size: 17px;
 }
@@ -306,4 +305,3 @@ html {
     font-size: 19px;
   }
 }
-

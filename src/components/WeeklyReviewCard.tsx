@@ -71,7 +71,9 @@ export function WeeklyReviewCard({ todayKey, onClose }: WeeklyReviewCardProps) {
       </div>
 
       <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-        <span className="text-[11px] font-bold text-slate-500">来週のモード調整</span>
+        <span className="text-[11px] font-bold text-slate-500">
+          来週のモード調整
+        </span>
         <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#181d2c] p-0.5">
           {(["minimum", "balanced"] as const).map((m) => (
             <button
@@ -79,7 +81,9 @@ export function WeeklyReviewCard({ todayKey, onClose }: WeeklyReviewCardProps) {
               type="button"
               onClick={() => setPlanMode(m)}
               className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                planMode === m ? "bg-indigo-600 text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                planMode === m
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
               }`}
             >
               {m === "minimum" ? "最低限" : "バランス"}

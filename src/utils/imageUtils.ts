@@ -8,7 +8,11 @@ export interface CompressedImage {
  * 画像を <canvas> で長辺 maxSide 以下・JPEG quality にリサイズ＆圧縮して base64 化する。
  * スマホの高解像度写真でサーバーレス関数のリクエスト上限（4.5MB等）を超えるのを防ぐ。
  */
-export async function compressImageToBase64(file: Blob, maxSide = 1600, quality = 0.8): Promise<CompressedImage> {
+export async function compressImageToBase64(
+  file: Blob,
+  maxSide = 1600,
+  quality = 0.8,
+): Promise<CompressedImage> {
   const objectUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {

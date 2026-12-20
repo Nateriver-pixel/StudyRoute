@@ -50,12 +50,20 @@ export function SettingsView() {
   const [type, setType] = useState<StudyEvent["type"]>("exam");
   const [date, setDate] = useState("");
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [backupMessage, setBackupMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [backupMessage, setBackupMessage] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tagetomoFileRef = useRef<HTMLInputElement | null>(null);
   const [tagetomoText, setTagetomoText] = useState("");
-  const [tagetomoPreview, setTagetomoPreview] = useState<ReturnType<typeof convertTagetomoLogsToStudyLogs> | null>(null);
-  const [tagetomoMessage, setTagetomoMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [tagetomoPreview, setTagetomoPreview] = useState<ReturnType<
+    typeof convertTagetomoLogsToStudyLogs
+  > | null>(null);
+  const [tagetomoMessage, setTagetomoMessage] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
   const selectedEvent = events.find((ev) => ev.id === selectedEventId) ?? null;
 
   const parseTagetomoJson = (text: string) => {
@@ -71,7 +79,10 @@ export function SettingsView() {
       setTagetomoPreview(converted);
     } catch {
       setTagetomoPreview(null);
-      setTagetomoMessage({ kind: "error", text: "JSONの解析に失敗しました。形式を確認してください。" });
+      setTagetomoMessage({
+        kind: "error",
+        text: "JSONの解析に失敗しました。形式を確認してください。",
+      });
     }
   };
 
@@ -83,7 +94,10 @@ export function SettingsView() {
       const text = await file.text();
       parseTagetomoJson(text);
     } catch {
-      setTagetomoMessage({ kind: "error", text: "ファイルの読み込みに失敗しました。" });
+      setTagetomoMessage({
+        kind: "error",
+        text: "ファイルの読み込みに失敗しました。",
+      });
     }
   };
 
@@ -120,7 +134,10 @@ export function SettingsView() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setBackupMessage({ kind: "success", text: "バックアップファイルをダウンロードしました。" });
+    setBackupMessage({
+      kind: "success",
+      text: "バックアップファイルをダウンロードしました。",
+    });
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -128,7 +145,9 @@ export function SettingsView() {
     e.target.value = "";
     if (!file) return;
 
-    const confirmed = window.confirm("現在の学習データ・設定をバックアップの内容で上書きします。よろしいですか？");
+    const confirmed = window.confirm(
+      "現在の学習データ・設定をバックアップの内容で上書きします。よろしいですか？",
+    );
     if (!confirmed) return;
 
     try {
@@ -136,12 +155,18 @@ export function SettingsView() {
       const parsed: unknown = JSON.parse(text);
       const result = importBackupData(parsed);
       if (result.ok) {
-        setBackupMessage({ kind: "success", text: "バックアップデータを復元しました。" });
+        setBackupMessage({
+          kind: "success",
+          text: "バックアップデータを復元しました。",
+        });
       } else {
         setBackupMessage({ kind: "error", text: result.error });
       }
     } catch {
-      setBackupMessage({ kind: "error", text: "JSONファイルの読み込みに失敗しました。ファイル形式を確認してください。" });
+      setBackupMessage({
+        kind: "error",
+        text: "JSONファイルの読み込みに失敗しました。ファイル形式を確認してください。",
+      });
     }
   };
 
@@ -168,7 +193,11 @@ export function SettingsView() {
         </div>
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold">テーマ</span>
-          <button type="button" onClick={toggleTheme} className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#181d2c] text-xs font-bold cursor-pointer">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#181d2c] text-xs font-bold cursor-pointer"
+          >
             {theme === "dark" ? "ダークモード" : "ライトモード"}
           </button>
         </div>
@@ -192,14 +221,23 @@ export function SettingsView() {
         </div>
         <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
           {DAYS.map(({ key, label }) => (
-            <label key={key} className="flex flex-col items-center gap-1 p-2 rounded-xl bg-slate-50 dark:bg-[#181d2c]">
+            <label
+              key={key}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl bg-slate-50 dark:bg-[#181d2c]"
+            >
               <span className="text-[11px] font-bold">{label}</span>
               <input
                 type="number"
                 min={0}
                 step={15}
                 value={cap.weekdayMinutes[key]}
-                onChange={(e) => updateWeekdayCapacity(activeProfile, key, Number(e.target.value) || 0)}
+                onChange={(e) =>
+                  updateWeekdayCapacity(
+                    activeProfile,
+                    key,
+                    Number(e.target.value) || 0,
+                  )
+                }
                 className="w-full text-center text-xs font-bold py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
               />
             </label>
@@ -213,7 +251,12 @@ export function SettingsView() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!title.trim() || !date) return;
-            addEvent({ title: title.trim(), type, targetDate: date, isArchived: false });
+            addEvent({
+              title: title.trim(),
+              type,
+              targetDate: date,
+              isArchived: false,
+            });
             setTitle("");
             setDate("");
           }}
@@ -245,20 +288,39 @@ export function SettingsView() {
               className="px-2 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
             />
           </div>
-          <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+          <button
+            type="submit"
+            className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+          >
             イベント追加
           </button>
         </form>
         {events.map((ev) => {
-          const hasResult = Boolean(ev.resultMemo || ev.resultPdf || (ev.targetScores && Object.keys(ev.targetScores).length > 0) || (ev.actualResults && Object.keys(ev.actualResults).length > 0));
+          const hasResult = Boolean(
+            ev.resultMemo ||
+            ev.resultPdf ||
+            (ev.targetScores && Object.keys(ev.targetScores).length > 0) ||
+            (ev.actualResults && Object.keys(ev.actualResults).length > 0),
+          );
           return (
-            <div key={ev.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c]">
+            <div
+              key={ev.id}
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c]"
+            >
               <div className="min-w-0">
                 <p className="text-xs font-bold truncate">{ev.title}</p>
                 <p className="text-[10px] text-slate-500">
                   {ev.targetDate} / {EVT[ev.type]}
-                  {ev.resultPdf && <span className="ml-1.5 text-emerald-500 font-bold">PDF有</span>}
-                  {!ev.resultPdf && hasResult && <span className="ml-1.5 text-indigo-500 font-bold">記録有</span>}
+                  {ev.resultPdf && (
+                    <span className="ml-1.5 text-emerald-500 font-bold">
+                      PDF有
+                    </span>
+                  )}
+                  {!ev.resultPdf && hasResult && (
+                    <span className="ml-1.5 text-indigo-500 font-bold">
+                      記録有
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -269,7 +331,11 @@ export function SettingsView() {
                 >
                   結果・PDF
                 </button>
-                <button type="button" onClick={() => deleteEvent(ev.id)} className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => deleteEvent(ev.id)}
+                  className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer"
+                >
                   <i className="fa-solid fa-trash text-xs"></i>
                 </button>
               </div>
@@ -278,13 +344,24 @@ export function SettingsView() {
         })}
       </section>
 
-      <EventResultModal event={selectedEvent} onClose={() => setSelectedEventId(null)} onSave={updateEvent} />
+      <EventResultModal
+        event={selectedEvent}
+        onClose={() => setSelectedEventId(null)}
+        onSave={updateEvent}
+      />
 
       <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3">
         <h2 className="text-sm font-black">データバックアップ</h2>
-        <p className="text-[11px] text-slate-500">教材・イベント・宿題・タスク・学習ログ・設定を JSON 形式で保存・復元できます。</p>
+        <p className="text-[11px] text-slate-500">
+          教材・イベント・宿題・タスク・学習ログ・設定を JSON
+          形式で保存・復元できます。
+        </p>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={handleExport} className="py-2 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
+          <button
+            type="button"
+            onClick={handleExport}
+            className="py-2 px-3 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+          >
             JSON エクスポート
           </button>
           <button
@@ -295,11 +372,19 @@ export function SettingsView() {
             JSON インポート
           </button>
         </div>
-        <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportFile} className="hidden" />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json"
+          onChange={handleImportFile}
+          className="hidden"
+        />
         {backupMessage && (
           <p
             className={`text-xs font-bold px-3 py-2 rounded-xl ${
-              backupMessage.kind === "success" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+              backupMessage.kind === "success"
+                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
             }`}
           >
             {backupMessage.text}
@@ -309,7 +394,10 @@ export function SettingsView() {
 
       <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3">
         <h2 className="text-sm font-black">タゲ友ログの取り込み</h2>
-        <p className="text-[11px] text-slate-500">タゲ友から書き出した JSON ファイルを選択するか、JSON テキストを貼り付けて学習ログを重複なく追加できます。</p>
+        <p className="text-[11px] text-slate-500">
+          タゲ友から書き出した JSON ファイルを選択するか、JSON
+          テキストを貼り付けて学習ログを重複なく追加できます。
+        </p>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -318,7 +406,13 @@ export function SettingsView() {
           >
             JSON ファイルを選択
           </button>
-          <input ref={tagetomoFileRef} type="file" accept=".json" onChange={handleTagetomoFile} className="hidden" />
+          <input
+            ref={tagetomoFileRef}
+            type="file"
+            accept=".json"
+            onChange={handleTagetomoFile}
+            className="hidden"
+          />
           {tagetomoText && (
             <button
               type="button"
@@ -343,7 +437,9 @@ export function SettingsView() {
         {tagetomoPreview && (
           <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-500/10">
             <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-              {tagetomoPreview.length > 0 ? `新規取り込み対象: ${tagetomoPreview.length}件` : "新規で取り込めるログはありません（重複または0件）"}
+              {tagetomoPreview.length > 0
+                ? `新規取り込み対象: ${tagetomoPreview.length}件`
+                : "新規で取り込めるログはありません（重複または0件）"}
             </span>
             <button
               type="button"
@@ -358,7 +454,9 @@ export function SettingsView() {
         {tagetomoMessage && (
           <p
             className={`text-xs font-bold px-3 py-2 rounded-xl ${
-              tagetomoMessage.kind === "success" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+              tagetomoMessage.kind === "success"
+                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
             }`}
           >
             {tagetomoMessage.text}

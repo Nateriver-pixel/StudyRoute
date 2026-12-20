@@ -1,4 +1,10 @@
-import type { Material, MaterialUnit, StudyLog, StudyTask, Subject } from "../types/schemas";
+import type {
+  Material,
+  MaterialUnit,
+  StudyLog,
+  StudyTask,
+  Subject,
+} from "../types/schemas";
 
 export interface WeeklyStudyPoint {
   date: string;
@@ -49,7 +55,8 @@ const parseDateKey = (dateKey: string): Date => {
   return new Date(y, (m || 1) - 1, d || 1);
 };
 
-const formatDateKey = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const formatDateKey = (date: Date): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
 export function getTodayKey(): string {
   return formatDateKey(new Date());
@@ -64,10 +71,16 @@ function addDays(dateKey: string, delta: number): string {
 /**
  * 直近7日間（todayKey を含む）の日付ごとの合計学習時間（分）を古い順で返す。
  */
-export function getWeeklyStudyMinutes(logs: StudyLog[], todayKey: string = getTodayKey()): WeeklyStudyPoint[] {
+export function getWeeklyStudyMinutes(
+  logs: StudyLog[],
+  todayKey: string = getTodayKey(),
+): WeeklyStudyPoint[] {
   const secByDate = new Map<string, number>();
   for (const log of logs) {
-    secByDate.set(log.date, (secByDate.get(log.date) ?? 0) + Math.max(0, log.durationSec));
+    secByDate.set(
+      log.date,
+      (secByDate.get(log.date) ?? 0) + Math.max(0, log.durationSec),
+    );
   }
 
   const points: WeeklyStudyPoint[] = [];
@@ -88,13 +101,20 @@ export function getWeeklyStudyMinutes(logs: StudyLog[], todayKey: string = getTo
 /**
  * 科目別の合計学習時間（分）・実数比率・表示用割合（%）を返す。
  */
-export function getSubjectBreakdown(logs: StudyLog[], days = 7, todayKey: string = getTodayKey()): SubjectBreakdownItem[] {
+export function getSubjectBreakdown(
+  logs: StudyLog[],
+  days = 7,
+  todayKey: string = getTodayKey(),
+): SubjectBreakdownItem[] {
   const startKey = days > 0 ? addDays(todayKey, -(days - 1)) : "";
   const secBySubject = new Map<Subject, number>();
 
   for (const log of logs) {
     if (days > 0 && (log.date < startKey || log.date > todayKey)) continue;
-    secBySubject.set(log.subject, (secBySubject.get(log.subject) ?? 0) + Math.max(0, log.durationSec));
+    secBySubject.set(
+      log.subject,
+      (secBySubject.get(log.subject) ?? 0) + Math.max(0, log.durationSec),
+    );
   }
 
   const entries: { subject: Subject; minutes: number }[] = [];
@@ -128,10 +148,16 @@ export function getSubjectBreakdown(logs: StudyLog[], days = 7, todayKey: string
 /**
  * 今日または昨日を起点に、1分（60秒）以上の学習ログがある連続日数と過去最長連続日数を計算する。
  */
-export function getStudyStreak(logs: StudyLog[], todayKey: string = getTodayKey()): StudyStreakResult {
+export function getStudyStreak(
+  logs: StudyLog[],
+  todayKey: string = getTodayKey(),
+): StudyStreakResult {
   const secByDate = new Map<string, number>();
   for (const log of logs) {
-    secByDate.set(log.date, (secByDate.get(log.date) ?? 0) + Math.max(0, log.durationSec));
+    secByDate.set(
+      log.date,
+      (secByDate.get(log.date) ?? 0) + Math.max(0, log.durationSec),
+    );
   }
 
   const activeDates = new Set<string>();
@@ -148,7 +174,11 @@ export function getStudyStreak(logs: StudyLog[], todayKey: string = getTodayKey(
   // currentStreak: 今日が学習日なら今日、そうでなければ昨日を起点にする
   let currentStreak = 0;
   const yesterdayKey = addDays(todayKey, -1);
-  let cursor = activeDates.has(todayKey) ? todayKey : activeDates.has(yesterdayKey) ? yesterdayKey : null;
+  let cursor = activeDates.has(todayKey)
+    ? todayKey
+    : activeDates.has(yesterdayKey)
+      ? yesterdayKey
+      : null;
 
   while (cursor && activeDates.has(cursor)) {
     currentStreak += 1;
@@ -177,7 +207,9 @@ export function getStudyStreak(logs: StudyLog[], todayKey: string = getTodayKey(
 /**
  * 各教材の進捗率（0〜100%）と残り量を返す。
  */
-export function getMaterialProgressList(materials: Material[]): MaterialProgressItem[] {
+export function getMaterialProgressList(
+  materials: Material[],
+): MaterialProgressItem[] {
   return materials.map((m) => {
     const total = Math.max(1, m.totalAmount);
     const completed = Math.max(0, m.completedAmount);
@@ -207,7 +239,12 @@ export interface WeeklyReviewSummary {
 /**
  * 直近7日間（todayKey を含む）の週次振り返りサマリーを算出して返す純粋関数。
  */
-export function getWeeklyReviewSummary(logs: StudyLog[], tasks: StudyTask[], materials: Material[], todayKey: string = getTodayKey()): WeeklyReviewSummary {
+export function getWeeklyReviewSummary(
+  logs: StudyLog[],
+  tasks: StudyTask[],
+  materials: Material[],
+  todayKey: string = getTodayKey(),
+): WeeklyReviewSummary {
   const startKey = addDays(todayKey, -6);
 
   let totalSec = 0;
@@ -224,7 +261,10 @@ export function getWeeklyReviewSummary(logs: StudyLog[], tasks: StudyTask[], mat
     if (task.isCompleted) completedTaskCount += 1;
   }
 
-  const completionRate = totalTaskCount === 0 ? 0 : Math.min(100, Math.round((completedTaskCount / totalTaskCount) * 100));
+  const completionRate =
+    totalTaskCount === 0
+      ? 0
+      : Math.min(100, Math.round((completedTaskCount / totalTaskCount) * 100));
 
   let needsReviewCount = 0;
   for (const mat of materials) {

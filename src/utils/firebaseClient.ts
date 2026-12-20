@@ -1,6 +1,23 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
-import { getFirestore, doc, getDoc, setDoc, collection, getDocs, query, orderBy, limit } from "firebase/firestore";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+} from "firebase/auth";
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  collection,
+  getDocs,
+  query,
+  orderBy,
+  limit,
+} from "firebase/firestore";
 
 const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
 const authDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN;
@@ -9,7 +26,9 @@ const storageBucket = import.meta.env.VITE_FIREBASE_STORAGE_BUCKET;
 const messagingSenderId = import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID;
 const appId = import.meta.env.VITE_FIREBASE_APP_ID;
 
-export const isFirebaseConfigured: boolean = Boolean(apiKey && authDomain && projectId && appId);
+export const isFirebaseConfigured: boolean = Boolean(
+  apiKey && authDomain && projectId && appId,
+);
 
 const app = isFirebaseConfigured
   ? getApps().length > 0
@@ -45,7 +64,9 @@ export interface FirebaseUser {
 
 export async function loginWithGoogle(): Promise<FirebaseUser> {
   if (!auth) {
-    throw new Error("Firebaseが設定されていません。環境変数（VITE_FIREBASE_*）を確認してください。");
+    throw new Error(
+      "Firebaseが設定されていません。環境変数（VITE_FIREBASE_*）を確認してください。",
+    );
   }
   const cred = await signInWithPopup(auth, googleProvider);
   const u = cred.user;
@@ -57,7 +78,10 @@ export async function loginWithGoogle(): Promise<FirebaseUser> {
   };
 }
 
-export async function loginWithEmail(email: string, pass: string): Promise<FirebaseUser> {
+export async function loginWithEmail(
+  email: string,
+  pass: string,
+): Promise<FirebaseUser> {
   if (!auth) {
     throw new Error("Firebaseが設定されていません。");
   }
@@ -76,7 +100,9 @@ export async function logoutFirebase(): Promise<void> {
   await signOut(auth);
 }
 
-export function subscribeAuthState(callback: (user: FirebaseUser | null) => void): () => void {
+export function subscribeAuthState(
+  callback: (user: FirebaseUser | null) => void,
+): () => void {
   if (!auth) {
     callback(null);
     return () => {};
@@ -95,23 +121,42 @@ export function subscribeAuthState(callback: (user: FirebaseUser | null) => void
   });
 }
 
-export async function syncStateToCloud<T extends Record<string, unknown> = Record<string, unknown>>(uid: string, state: Partial<T>): Promise<boolean> {
+export async function syncStateToCloud<
+  T extends Record<string, unknown> = Record<string, unknown>,
+>(uid: string, state: Partial<T>): Promise<boolean> {
   if (!db) return false;
-  await setDoc(doc(db, "users", uid), { ...state, updatedAt: Date.now() }, { merge: true });
+  await setDoc(
+    doc(db, "users", uid),
+    { ...state, updatedAt: Date.now() },
+    { merge: true },
+  );
   return true;
 }
 
-export async function fetchStateFromCloud<T extends Record<string, unknown> = Record<string, unknown>>(uid: string): Promise<Partial<T> | null> {
+export async function fetchStateFromCloud<
+  T extends Record<string, unknown> = Record<string, unknown>,
+>(uid: string): Promise<Partial<T> | null> {
   if (!db) return null;
   const snap = await getDoc(doc(db, "users", uid));
   if (!snap.exists()) return null;
   return snap.data() as Partial<T>;
 }
 
-export async function fetchRankings(type: "weekly" | "total" | "sa"): Promise<RankingEntry[]> {
+export async function fetchRankings(
+  type: "weekly" | "total" | "sa",
+): Promise<RankingEntry[]> {
   if (!db) return [];
-  const field = type === "weekly" ? "weeklyScore" : type === "sa" ? "saBestScore" : "totalScore";
-  const q = query(collection(db, "rankings"), orderBy(field, "desc"), limit(50));
+  const field =
+    type === "weekly"
+      ? "weeklyScore"
+      : type === "sa"
+        ? "saBestScore"
+        : "totalScore";
+  const q = query(
+    collection(db, "rankings"),
+    orderBy(field, "desc"),
+    limit(50),
+  );
   const snap = await getDocs(q);
   return snap.docs.map((d, i) => {
     const data = d.data();
@@ -125,10 +170,17 @@ export async function fetchRankings(type: "weekly" | "total" | "sa"): Promise<Ra
   });
 }
 
-export async function saveWordAiCacheToCloud(docId: string, data: Record<string, unknown>): Promise<boolean> {
+export async function saveWordAiCacheToCloud(
+  docId: string,
+  data: Record<string, unknown>,
+): Promise<boolean> {
   if (!db) return false;
   try {
-    await setDoc(doc(db, "word_ai_cache", docId), { ...data, updatedAt: Date.now() }, { merge: true });
+    await setDoc(
+      doc(db, "word_ai_cache", docId),
+      { ...data, updatedAt: Date.now() },
+      { merge: true },
+    );
     return true;
   } catch (err) {
     console.warn("Firestore word_ai_cache write error:", err);
@@ -136,7 +188,9 @@ export async function saveWordAiCacheToCloud(docId: string, data: Record<string,
   }
 }
 
-export async function getWordAiCacheFromCloud(docId: string): Promise<Record<string, unknown> | null> {
+export async function getWordAiCacheFromCloud(
+  docId: string,
+): Promise<Record<string, unknown> | null> {
   if (!db) return null;
   try {
     const snap = await getDoc(doc(db, "word_ai_cache", docId));

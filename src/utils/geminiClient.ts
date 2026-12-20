@@ -26,7 +26,10 @@ export interface CallGeminiOptions {
  * 既存のエンドポイント `/api/gemini`（または環境変数 `VITE_GEMINI_API_URL`）へ POST でプロンプトを送り、
  * テキストを受け取る汎用ラッパー関数。
  */
-export async function callGeminiBackend(prompt: string, options?: CallGeminiOptions): Promise<string> {
+export async function callGeminiBackend(
+  prompt: string,
+  options?: CallGeminiOptions,
+): Promise<string> {
   const endpoint = import.meta.env.VITE_GEMINI_API_URL || "/api/gemini";
 
   const payload: Record<string, unknown> = { prompt };
@@ -48,7 +51,9 @@ export async function callGeminiBackend(prompt: string, options?: CallGeminiOpti
 
     if (!response.ok) {
       const errBody = await response.text().catch(() => "");
-      throw new Error(`サーバーエラー (ステータス: ${response.status}) ${errBody}`);
+      throw new Error(
+        `サーバーエラー (ステータス: ${response.status}) ${errBody}`,
+      );
     }
 
     const data = await response.json();
@@ -76,7 +81,10 @@ export async function callGeminiBackend(prompt: string, options?: CallGeminiOpti
   } catch (err: unknown) {
     console.error("Gemini API 呼び出しエラー:", err);
     const message = err instanceof Error ? err.message : String(err);
-    if (message.includes("Failed to fetch") || message.includes("NetworkError")) {
+    if (
+      message.includes("Failed to fetch") ||
+      message.includes("NetworkError")
+    ) {
       return "【接続エラー】Gemini APIエンドポイントに接続できませんでした。ネットワーク環境またはAPI設定（/api/gemini）をご確認ください。";
     }
     return `【エラー】AIの応答取得に失敗しました: ${message}`;
