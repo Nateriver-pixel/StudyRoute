@@ -255,7 +255,9 @@ export function generateStudyPlan(
   }
 
   for (const mat of materials) {
-    const examSections = mat.sections.filter((s) => s.isExamScope);
+    const examSections = mat.sections.filter(
+      (s) => s.isExamScope || s.isMiniGoal,
+    );
     if (examSections.length > 0) {
       for (const sec of examSections) {
         if (
@@ -265,13 +267,18 @@ export function generateStudyPlan(
           sec.understanding !== "shaky"
         )
           continue;
+        const isMiniGoalOnly = !sec.isExamScope && Boolean(sec.isMiniGoal);
         const secEventIds =
           sec.eventIds.length > 0 ? sec.eventIds : mat.eventIds;
         const nearestEvent = secEventIds
           .map((id) => eventMap.get(id))
           .filter((e): e is StudyEvent => Boolean(e))
           .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
-        const deadlineKey = nearestEvent?.targetDate ?? defaultDeadline;
+        const deadlineKey = isMiniGoalOnly
+          ? sec.miniGoalTargetDate?.trim() ||
+            nearestEvent?.targetDate ||
+            defaultDeadline
+          : (nearestEvent?.targetDate ?? defaultDeadline);
         const effectivePriority = nearestEvent?.manualPriority ?? mat.priority;
         const rangeLabel =
           sec.rangeText?.trim() ||
@@ -285,7 +292,9 @@ export function generateStudyPlan(
             ? Math.round(sec.estimatedMinutes)
             : DEFAULT_SECTION_MINUTES;
         const daysUntilDeadline = Math.max(0, diffDays(todayKey, deadlineKey));
-        const eventPriority = resolveEventPriority(nearestEvent);
+        const eventPriority = isMiniGoalOnly
+          ? EVENT_PRIORITY.COMMON_TEST
+          : resolveEventPriority(nearestEvent);
         const examPhaseRank = resolveExamPhaseRank(mat.subjectName ?? mat.name);
         const understandingRank = resolveUnderstandingRank(sec.understanding);
 
