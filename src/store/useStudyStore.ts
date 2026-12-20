@@ -24,6 +24,20 @@ export type ThemeMode = "light" | "dark";
 export type ProfileName = "regular" | "vacation";
 export type WeekdayKey = keyof DayCapacity["weekdayMinutes"];
 
+export const FrameworkHistoryEntrySchema = z.object({
+  id: z.string(),
+  createdAt: z.string(),
+  userPrompt: z.string(),
+  adviceMarkdown: z.string(),
+  suggestedEventsCount: z.number().optional(),
+  suggestedHomeworksCount: z.number().optional(),
+  suggestedMiniGoalsCount: z.number().optional(),
+});
+
+export type FrameworkHistoryEntry = z.infer<typeof FrameworkHistoryEntrySchema>;
+
+const MAX_FRAMEWORK_HISTORY = 10;
+
 const BackupPayloadSchema = z.object({
   materials: z.array(MaterialSchema),
   events: z.array(StudyEventSchema),
@@ -39,6 +53,7 @@ const BackupPayloadSchema = z.object({
   planMode: z.enum(["minimum", "balanced"]),
   theme: z.enum(["light", "dark"]),
   showMajorGoalCountdown: z.boolean().optional(),
+  frameworkHistory: z.array(FrameworkHistoryEntrySchema).optional(),
 });
 
 export type ImportBackupResult = { ok: true } | { ok: false; error: string };
@@ -88,6 +103,7 @@ export interface StudyStoreState {
   planMode: PlanMode;
   theme: ThemeMode;
   showMajorGoalCountdown: boolean;
+  frameworkHistory: FrameworkHistoryEntry[];
 
   addMaterial: (input: Omit<Material, "id" | "updatedAt">) => string;
   updateMaterial: (id: string, patch: Partial<Omit<Material, "id">>) => void;
@@ -148,6 +164,12 @@ export interface StudyStoreState {
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setShowMajorGoalCountdown: (show: boolean) => void;
+  addFrameworkHistory: (
+    entry: Omit<FrameworkHistoryEntry, "id" | "createdAt"> & {
+      createdAt?: string;
+    },
+  ) => void;
+  deleteFrameworkHistory: (id: string) => void;
   importBackupData: (data: unknown) => ImportBackupResult;
 }
 
@@ -168,6 +190,7 @@ export const useStudyStore = create<StudyStoreState>()(
       planMode: "balanced",
       theme: "dark",
       showMajorGoalCountdown: true,
+      frameworkHistory: [],
 
       addMaterial: (input) => {
         const id = genId("mat");
@@ -394,6 +417,30 @@ export const useStudyStore = create<StudyStoreState>()(
         set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
       setShowMajorGoalCountdown: (showMajorGoalCountdown) =>
         set({ showMajorGoalCountdown }),
+      addFrameworkHistory: (entry) =>
+        set((s) => {
+          const d = new Date();
+          const defaultCreatedAt = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+          const nextEntry: FrameworkHistoryEntry = {
+            id: genId("fwh"),
+            createdAt: entry.createdAt ?? defaultCreatedAt,
+            userPrompt: entry.userPrompt,
+            adviceMarkdown: entry.adviceMarkdown,
+            suggestedEventsCount: entry.suggestedEventsCount,
+            suggestedHomeworksCount: entry.suggestedHomeworksCount,
+            suggestedMiniGoalsCount: entry.suggestedMiniGoalsCount,
+          };
+          return {
+            frameworkHistory: [nextEntry, ...s.frameworkHistory].slice(
+              0,
+              MAX_FRAMEWORK_HISTORY,
+            ),
+          };
+        }),
+      deleteFrameworkHistory: (id) =>
+        set((s) => ({
+          frameworkHistory: s.frameworkHistory.filter((h) => h.id !== id),
+        })),
       importBackupData: (data) => {
         const parsed = BackupPayloadSchema.safeParse(data);
         if (!parsed.success) {
@@ -415,6 +462,10 @@ export const useStudyStore = create<StudyStoreState>()(
           capacityProfiles: parsed.data.capacityProfiles,
           planMode: parsed.data.planMode,
           theme: parsed.data.theme,
+          frameworkHistory: (parsed.data.frameworkHistory ?? []).slice(
+            0,
+            MAX_FRAMEWORK_HISTORY,
+          ),
         });
         return { ok: true };
       },

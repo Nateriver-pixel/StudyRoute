@@ -75,6 +75,9 @@ export function AiConsultView() {
     addHomework,
     addMaterial,
     addMaterialSection,
+    frameworkHistory,
+    addFrameworkHistory,
+    deleteFrameworkHistory,
   } = useStudyStore();
   const [tab, setTab] = useState<ConsultTab>("reroute");
   const [input, setInput] = useState("");
@@ -95,6 +98,9 @@ export function AiConsultView() {
   const [selectedEvents, setSelectedEvents] = useState<boolean[]>([]);
   const [selectedHomeworks, setSelectedHomeworks] = useState<boolean[]>([]);
   const [selectedMiniGoals, setSelectedMiniGoals] = useState<boolean[]>([]);
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<
+    Record<string, boolean>
+  >({});
 
   const todayKey = getTodayKey();
   const capacity = capacityProfiles[activeProfile];
@@ -201,6 +207,13 @@ export function AiConsultView() {
         homeworks,
       });
       setFwResult(res);
+      addFrameworkHistory({
+        userPrompt: trimmed,
+        adviceMarkdown: res.adviceMarkdown,
+        suggestedEventsCount: res.suggestedEvents.length,
+        suggestedHomeworksCount: res.suggestedHomeworks.length,
+        suggestedMiniGoalsCount: res.suggestedMiniGoals.length,
+      });
       setSelectedEvents(
         res.suggestedEvents.map(
           (e) => !existingEventTitles.has(normalizeTitle(e.title)),
@@ -834,6 +847,98 @@ export function AiConsultView() {
           {!fwLoading && !fwResult && (
             <div className="flex-1 flex items-center justify-center text-xs text-slate-400 text-center py-6">
               現在のイベント・宿題・教材・ミニ目標を踏まえて、学習計画の骨組みと新規登録候補を提案します。
+            </div>
+          )}
+
+          {frameworkHistory.length > 0 && (
+            <div className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-black text-slate-700 dark:text-slate-200">
+                  過去の相談履歴（{frameworkHistory.length}件）
+                </h3>
+                <span className="text-[10px] font-bold text-slate-400">
+                  最新10件まで保存
+                </span>
+              </div>
+              <div className="space-y-2">
+                {frameworkHistory.map((entry) => {
+                  const isOpen = Boolean(expandedHistoryIds[entry.id]);
+                  const firstLine =
+                    entry.userPrompt
+                      .split(/\r?\n/)
+                      .map((line) => line.trim())
+                      .find(Boolean) ?? "";
+                  const hasCounts =
+                    (entry.suggestedEventsCount ?? 0) > 0 ||
+                    (entry.suggestedHomeworksCount ?? 0) > 0 ||
+                    (entry.suggestedMiniGoalsCount ?? 0) > 0;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 overflow-hidden"
+                    >
+                      <div className="flex items-center gap-2 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedHistoryIds((prev) => ({
+                              ...prev,
+                              [entry.id]: !prev[entry.id],
+                            }))
+                          }
+                          aria-expanded={isOpen}
+                          className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                        >
+                          <i
+                            className={`fa-solid fa-chevron-${isOpen ? "down" : "right"} text-[10px] text-slate-400 shrink-0`}
+                          ></i>
+                          <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
+                            {entry.createdAt}
+                          </span>
+                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                            {firstLine}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteFrameworkHistory(entry.id)}
+                          className="px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] font-bold shrink-0 cursor-pointer"
+                        >
+                          削除
+                        </button>
+                      </div>
+                      {isOpen && (
+                        <div className="px-3 pb-3 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-black text-slate-500">
+                              相談内容
+                            </div>
+                            <p className="text-xs whitespace-pre-wrap text-slate-700 dark:text-slate-200 bg-white dark:bg-[#121622] rounded-lg px-2.5 py-2 border border-slate-200 dark:border-slate-800">
+                              {entry.userPrompt}
+                            </p>
+                          </div>
+                          {hasCounts && (
+                            <div className="text-[10px] font-bold text-slate-500">
+                              登録候補: イベント{" "}
+                              {entry.suggestedEventsCount ?? 0}件 / 宿題{" "}
+                              {entry.suggestedHomeworksCount ?? 0}件 / ミニ目標{" "}
+                              {entry.suggestedMiniGoalsCount ?? 0}件
+                            </div>
+                          )}
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
+                              AIアドバイス
+                            </div>
+                            <div className="bg-white dark:bg-[#121622] rounded-lg px-3 py-2.5 border border-slate-200 dark:border-slate-800">
+                              <SimpleMarkdown content={entry.adviceMarkdown} />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </>
