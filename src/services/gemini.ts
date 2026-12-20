@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
+  StudyFrameworkResultSchema,
   StudyTaskSchema,
   SubjectSchema,
   type DayCapacity,
   type Homework,
   type Material,
   type StudyEvent,
+  type StudyFrameworkResult,
   type StudyTask,
 } from "../types/schemas";
 import type { PlanMode } from "../store/useStudyStore";
@@ -322,6 +324,121 @@ export async function consultAiPlan(
     throw new Error(
       "AI提案データの形式が正しくありませんでした。もう一度お試しください。",
     );
+  }
+  return result.data;
+}
+
+export interface ConsultStudyFrameworkInput {
+  prompt: string;
+  todayKey: string;
+  events: StudyEvent[];
+  materials: Material[];
+  homeworks: Homework[];
+}
+
+/**
+ * 学習の骨組み作成（相談）を行い、Markdownアドバイスと新規登録候補を返す。
+ * JSONパースやZod検証に失敗しても画面を落とさず、生テキストを adviceMarkdown として返す。
+ */
+export async function consultStudyFramework(
+  input: ConsultStudyFrameworkInput,
+): Promise<StudyFrameworkResult> {
+  const { prompt, todayKey, events, materials, homeworks } = input;
+
+  const eventSummaries = events
+    .filter((e) => !e.isArchived)
+    .slice(0, 30)
+    .map((e) => ({
+      title: e.title,
+      targetDate: e.targetDate,
+      type: e.type,
+    }));
+
+  const homeworkSummaries = homeworks
+    .filter((h) => !h.isDone)
+    .slice(0, 30)
+    .map((h) => ({
+      title: h.title,
+      subject: h.subject,
+      dueDate: h.dueDate,
+      rangeText: h.rangeText,
+    }));
+
+  const materialSummaries = materials.slice(0, 30).map((m) => ({
+    name: m.name,
+    subject: m.subject,
+    remaining: Math.max(0, m.totalAmount - m.completedAmount),
+    unit: m.unit,
+    priority: m.priority,
+  }));
+
+  const miniGoalSummaries = materials.flatMap((m) =>
+    m.sections
+      .filter((s) => s.isMiniGoal)
+      .map((s) => ({
+        title: s.title,
+        subject: m.subject,
+        materialName: m.name,
+        targetDate: s.miniGoalTargetDate,
+        eventId: s.miniGoalEventId,
+      })),
+  );
+
+  const fullPrompt = [
+    "あなたは学習管理アプリ StudyRoute の学習戦略コンサルタントです。",
+    "ユーザーの相談内容と現在の登録済みデータをもとに、学習計画の骨組み（フェーズ分け・時間割・優先度・削る基準など）をアドバイスし、新規追加すべき候補を JSON で返してください。",
+    `今日の日付: ${todayKey}`,
+    "",
+    "【現在の登録済みデータ（重複禁止）】",
+    `登録済みイベント: ${JSON.stringify(eventSummaries)}`,
+    `未完了の宿題: ${JSON.stringify(homeworkSummaries)}`,
+    `登録済み教材: ${JSON.stringify(materialSummaries)}`,
+    `登録済みミニ目標: ${JSON.stringify(miniGoalSummaries)}`,
+    "",
+    `ユーザーの相談（自由入力）:\n${prompt}`,
+    "",
+    "【出力ルール（厳守）】",
+    "- 説明文やマークダウンのコードフェンス（```json ... ```）は付けず、JSON オブジェクトのみを返してください。",
+    "- 既に登録済みのイベント・宿題・ミニ目標と重複する項目（同じtitle等）は、suggested* 配列に絶対に含めないでください。",
+    "- 必ず以下のキーを含めてください：",
+    '  - "adviceMarkdown": フェーズ分け・時間割・優先度・削る基準などをまとめた読みやすい Markdown テキスト',
+    '  - "suggestedEvents": 新規イベント候補の配列（各要素: { "title": string, "targetDate": "YYYY-MM-DD", "type"?: "exam"|"mock"|"eiken"|"vacation_end"|"admission"|"other" }）',
+    '  - "suggestedHomeworks": 新規宿題候補の配列（各要素: { "title": string, "subject": "english"|"math"|"japanese"|"science"|"social"|"info"|"other", "dueDate": "YYYY-MM-DD", "rangeText"?: string, "estimatedMinutes"?: number }）',
+    '  - "suggestedMiniGoals": 新規ミニ目標候補の配列（各要素: { "title": string, "subject"?: string, "targetDate"?: "YYYY-MM-DD", "eventTitle"?: string, "note"?: string }）',
+    "- 新規候補がない配列は [] を返してください。",
+  ].join("\n");
+
+  const raw = await callGeminiBackend(fullPrompt);
+  assertAiResponseOk(raw);
+
+  const fallback = (): StudyFrameworkResult => ({
+    adviceMarkdown: raw.trim() || "AIからの応答が空でした。",
+    suggestedEvents: [],
+    suggestedHomeworks: [],
+    suggestedMiniGoals: [],
+  });
+
+  const cleaned = cleanCodeFence(raw);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      try {
+        parsed = JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return fallback();
+      }
+    } else {
+      return fallback();
+    }
+  }
+
+  const result = StudyFrameworkResultSchema.safeParse(parsed);
+  if (!result.success) {
+    return fallback();
   }
   return result.data;
 }

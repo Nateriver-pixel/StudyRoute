@@ -168,3 +168,36 @@ export const DayCapacitySchema = z.object({
     .default(["sun"]),
 });
 export type DayCapacity = z.infer<typeof DayCapacitySchema>;
+
+export const SuggestedEventSchema = z.object({
+  title: z.string().min(1),
+  targetDate: z.string().min(1),
+  type: z.string().optional(),
+});
+export type SuggestedEvent = z.infer<typeof SuggestedEventSchema>;
+
+export const SuggestedHomeworkSchema = z.object({
+  title: z.string().min(1),
+  subject: z.string().default("other"),
+  dueDate: z.string().min(1),
+  rangeText: z.string().optional(),
+  estimatedMinutes: z.number().finite().positive().optional(),
+});
+export type SuggestedHomework = z.infer<typeof SuggestedHomeworkSchema>;
+
+export const SuggestedMiniGoalSchema = z.object({
+  title: z.string().min(1),
+  subject: z.string().optional(),
+  targetDate: z.string().optional(),
+  eventTitle: z.string().optional(),
+  note: z.string().optional(),
+});
+export type SuggestedMiniGoal = z.infer<typeof SuggestedMiniGoalSchema>;
+
+export const StudyFrameworkResultSchema = z.object({
+  adviceMarkdown: z.string(),
+  suggestedEvents: z.array(SuggestedEventSchema).default([]),
+  suggestedHomeworks: z.array(SuggestedHomeworkSchema).default([]),
+  suggestedMiniGoals: z.array(SuggestedMiniGoalSchema).default([]),
+});
+export type StudyFrameworkResult = z.infer<typeof StudyFrameworkResultSchema>;

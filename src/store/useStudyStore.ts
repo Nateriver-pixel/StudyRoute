@@ -89,7 +89,7 @@ export interface StudyStoreState {
   theme: ThemeMode;
   showMajorGoalCountdown: boolean;
 
-  addMaterial: (input: Omit<Material, "id" | "updatedAt">) => void;
+  addMaterial: (input: Omit<Material, "id" | "updatedAt">) => string;
   updateMaterial: (id: string, patch: Partial<Omit<Material, "id">>) => void;
   deleteMaterial: (id: string) => void;
   addMaterialSection: (
@@ -169,13 +169,13 @@ export const useStudyStore = create<StudyStoreState>()(
       theme: "dark",
       showMajorGoalCountdown: true,
 
-      addMaterial: (input) =>
+      addMaterial: (input) => {
+        const id = genId("mat");
         set((s) => ({
-          materials: [
-            ...s.materials,
-            { ...input, id: genId("mat"), updatedAt: Date.now() },
-          ],
-        })),
+          materials: [...s.materials, { ...input, id, updatedAt: Date.now() }],
+        }));
+        return id;
+      },
       updateMaterial: (id, patch) =>
         set((s) => ({
           materials: s.materials.map((m) =>
