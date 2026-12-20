@@ -1,7 +1,15 @@
 import type { DayCapacity, StudyTask } from "../types/schemas";
 import type { WeekdayKey } from "../store/useStudyStore";
 
-export const WEEKDAY_KEYS: WeekdayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+export const WEEKDAY_KEYS: WeekdayKey[] = [
+  "sun",
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+];
 export const DAY_MS = 86_400_000;
 export const MAX_CHUNK_MINUTES = 60;
 
@@ -23,14 +31,19 @@ export function addDays(key: string, days: number): string {
 }
 
 export function diffDays(fromKey: string, toKey: string): number {
-  return Math.round((parseDateKey(toKey).getTime() - parseDateKey(fromKey).getTime()) / DAY_MS);
+  return Math.round(
+    (parseDateKey(toKey).getTime() - parseDateKey(fromKey).getTime()) / DAY_MS,
+  );
 }
 
 export function getWeekdayKey(dateKey: string): WeekdayKey {
   return WEEKDAY_KEYS[parseDateKey(dateKey).getDay()];
 }
 
-export function getRawDayCapacity(capacity: DayCapacity, dateKey: string): number {
+export function getRawDayCapacity(
+  capacity: DayCapacity,
+  dateKey: string,
+): number {
   const override = capacity.overrides[dateKey];
   if (typeof override === "number") return Math.max(0, override);
   return Math.max(0, capacity.weekdayMinutes[getWeekdayKey(dateKey)] ?? 0);
@@ -41,7 +54,11 @@ export function getRawDayCapacity(capacity: DayCapacity, dateKey: string): numbe
  * minimum: 3日前 / balanced: 7日前
  * todayKey より前の場合は todayKey〜締切当日の範囲に丸める。
  */
-export function resolveTargetEndKey(deadlineKey: string, todayKey: string, bufferDays: number): string {
+export function resolveTargetEndKey(
+  deadlineKey: string,
+  todayKey: string,
+  bufferDays: number,
+): string {
   const clampedDeadline = deadlineKey < todayKey ? todayKey : deadlineKey;
   const idealEnd = addDays(clampedDeadline, -bufferDays);
   if (idealEnd < todayKey) return todayKey;
@@ -169,7 +186,8 @@ export function allocateStudyPlanSlots(
         itemSlots.push({
           date: d,
           minutes: alloc,
-          isBufferSlot: asBuf || capacity.bufferWeekdays.includes(getWeekdayKey(d)),
+          isBufferSlot:
+            asBuf || capacity.bufferWeekdays.includes(getWeekdayKey(d)),
           order: slotOrder++,
         });
 
@@ -202,7 +220,10 @@ export function allocateStudyPlanSlots(
 
     // Phase 3: 理想終了日翌日〜締切当日
     if (left > 0 && item.deadlineKey > item.targetEndKey) {
-      allocate(getDateRange(addDays(item.targetEndKey, 1), item.deadlineKey), false);
+      allocate(
+        getDateRange(addDays(item.targetEndKey, 1), item.deadlineKey),
+        false,
+      );
     }
 
     // 確定したスロットを日付昇順（同日の場合は生成順）にソート
@@ -213,7 +234,10 @@ export function allocateStudyPlanSlots(
     });
 
     const allocatedMinutes = itemSlots.reduce((sum, s) => sum + s.minutes, 0);
-    const unallocatedMinutes = Math.max(0, item.totalMinutes - allocatedMinutes);
+    const unallocatedMinutes = Math.max(
+      0,
+      item.totalMinutes - allocatedMinutes,
+    );
 
     // ユニットの割り当てと溢れ分の分離
     const itemUnits = item.units ?? [];
@@ -223,7 +247,12 @@ export function allocateStudyPlanSlots(
       // 確保できた時間比率に応じて消化可能なユニット数を決定
       const allocableUnitsCount =
         item.totalMinutes > 0
-          ? Math.min(itemUnits.length, Math.round((itemUnits.length * allocatedMinutes) / item.totalMinutes))
+          ? Math.min(
+              itemUnits.length,
+              Math.round(
+                (itemUnits.length * allocatedMinutes) / item.totalMinutes,
+              ),
+            )
           : 0;
 
       const allocatedUnits = itemUnits.slice(0, allocableUnitsCount);
@@ -242,10 +271,15 @@ export function allocateStudyPlanSlots(
             ? allocatedUnits.length
             : Math.min(
                 allocatedUnits.length,
-                Math.round((allocatedUnits.length * cumMinutes) / allocatedMinutes),
+                Math.round(
+                  (allocatedUnits.length * cumMinutes) / allocatedMinutes,
+                ),
               );
 
-        const slice = allocatedUnits.slice(startIdx, Math.max(startIdx, endIdx));
+        const slice = allocatedUnits.slice(
+          startIdx,
+          Math.max(startIdx, endIdx),
+        );
         startIdx = Math.max(startIdx, endIdx);
         slot.units = slice;
       }
@@ -262,4 +296,3 @@ export function allocateStudyPlanSlots(
 
   return results;
 }
-

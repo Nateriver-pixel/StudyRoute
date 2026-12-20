@@ -113,7 +113,10 @@ export function parseSectionRange(
  * 連番は「〜」、飛び飛びは「、」で接続する。
  * 例: prefix "P.", units [26..37, 60, 61] -> "P.26〜37、60〜61"
  */
-export function formatUnitsToRange(units: number[], prefix: string = ""): string {
+export function formatUnitsToRange(
+  units: number[],
+  prefix: string = "",
+): string {
   if (units.length === 0) return "";
 
   const chunks: string[] = [];
