@@ -925,19 +925,33 @@ ${itemsSummary}`;
                     key={item.title}
                     type="button"
                     disabled={loading}
-                    onClick={() => handleConsult(item.title)}
-                    className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#181d2c] hover:bg-indigo-50/50 dark:hover:bg-[#1f2638] border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500/50 transition cursor-pointer text-left group"
+                    onClick={() => {
+                      setInput(item.title);
+                    }}
+                    className="flex flex-col items-start p-3 rounded-xl bg-slate-50 dark:bg-[#181d2c] hover:bg-indigo-50/50 dark:hover:bg-[#1f2638] border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500/50 transition cursor-pointer text-left group"
+                    title="クリックすると入力欄に文章が入ります。必要に応じて編集して送信してください"
                   >
-                    <div className="p-2 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 shrink-0 group-hover:scale-105 transition">
-                      <i className={`fa-solid ${item.icon} text-sm`}></i>
+                    <div className="flex items-center gap-3 w-full">
+                      <div className="p-2 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 shrink-0 group-hover:scale-105 transition">
+                        <i className={`fa-solid ${item.icon} text-sm`}></i>
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="text-xs font-black text-slate-700 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {item.desc}
+                        </div>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="text-xs font-black text-slate-700 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
-                        {item.title}
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        {item.desc}
-                      </div>
+                    <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 w-full flex items-center justify-between text-[10px] text-indigo-500 dark:text-indigo-400 font-bold">
+                      <span>
+                        <i className="fa-solid fa-arrow-turn-down mr-1"></i>
+                        入力欄にセット
+                      </span>
+                      <span className="text-slate-400 font-normal">
+                        編集して送信
+                      </span>
                     </div>
                   </button>
                 ))}
@@ -999,61 +1013,103 @@ ${itemsSummary}`;
                 </div>
               )}
               {/* 期間ワンクリック・プリセットボタン */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80">
-                <span className="text-[10px] font-bold text-slate-400">
-                  期間プリセット:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80">
+                <div className="flex items-center justify-between gap-1 flex-wrap">
+                  <span className="text-[10px] font-bold text-slate-400">
+                    期間プリセット:
+                  </span>
+                  {filterStartDate && filterEndDate && (
+                    <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                      選択中: {filterStartDate} 〜 {filterEndDate}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                  {/* 7日間プリセット */}
+                  {(() => {
                     const base = filterStartDate || todayKey;
-                    setFilterStartDate(base);
-                    setFilterEndDate(addDaysKey(base, 7));
-                  }}
-                  className="px-2 py-1 rounded-md bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  今日〜7日間
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const base = filterStartDate || todayKey;
-                    setFilterStartDate(base);
-                    setFilterEndDate(addDaysKey(base, 14));
-                  }}
-                  className="px-2 py-1 rounded-md bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  今日〜14日間
-                </button>
-                {events
-                  .filter((ev) => ev.targetDate >= todayKey)
-                  .slice(0, 3)
-                  .map((ev) => {
-                    const parts = ev.targetDate.split("-");
-                    const mmdd =
-                      parts.length === 3
-                        ? `${parts[1]}/${parts[2]}`
-                        : ev.targetDate;
+                    const targetEnd = addDaysKey(base, 7);
+                    const isActive =
+                      filterStartDate === base && filterEndDate === targetEnd;
                     return (
                       <button
-                        key={ev.id}
                         type="button"
                         onClick={() => {
-                          if (
-                            filterStartDate &&
-                            ev.targetDate < filterStartDate
-                          ) {
-                            setFilterStartDate(todayKey);
-                          }
-                          setFilterEndDate(ev.targetDate);
+                          setFilterStartDate(base);
+                          setFilterEndDate(targetEnd);
                         }}
-                        className="px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/50 text-[10px] font-bold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition cursor-pointer truncate max-w-[180px]"
-                        title={`〜 ${ev.title}（${mmdd}）までをセット`}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer shrink-0 ${
+                          isActive
+                            ? "bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-600"
+                            : "bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        }`}
                       >
-                        〜 {ev.title}（{mmdd}）まで
+                        今日〜7日間
                       </button>
                     );
-                  })}
+                  })()}
+                  {/* 14日間プリセット */}
+                  {(() => {
+                    const base = filterStartDate || todayKey;
+                    const targetEnd = addDaysKey(base, 14);
+                    const isActive =
+                      filterStartDate === base && filterEndDate === targetEnd;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterStartDate(base);
+                          setFilterEndDate(targetEnd);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer shrink-0 ${
+                          isActive
+                            ? "bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-600"
+                            : "bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        }`}
+                      >
+                        今日〜14日間
+                      </button>
+                    );
+                  })()}
+                  {/* イベント日付順ソート・今日以降・最大5件 */}
+                  {events
+                    .filter((ev) => ev.targetDate >= todayKey)
+                    .slice()
+                    .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
+                    .slice(0, 5)
+                    .map((ev) => {
+                      const parts = ev.targetDate.split("-");
+                      const mmdd =
+                        parts.length === 3
+                          ? `${parts[1]}/${parts[2]}`
+                          : ev.targetDate;
+                      const isActive = filterEndDate === ev.targetDate;
+                      return (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => {
+                            if (
+                              filterStartDate &&
+                              ev.targetDate < filterStartDate
+                            ) {
+                              setFilterStartDate(todayKey);
+                            }
+                            setFilterEndDate(ev.targetDate);
+                          }}
+                          className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer shrink-0 truncate max-w-[200px] flex items-center gap-1 ${
+                            isActive
+                              ? "bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-600"
+                              : "bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/50 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50"
+                          }`}
+                          title={`〜 ${ev.title}（${mmdd}）までをセット`}
+                        >
+                          <span>〜 {ev.title}</span>
+                          <span className="opacity-80">({mmdd})</span>
+                        </button>
+                      );
+                    })}
+                </div>
               </div>
             </div>
 
@@ -1076,7 +1132,7 @@ ${itemsSummary}`;
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer self-end"
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-md shadow-indigo-600/20 disabled:opacity-50 text-white text-xs font-bold cursor-pointer self-end transition"
                 >
                   送信
                 </button>
