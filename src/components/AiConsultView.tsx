@@ -87,6 +87,7 @@ export function AiConsultView() {
   const [proposal, setProposal] = useState<AiConsultResult | null>(null);
   const [planPreview, setPlanPreview] =
     useState<GenerateStudyPlanOutput | null>(null);
+  const [startDateKey, setStartDateKey] = useState("");
 
   const [fwInput, setFwInput] = useState("");
   const [fwLoading, setFwLoading] = useState(false);
@@ -103,6 +104,8 @@ export function AiConsultView() {
   >({});
 
   const todayKey = getTodayKey();
+  const effectiveStartKey =
+    startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
   const capacity = capacityProfiles[activeProfile];
 
   const existingEventTitles = useMemo(
@@ -137,15 +140,16 @@ export function AiConsultView() {
         capacity,
         planMode,
         todayKey,
+        startDateKey: startDateKey || undefined,
       }),
     );
   };
 
   const handleApplyRegenerate = () => {
     if (!planPreview) return;
-    replaceTasks(planPreview.tasks, todayKey);
+    replaceTasks(planPreview.tasks, effectiveStartKey);
     setNotice(
-      `計画を再生成しました（${planPreview.tasks.length}件・今日以降の未完了タスクを差し替え）`,
+      `計画を再生成しました（${planPreview.tasks.length}件・${effectiveStartKey === todayKey ? "今日" : effectiveStartKey}以降の未完了タスクを差し替え）`,
     );
     setPlanPreview(null);
   };
@@ -344,15 +348,16 @@ export function AiConsultView() {
       capacity: latestCapacity,
       planMode: latest.planMode,
       todayKey,
+      startDateKey: startDateKey || undefined,
     });
-    latest.replaceTasks(generated.tasks, todayKey);
+    latest.replaceTasks(generated.tasks, effectiveStartKey);
     setFwPlanApplied(true);
     const warningSuffix =
       generated.warnings.length > 0
         ? ` / 注意: ${generated.warnings.length}件`
         : "";
     setFwNotice(
-      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`,
+      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・${effectiveStartKey === todayKey ? "今日" : effectiveStartKey}以降の未完了タスクを差し替え${warningSuffix}）`,
     );
   };
 
@@ -385,13 +390,25 @@ export function AiConsultView() {
           AI相談・計画生成
         </h2>
         {tab === "reroute" && (
-          <button
-            type="button"
-            onClick={handlePreviewRegenerate}
-            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
-          >
-            計画を再生成する
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+              <span>開始日（任意）</span>
+              <input
+                type="date"
+                value={startDateKey}
+                min={todayKey}
+                onChange={(e) => setStartDateKey(e.target.value)}
+                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-700 text-[11px] text-slate-700 dark:text-slate-200"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handlePreviewRegenerate}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              計画を再生成する
+            </button>
+          </div>
         )}
       </div>
       <div className="flex gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#181d2c]">

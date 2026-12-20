@@ -20,6 +20,7 @@ const WEEKDAY_KEYS: WeekdayKey[] = [
 ];
 const DAY_MS = 86_400_000;
 const DEFAULT_SECTION_MINUTES = 30;
+const MAX_CHUNK_MINUTES = 60;
 
 /**
  * イベント種別ごとの階層優先度（数値が小さいほど高優先）
@@ -124,6 +125,7 @@ export interface GenerateStudyPlanInput {
   capacity: DayCapacity;
   planMode: PlanMode;
   todayKey: string;
+  startDateKey?: string;
 }
 
 export interface GenerateStudyPlanOutput {
@@ -209,29 +211,43 @@ function resolveTargetEndKey(
 export function generateStudyPlan(
   input: GenerateStudyPlanInput,
 ): GenerateStudyPlanOutput {
-  const { materials, events, homeworks, capacity, planMode, todayKey } = input;
+  const {
+    materials,
+    events,
+    homeworks,
+    capacity,
+    planMode,
+    todayKey,
+    startDateKey,
+  } = input;
+  const effectiveStartKey =
+    startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
   const isMin = planMode === "minimum";
   const bufferDays = isMin ? 3 : 7;
   const capRatio = isMin ? 0.75 : 1.0;
 
   const activeEvents = events
-    .filter((e) => !e.isArchived && e.targetDate >= todayKey)
+    .filter((e) => !e.isArchived && e.targetDate >= effectiveStartKey)
     .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
   const eventMap = new Map(activeEvents.map((e) => [e.id, e]));
   const defaultDeadline =
-    activeEvents[0]?.targetDate ?? addDays(todayKey, isMin ? 14 : 21);
+    activeEvents[0]?.targetDate ?? addDays(effectiveStartKey, isMin ? 14 : 21);
   const items: PlanItem[] = [];
 
   for (const hw of homeworks) {
     if (hw.isDone || (isMin && hw.priority !== "high")) continue;
-    const deadlineKey = hw.dueDate >= todayKey ? hw.dueDate : todayKey;
+    const deadlineKey =
+      hw.dueDate >= effectiveStartKey ? hw.dueDate : effectiveStartKey;
     const linkedMat = hw.materialId
       ? materials.find((m) => m.id === hw.materialId)
       : undefined;
     const examPhaseRank = resolveExamPhaseRank(
       linkedMat?.subjectName ?? linkedMat?.name ?? hw.title,
     );
-    const daysUntilDeadline = Math.max(0, diffDays(todayKey, deadlineKey));
+    const daysUntilDeadline = Math.max(
+      0,
+      diffDays(effectiveStartKey, deadlineKey),
+    );
 
     items.push({
       key: `hw_${hw.id}`,
@@ -240,7 +256,11 @@ export function generateStudyPlan(
       materialId: hw.materialId,
       homeworkId: hw.id,
       totalMinutes: Math.max(1, Math.round(hw.estimatedMinutes)),
-      targetEndKey: resolveTargetEndKey(deadlineKey, todayKey, bufferDays),
+      targetEndKey: resolveTargetEndKey(
+        deadlineKey,
+        effectiveStartKey,
+        bufferDays,
+      ),
       deadlineKey,
       priorityScore:
         100 +
@@ -295,7 +315,10 @@ export function generateStudyPlan(
           sec.estimatedMinutes > 0
             ? Math.round(sec.estimatedMinutes)
             : DEFAULT_SECTION_MINUTES;
-        const daysUntilDeadline = Math.max(0, diffDays(todayKey, deadlineKey));
+        const daysUntilDeadline = Math.max(
+          0,
+          diffDays(effectiveStartKey, deadlineKey),
+        );
         const eventPriority = isMiniGoalOnly
           ? EVENT_PRIORITY.COMMON_TEST
           : resolveEventPriority(nearestEvent);
@@ -309,7 +332,11 @@ export function generateStudyPlan(
           materialId: mat.id,
           unit: mat.unit,
           totalMinutes: Math.max(1, secMinutes),
-          targetEndKey: resolveTargetEndKey(deadlineKey, todayKey, bufferDays),
+          targetEndKey: resolveTargetEndKey(
+            deadlineKey,
+            effectiveStartKey,
+            bufferDays,
+          ),
           deadlineKey,
           priorityScore:
             60 +
@@ -334,7 +361,10 @@ export function generateStudyPlan(
       .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
     const deadlineKey = nearestEvent?.targetDate ?? defaultDeadline;
     const effectivePriority = nearestEvent?.manualPriority ?? mat.priority;
-    const daysUntilDeadline = Math.max(0, diffDays(todayKey, deadlineKey));
+    const daysUntilDeadline = Math.max(
+      0,
+      diffDays(effectiveStartKey, deadlineKey),
+    );
     const eventPriority = resolveEventPriority(nearestEvent);
     const examPhaseRank = resolveExamPhaseRank(mat.subjectName ?? mat.name);
 
@@ -346,7 +376,11 @@ export function generateStudyPlan(
       unit: mat.unit,
       totalMinutes: Math.max(1, Math.round(remaining * mat.minutesPerUnit)),
       minutesPerUnit: mat.minutesPerUnit,
-      targetEndKey: resolveTargetEndKey(deadlineKey, todayKey, bufferDays),
+      targetEndKey: resolveTargetEndKey(
+        deadlineKey,
+        effectiveStartKey,
+        bufferDays,
+      ),
       deadlineKey,
       priorityScore:
         50 +
@@ -425,15 +459,48 @@ export function generateStudyPlan(
     });
   };
 
+  const dayMinutesMap = new Map<string, number>();
+  const daySubjectCountMap = new Map<string, number>();
+  const dayHomeworkCountMap = new Map<string, number>();
+  const dayMaterialCountMap = new Map<string, number>();
+
+  const incMap = (map: Map<string, number>, key: string, delta = 1) => {
+    map.set(key, (map.get(key) ?? 0) + delta);
+  };
+
   for (const item of items) {
     let left = item.totalMinutes;
-    const ideal = range(todayKey, item.targetEndKey);
+    const ideal = range(effectiveStartKey, item.targetEndKey);
     const allocate = (dates: string[], asBuf: boolean) => {
-      for (const d of dates) {
-        if (left <= 0) break;
+      while (left > 0) {
+        const candidates = dates.filter((d) => getCap(d) > 0);
+        if (candidates.length === 0) break;
+
+        candidates.sort((a, b) => {
+          if (item.homeworkId) {
+            const ah = dayHomeworkCountMap.get(`${a}|${item.homeworkId}`) ?? 0;
+            const bh = dayHomeworkCountMap.get(`${b}|${item.homeworkId}`) ?? 0;
+            if (ah !== bh) return ah - bh;
+          }
+          if (item.materialId) {
+            const am = dayMaterialCountMap.get(`${a}|${item.materialId}`) ?? 0;
+            const bm = dayMaterialCountMap.get(`${b}|${item.materialId}`) ?? 0;
+            if (am !== bm) return am - bm;
+          }
+          const as = daySubjectCountMap.get(`${a}|${item.subject}`) ?? 0;
+          const bs = daySubjectCountMap.get(`${b}|${item.subject}`) ?? 0;
+          if (as !== bs) return as - bs;
+
+          const aMin = dayMinutesMap.get(a) ?? 0;
+          const bMin = dayMinutesMap.get(b) ?? 0;
+          if (aMin !== bMin) return aMin - bMin;
+
+          return a.localeCompare(b);
+        });
+
+        const d = candidates[0];
         const avail = getCap(d);
-        if (avail <= 0) continue;
-        const alloc = Math.min(left, avail);
+        const alloc = Math.min(left, avail, MAX_CHUNK_MINUTES);
         push(
           item,
           d,
@@ -441,6 +508,14 @@ export function generateStudyPlan(
           asBuf || capacity.bufferWeekdays.includes(getWeekdayKey(d)),
         );
         takeCap(d, alloc);
+        incMap(dayMinutesMap, d, alloc);
+        incMap(daySubjectCountMap, `${d}|${item.subject}`);
+        if (item.homeworkId) {
+          incMap(dayHomeworkCountMap, `${d}|${item.homeworkId}`);
+        }
+        if (item.materialId) {
+          incMap(dayMaterialCountMap, `${d}|${item.materialId}`);
+        }
         left -= alloc;
       }
     };
