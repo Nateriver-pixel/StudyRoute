@@ -91,6 +91,7 @@ export function AiConsultView() {
   const [fwNotice, setFwNotice] = useState<string | null>(null);
   const [fwResult, setFwResult] = useState<StudyFrameworkResult | null>(null);
   const [fwRegistered, setFwRegistered] = useState(false);
+  const [fwPlanApplied, setFwPlanApplied] = useState(false);
   const [selectedEvents, setSelectedEvents] = useState<boolean[]>([]);
   const [selectedHomeworks, setSelectedHomeworks] = useState<boolean[]>([]);
   const [selectedMiniGoals, setSelectedMiniGoals] = useState<boolean[]>([]);
@@ -190,6 +191,7 @@ export function AiConsultView() {
     setFwNotice(null);
     setFwResult(null);
     setFwRegistered(false);
+    setFwPlanApplied(false);
     try {
       const res = await consultStudyFramework({
         prompt: trimmed,
@@ -313,8 +315,31 @@ export function AiConsultView() {
     });
 
     setFwRegistered(true);
+    setFwPlanApplied(false);
     setFwNotice(
       `一括登録しました（イベント: ${addedEvents}件 / 宿題: ${addedHomeworks}件 / ミニ目標: ${addedMiniGoals}件）`,
+    );
+  };
+
+  const handleApplyFrameworkPlan = () => {
+    const latest = useStudyStore.getState();
+    const latestCapacity = latest.capacityProfiles[latest.activeProfile];
+    const generated = generateStudyPlan({
+      materials: latest.materials,
+      events: latest.events,
+      homeworks: latest.homeworks,
+      capacity: latestCapacity,
+      planMode: latest.planMode,
+      todayKey,
+    });
+    latest.replaceTasks(generated.tasks, todayKey);
+    setFwPlanApplied(true);
+    const warningSuffix =
+      generated.warnings.length > 0
+        ? ` / 注意: ${generated.warnings.length}件`
+        : "";
+    setFwNotice(
+      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`,
     );
   };
 
@@ -782,6 +807,25 @@ export function AiConsultView() {
                         : `選択した項目をまとめて登録（${selectedTotalCount}件）`}
                     </button>
                   </div>
+                  {fwRegistered && (
+                    <div className="pt-2 border-t border-indigo-500/20 flex flex-col gap-2">
+                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        登録完了！下のボタンでカレンダーにタスクを割り振れます
+                      </p>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={fwPlanApplied}
+                          onClick={handleApplyFrameworkPlan}
+                          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {fwPlanApplied
+                            ? "カレンダーに反映済み"
+                            : "計画を生成してカレンダーに反映"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
