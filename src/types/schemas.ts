@@ -1,24 +1,9 @@
 import { z } from "zod";
 
-export const SubjectSchema = z.enum([
-  "english",
-  "math",
-  "japanese",
-  "science",
-  "social",
-  "info",
-  "other",
-]);
+export const SubjectSchema = z.enum(["english", "math", "japanese", "science", "social", "info", "other"]);
 export type Subject = z.infer<typeof SubjectSchema>;
 
-export const MaterialUnitSchema = z.enum([
-  "page",
-  "question",
-  "example",
-  "word",
-  "section",
-  "minute",
-]);
+export const MaterialUnitSchema = z.enum(["page", "question", "example", "word", "section", "minute"]);
 export type MaterialUnit = z.infer<typeof MaterialUnitSchema>;
 
 export const UnderstandingSchema = z.enum(["perfect", "ok", "shaky", "ng"]);
@@ -150,8 +135,6 @@ export const DayCapacitySchema = z.object({
     sun: z.number().min(0),
   }),
   overrides: z.record(z.string(), z.number().min(0)).default({}),
-  bufferWeekdays: z
-    .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
-    .default(["sun"]),
+  bufferWeekdays: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).default(["sun"]),
 });
 export type DayCapacity = z.infer<typeof DayCapacitySchema>;
