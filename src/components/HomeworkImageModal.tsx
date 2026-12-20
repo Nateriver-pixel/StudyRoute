@@ -54,6 +54,10 @@ export function HomeworkImageModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<HomeworkDraft[] | null>(null);
+  const [bulkDueDate, setBulkDueDate] = useState("");
+  const [bulkLinkedEventId, setBulkLinkedEventId] = useState<
+    string | undefined
+  >(undefined);
 
   const resetAndClose = () => {
     setImage(null);
@@ -61,6 +65,8 @@ export function HomeworkImageModal({
     setLoading(false);
     setError(null);
     setDrafts(null);
+    setBulkDueDate("");
+    setBulkLinkedEventId(undefined);
     onClose();
   };
 
@@ -148,6 +154,19 @@ export function HomeworkImageModal({
           )
         : p,
     );
+
+  const handleApplyBulkDeadline = () => {
+    if (!bulkDueDate) return;
+    setDrafts((p) =>
+      p
+        ? p.map((it) => ({
+            ...it,
+            dueDate: bulkDueDate,
+            linkedEventId: bulkLinkedEventId,
+          }))
+        : p,
+    );
+  };
 
   const handleRegister = () => {
     if (!drafts) return;
@@ -305,83 +324,113 @@ export function HomeworkImageModal({
                 宿題が見つかりませんでした
               </p>
             ) : (
-              drafts.map((d, i) => (
-                <div
-                  key={i}
-                  className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
-                >
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={d.title}
-                      onChange={(e) => updateDraft(i, "title", e.target.value)}
-                      placeholder="タイトル"
-                      className="flex-1 min-w-0 px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
-                    />
+              <>
+                <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 p-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                      全件の期限を一括設定
+                    </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setDrafts((p) =>
-                          p ? p.filter((_, idx) => idx !== i) : p,
-                        )
-                      }
-                      className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                      onClick={handleApplyBulkDeadline}
+                      disabled={!bulkDueDate}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-[11px] font-bold cursor-pointer disabled:cursor-not-allowed shrink-0"
                     >
-                      <i className="fa-solid fa-trash text-xs"></i>
+                      全件に適用
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <select
-                      value={d.subject}
-                      onChange={(e) =>
-                        updateDraft(i, "subject", e.target.value as Subject)
-                      }
-                      className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
-                    >
-                      {(Object.keys(SUBJECTS) as Subject[]).map((k) => (
-                        <option key={k} value={k}>
-                          {SUBJECTS[k]}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={d.rangeText}
-                      onChange={(e) =>
-                        updateDraft(i, "rangeText", e.target.value)
-                      }
-                      placeholder="範囲"
-                      className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <DeadlineInput
-                      dueDate={d.dueDate}
-                      linkedEventId={d.linkedEventId}
-                      events={events}
-                      breaks={breaks}
-                      onChange={(next) => updateDraftDeadline(i, next)}
-                      compact
-                    />
-                    <div className="flex items-center gap-1 max-w-[120px]">
+                  <DeadlineInput
+                    dueDate={bulkDueDate}
+                    linkedEventId={bulkLinkedEventId}
+                    events={events}
+                    breaks={breaks}
+                    onChange={(next) => {
+                      setBulkDueDate(next.dueDate);
+                      setBulkLinkedEventId(next.linkedEventId);
+                    }}
+                    compact
+                  />
+                </div>
+                {drafts.map((d, i) => (
+                  <div
+                    key={i}
+                    className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
+                  >
+                    <div className="flex gap-1.5">
                       <input
-                        type="number"
-                        min={1}
-                        value={d.estimatedMinutes}
+                        type="text"
+                        value={d.title}
                         onChange={(e) =>
-                          updateDraft(
-                            i,
-                            "estimatedMinutes",
-                            Number(e.target.value),
+                          updateDraft(i, "title", e.target.value)
+                        }
+                        placeholder="タイトル"
+                        className="flex-1 min-w-0 px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrafts((p) =>
+                            p ? p.filter((_, idx) => idx !== i) : p,
                           )
                         }
-                        className="w-full px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                        className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                      >
+                        <i className="fa-solid fa-trash text-xs"></i>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        value={d.subject}
+                        onChange={(e) =>
+                          updateDraft(i, "subject", e.target.value as Subject)
+                        }
+                        className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                      >
+                        {(Object.keys(SUBJECTS) as Subject[]).map((k) => (
+                          <option key={k} value={k}>
+                            {SUBJECTS[k]}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={d.rangeText}
+                        onChange={(e) =>
+                          updateDraft(i, "rangeText", e.target.value)
+                        }
+                        placeholder="範囲"
+                        className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                       />
-                      <span className="text-[11px] text-slate-500">分</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      <DeadlineInput
+                        dueDate={d.dueDate}
+                        linkedEventId={d.linkedEventId}
+                        events={events}
+                        breaks={breaks}
+                        onChange={(next) => updateDraftDeadline(i, next)}
+                        compact
+                      />
+                      <div className="flex items-center gap-1 max-w-[120px]">
+                        <input
+                          type="number"
+                          min={1}
+                          value={d.estimatedMinutes}
+                          onChange={(e) =>
+                            updateDraft(
+                              i,
+                              "estimatedMinutes",
+                              Number(e.target.value),
+                            )
+                          }
+                          className="w-full px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                        />
+                        <span className="text-[11px] text-slate-500">分</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
+                ))}
+              </>
             )}
             <div className="flex gap-2">
               <button
