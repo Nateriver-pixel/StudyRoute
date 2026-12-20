@@ -43,6 +43,21 @@ const SUBJECT_LABELS: Record<Subject, string> = {
   info: "情報",
 };
 
+const SUBJECT_BADGE_STYLE: Record<Subject, string> = {
+  math: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30",
+  english:
+    "bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30",
+  science:
+    "bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/30",
+  japanese:
+    "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30",
+  social:
+    "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30",
+  info: "bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30",
+  other:
+    "bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-500/30",
+};
+
 interface CalendarMiniGoal {
   id: string;
   materialId: string;
@@ -82,6 +97,8 @@ export function CalendarView() {
     breaks,
     materials,
     homeworks,
+    capacityProfiles,
+    activeProfile,
     addEvent,
     updateEvent,
     deleteEvent,
@@ -146,6 +163,189 @@ export function CalendarView() {
       isHomework: Boolean(t.homeworkId || t.title.startsWith("宿題:")),
       label: showRange ? `${baseName}（${rangeText}）` : baseName,
     };
+  };
+
+  const formatDurationHeader = (mins: number) => {
+    if (mins < 60) return `${mins}分`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `${h}時間${m}分`;
+  };
+
+  const getDayCapacity = (dateKey: string): number | undefined => {
+    if (!activeProfile || !capacityProfiles) return undefined;
+    const profile = capacityProfiles[activeProfile];
+    if (!profile) return undefined;
+    if (typeof profile.overrides?.[dateKey] === "number") {
+      return Math.max(0, profile.overrides[dateKey]);
+    }
+    const parts = dateKey.split("-").map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return undefined;
+    const weekday = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+    const weekdayKeys = [
+      "sun",
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri",
+      "sat",
+    ] as const;
+    const wKey = weekdayKeys[weekday];
+    return Math.max(0, profile.weekdayMinutes?.[wKey] ?? 0);
+  };
+
+  const renderSingleTaskRow = (t: (typeof tasks)[number]) => {
+    const info = formatTaskText(t);
+    const targetSection =
+      t.materialId && t.sectionId
+        ? materialById
+            .get(t.materialId)
+            ?.sections.find((s) => s.id === t.sectionId)
+        : undefined;
+    return (
+      <div
+        key={t.id}
+        onClick={(evt) => {
+          evt.stopPropagation();
+          toggleTaskCompleted(t.id);
+        }}
+        className={`text-xs font-bold flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 transition cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 ${
+          t.isCompleted ? "text-slate-400 dark:text-slate-500" : ""
+        }`}
+      >
+        <div className="min-w-0 flex items-center gap-1.5 flex-1">
+          <button
+            type="button"
+            onClick={(evt) => {
+              evt.stopPropagation();
+              toggleTaskCompleted(t.id);
+            }}
+            aria-label={
+              t.isCompleted
+                ? `${info.label}を未完了に戻す`
+                : `${info.label}を完了にする`
+            }
+            className="shrink-0 flex items-center justify-center cursor-pointer"
+          >
+            <i
+              className={
+                t.isCompleted
+                  ? "fa-solid fa-circle-check text-emerald-500 text-sm"
+                  : "fa-regular fa-circle text-slate-300 dark:text-slate-600 hover:text-emerald-500 text-sm"
+              }
+              aria-hidden="true"
+            ></i>
+          </button>
+          {t.materialId && t.sectionId && (
+            <UnderstandingButtons
+              value={targetSection?.understanding}
+              size="sm"
+              onChange={(next) =>
+                updateMaterialSection(t.materialId!, t.sectionId!, {
+                  understanding: next,
+                  updatedAt: Date.now(),
+                })
+              }
+            />
+          )}
+          <span
+            className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+              t.isCompleted
+                ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
+                : SUBJECT_BADGE_STYLE[t.subject]
+            }`}
+          >
+            {info.subjectLabel}
+          </span>
+          {info.isHomework && (
+            <span
+              className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                t.isCompleted
+                  ? "bg-amber-500/10 text-amber-500/50"
+                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+              }`}
+            >
+              宿題
+            </span>
+          )}
+          <span className={`truncate ${t.isCompleted ? "line-through" : ""}`}>
+            {info.label}
+          </span>
+        </div>
+        <span className="text-[10px] text-slate-400 shrink-0">
+          {t.estimatedMinutes}分
+        </span>
+      </div>
+    );
+  };
+  const renderMultiTaskGroupRow = (group: {
+    key: string;
+    tasks: typeof tasks;
+    totalMinutes: number;
+    allCompleted: boolean;
+  }) => {
+    const first = group.tasks[0];
+    const info = formatTaskText(first);
+    return (
+      <div
+        key={group.key}
+        className={`text-xs font-bold flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 transition hover:bg-black/5 dark:hover:bg-white/5 ${
+          group.allCompleted ? "text-slate-400 dark:text-slate-500" : ""
+        }`}
+      >
+        <div className="min-w-0 flex items-center gap-1.5 flex-1">
+          <span
+            className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+              group.allCompleted
+                ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
+                : SUBJECT_BADGE_STYLE[first.subject]
+            }`}
+          >
+            {info.subjectLabel}
+          </span>
+          {info.isHomework && (
+            <span
+              className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                group.allCompleted
+                  ? "bg-amber-500/10 text-amber-500/50"
+                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+              }`}
+            >
+              宿題
+            </span>
+          )}
+          <span
+            className={`truncate ${group.allCompleted ? "line-through" : ""}`}
+          >
+            {info.label}
+          </span>
+          <span className="text-[10px] text-slate-400 shrink-0 font-normal">
+            （計 {formatDurationHeader(group.totalMinutes)}）
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {group.tasks.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={(evt) => {
+                evt.stopPropagation();
+                toggleTaskCompleted(t.id);
+              }}
+              aria-label={`${info.label} (${t.estimatedMinutes}分)の完了切り替え`}
+              className={`px-1.5 py-[1px] text-[10px] font-bold rounded border transition cursor-pointer ${
+                t.isCompleted
+                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 line-through opacity-75"
+                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50"
+              }`}
+            >
+              [{t.estimatedMinutes}]
+            </button>
+          ))}
+        </div>
+      </div>
+    );
   };
 
   const eventsByDate = useMemo(() => {
@@ -269,17 +469,21 @@ export function CalendarView() {
   const goPrev = () =>
     setCursorDate((prev) => {
       const n = new Date(prev);
-      mode === "week"
-        ? n.setDate(n.getDate() - 7)
-        : n.setMonth(n.getMonth() - 1);
+      if (mode === "week") {
+        n.setDate(n.getDate() - 7);
+      } else {
+        n.setMonth(n.getMonth() - 1);
+      }
       return n;
     });
   const goNext = () =>
     setCursorDate((prev) => {
       const n = new Date(prev);
-      mode === "week"
-        ? n.setDate(n.getDate() + 7)
-        : n.setMonth(n.getMonth() + 1);
+      if (mode === "week") {
+        n.setDate(n.getDate() + 7);
+      } else {
+        n.setMonth(n.getMonth() + 1);
+      }
       return n;
     });
   const goToday = () => {
@@ -426,9 +630,7 @@ export function CalendarView() {
                   key={m}
                   type="button"
                   onClick={() => setMode(m)}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                    mode === m ? "bg-indigo-600 text-white" : "text-slate-500"
-                  }`}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${mode === m ? "bg-indigo-600 text-white" : "text-slate-500"}`}
                 >
                   {m === "week" ? "週間" : "月間"}
                 </button>
@@ -448,10 +650,56 @@ export function CalendarView() {
               const isHoliday = Boolean(holidayName);
               const isToday = d.key === todayKey;
               const isExpanded = Boolean(expandedWeekDates[d.key]);
-              const visibleTasks = isExpanded
-                ? list
-                : list.slice(0, WEEK_TASK_LIMIT);
-              const hiddenTaskCount = list.length - WEEK_TASK_LIMIT;
+
+              const groupedTasks: {
+                key: string;
+                tasks: typeof list;
+                isGrouped: boolean;
+                totalMinutes: number;
+                allCompleted: boolean;
+              }[] = [];
+              const groupMap = new Map<string, typeof list>();
+              for (const t of list) {
+                const gKey = `${t.title.trim()}__${t.homeworkId || ""}__${t.materialId || ""}__${t.subject}`;
+                const gList = groupMap.get(gKey);
+                if (gList) gList.push(t);
+                else groupMap.set(gKey, [t]);
+              }
+              for (const [gKey, gTasks] of groupMap.entries()) {
+                groupedTasks.push({
+                  key: gKey,
+                  tasks: gTasks,
+                  isGrouped: gTasks.length > 1,
+                  totalMinutes: gTasks.reduce(
+                    (acc, t) => acc + t.estimatedMinutes,
+                    0,
+                  ),
+                  allCompleted: gTasks.every((t) => t.isCompleted),
+                });
+              }
+
+              const visibleGroups = isExpanded
+                ? groupedTasks
+                : groupedTasks.slice(0, WEEK_TASK_LIMIT);
+              const hiddenGroups = groupedTasks.slice(WEEK_TASK_LIMIT);
+              const hiddenTaskCount = hiddenGroups.reduce(
+                (acc, g) => acc + g.tasks.length,
+                0,
+              );
+              const hiddenTotalMinutes = hiddenGroups.reduce(
+                (acc, g) => acc + g.totalMinutes,
+                0,
+              );
+
+              const dayTotalMinutes = list.reduce(
+                (acc, t) => acc + t.estimatedMinutes,
+                0,
+              );
+              const dayCompletedCount = list.filter(
+                (t) => t.isCompleted,
+              ).length;
+              const dayTotalCount = list.length;
+              const dayCapacity = getDayCapacity(d.key);
               return (
                 <div
                   key={d.key}
@@ -507,17 +755,45 @@ export function CalendarView() {
                           );
                         })}
                       </div>
-                      <button
-                        type="button"
-                        onClick={(evt) => {
-                          evt.stopPropagation();
-                          openAddModal(d.key);
-                        }}
-                        className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-indigo-500 hover:bg-indigo-500/10 transition cursor-pointer"
-                        aria-label={`${d.month}/${d.num}に予定を追加`}
-                      >
-                        ＋予定
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {dayTotalCount > 0 && (
+                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-bold">
+                            <span>
+                              計 {formatDurationHeader(dayTotalMinutes)} (
+                              {dayCompletedCount}/{dayTotalCount})
+                            </span>
+                            {typeof dayCapacity === "number" &&
+                              dayCapacity > 0 && (
+                                <div
+                                  className="w-12 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"
+                                  title={`上限: ${dayCapacity}分`}
+                                >
+                                  <div
+                                    className={`h-full rounded-full transition-all ${
+                                      dayTotalMinutes > dayCapacity
+                                        ? "bg-amber-500"
+                                        : "bg-indigo-500"
+                                    }`}
+                                    style={{
+                                      width: `${Math.min(100, Math.round((dayTotalMinutes / dayCapacity) * 100))}%`,
+                                    }}
+                                  />
+                                </div>
+                              )}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(evt) => {
+                            evt.stopPropagation();
+                            openAddModal(d.key);
+                          }}
+                          className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-indigo-500 hover:bg-indigo-500/10 transition cursor-pointer"
+                          aria-label={`${d.month}/${d.num}に予定を追加`}
+                        >
+                          ＋予定
+                        </button>
+                      </div>
                     </div>
                     {evs.map((e) => (
                       <div
@@ -564,11 +840,7 @@ export function CalendarView() {
                           >
                             <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                               <i
-                                className={`fa-solid ${
-                                  g.isDone
-                                    ? "fa-circle-check text-teal-500"
-                                    : "fa-bullseye text-teal-500"
-                                } text-[10px] shrink-0`}
+                                className={`fa-solid ${g.isDone ? "fa-circle-check text-teal-500" : "fa-bullseye text-teal-500"} text-[10px] shrink-0`}
                                 aria-hidden="true"
                               ></i>
                               <span
@@ -612,100 +884,11 @@ export function CalendarView() {
                         className="space-y-1"
                         onClick={(evt) => evt.stopPropagation()}
                       >
-                        {visibleTasks.map((t) => {
-                          const info = formatTaskText(t);
-                          const targetSection =
-                            t.materialId && t.sectionId
-                              ? materialById
-                                  .get(t.materialId)
-                                  ?.sections.find((s) => s.id === t.sectionId)
-                              : undefined;
-                          return (
-                            <div
-                              key={t.id}
-                              onClick={(evt) => {
-                                evt.stopPropagation();
-                                toggleTaskCompleted(t.id);
-                              }}
-                              className={`text-xs font-bold flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 transition cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 ${
-                                t.isCompleted
-                                  ? "text-slate-400 dark:text-slate-500"
-                                  : ""
-                              }`}
-                            >
-                              <div className="min-w-0 flex items-center gap-1.5 flex-1">
-                                <button
-                                  type="button"
-                                  onClick={(evt) => {
-                                    evt.stopPropagation();
-                                    toggleTaskCompleted(t.id);
-                                  }}
-                                  aria-label={
-                                    t.isCompleted
-                                      ? `${info.label}を未完了に戻す`
-                                      : `${info.label}を完了にする`
-                                  }
-                                  className="shrink-0 flex items-center justify-center cursor-pointer"
-                                >
-                                  <i
-                                    className={
-                                      t.isCompleted
-                                        ? "fa-solid fa-circle-check text-emerald-500 text-sm"
-                                        : "fa-regular fa-circle text-slate-300 dark:text-slate-600 hover:text-emerald-500 text-sm"
-                                    }
-                                    aria-hidden="true"
-                                  ></i>
-                                </button>
-                                {t.materialId && t.sectionId && (
-                                  <UnderstandingButtons
-                                    value={targetSection?.understanding}
-                                    size="sm"
-                                    onChange={(next) =>
-                                      updateMaterialSection(
-                                        t.materialId!,
-                                        t.sectionId!,
-                                        {
-                                          understanding: next,
-                                          updatedAt: Date.now(),
-                                        },
-                                      )
-                                    }
-                                  />
-                                )}
-                                <span
-                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                                    t.isCompleted
-                                      ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
-                                      : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
-                                  }`}
-                                >
-                                  {info.subjectLabel}
-                                </span>
-                                {info.isHomework && (
-                                  <span
-                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                                      t.isCompleted
-                                        ? "bg-amber-500/10 text-amber-500/60"
-                                        : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                    }`}
-                                  >
-                                    宿題
-                                  </span>
-                                )}
-                                <span
-                                  className={`truncate ${
-                                    t.isCompleted ? "line-through" : ""
-                                  }`}
-                                >
-                                  {info.label}
-                                </span>
-                              </div>
-                              <span className="text-[10px] text-slate-400 shrink-0">
-                                {t.estimatedMinutes}分
-                              </span>
-                            </div>
-                          );
-                        })}
+                        {visibleGroups.map((group) =>
+                          group.isGrouped
+                            ? renderMultiTaskGroupRow(group)
+                            : renderSingleTaskRow(group.tasks[0]),
+                        )}
                         {hiddenTaskCount > 0 && (
                           <button
                             type="button"
@@ -720,7 +903,7 @@ export function CalendarView() {
                           >
                             {isExpanded
                               ? "折りたたむ"
-                              : `＋他${hiddenTaskCount}件を表示`}
+                              : `＋他${hiddenTaskCount}件を表示（計 ${formatDurationHeader(hiddenTotalMinutes)}）`}
                           </button>
                         )}
                       </div>

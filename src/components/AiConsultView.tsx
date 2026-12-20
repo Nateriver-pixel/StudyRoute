@@ -238,6 +238,12 @@ export function AiConsultView() {
       taskIdsToRemove: proposal.taskIdsToRemove,
       capacityOverrides: proposal.capacityOverrides,
     });
+    if (
+      proposal.startDateKey &&
+      /^\d{4}-\d{2}-\d{2}$/.test(proposal.startDateKey)
+    ) {
+      setStartDateKey(proposal.startDateKey);
+    }
     setNotice("AI提案の変更を反映しました。");
     setProposal(null);
   };

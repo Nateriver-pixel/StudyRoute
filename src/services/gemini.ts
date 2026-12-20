@@ -235,6 +235,10 @@ export const AiConsultResultSchema = z.object({
   capacityOverrides: z
     .record(z.string(), z.number().finite().min(0))
     .default({}),
+  startDateKey: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 export type AiConsultResult = z.infer<typeof AiConsultResultSchema>;
 
@@ -332,6 +336,7 @@ export async function consultAiPlan(
     `ユーザーの相談: ${prompt}`,
     "",
     "【出力ルール（厳守）】",
+    "- 1タスクの estimatedMinutes は必ず最大60分以下にし、60分を超える場合は複数タスクに分割すること。",
     '- 渡された対象範囲のタスクのみ最小限の差分で変更し、範囲外のタスクは追加・削除しないこと。大幅な変更でない限り "changeScope": "minor" とすること。',
     "- 必ず指定の JSON スキーマのみを返し、スキーマ外の自由レポート、前置き、後書き、補足文、マークダウンのコードフェンス（```json ... ```）は一切書かないでください。",
     '- 短いアドバイス・変更理由は必ず JSON 内の "summary" フィールドにのみ記載してください。',
@@ -341,6 +346,7 @@ export async function consultAiPlan(
     '  - "tasksToAdd": 追加する StudyTask の配列（id, date(YYYY-MM-DD), title, subject, estimatedMinutes(>=1), isCompleted(false), isBufferSlot(boolean) を必須とする）',
     '  - "taskIdsToRemove": 削除・差し替える既存タスクの id 配列',
     '  - "capacityOverrides": 日付ごとのキャパ変更提案（例: { "2026-12-20": 150 }。変更なしなら {}）',
+    '  - "startDateKey": ユーザーが計画の開始日を指定した場合は YYYY-MM-DD 形式で設定（指定がなければ省略）',
   ].join("\n");
 
   const raw = await callGeminiBackend(fullPrompt);

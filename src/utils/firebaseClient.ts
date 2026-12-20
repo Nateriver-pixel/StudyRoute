@@ -63,6 +63,26 @@ export interface FirebaseUser {
   photoURL: string | null;
 }
 
+function removeUndefinedValues<T>(obj: T): T {
+  if (obj === null || typeof obj !== "object") {
+    return obj;
+  }
+  if (obj instanceof Date) {
+    return obj;
+  }
+  if (Array.isArray(obj)) {
+    return obj.map(removeUndefinedValues) as unknown as T;
+  }
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(obj)) {
+    const val = (obj as Record<string, unknown>)[key];
+    if (val !== undefined) {
+      result[key] = removeUndefinedValues(val);
+    }
+  }
+  return result as T;
+}
+
 export async function loginWithGoogle(): Promise<FirebaseUser> {
   if (!auth) {
     throw new Error(
@@ -145,11 +165,8 @@ export async function syncStateToCloud<
   T extends Record<string, unknown> = Record<string, unknown>,
 >(uid: string, state: Partial<T>): Promise<boolean> {
   if (!db) return false;
-  await setDoc(
-    doc(db, "users", uid),
-    { ...state, updatedAt: Date.now() },
-    { merge: true },
-  );
+  const cleaned = removeUndefinedValues({ ...state, updatedAt: Date.now() });
+  await setDoc(doc(db, "users", uid), cleaned, { merge: true });
   return true;
 }
 
@@ -196,11 +213,8 @@ export async function saveWordAiCacheToCloud(
 ): Promise<boolean> {
   if (!db) return false;
   try {
-    await setDoc(
-      doc(db, "word_ai_cache", docId),
-      { ...data, updatedAt: Date.now() },
-      { merge: true },
-    );
+    const cleaned = removeUndefinedValues({ ...data, updatedAt: Date.now() });
+    await setDoc(doc(db, "word_ai_cache", docId), cleaned, { merge: true });
     return true;
   } catch (err) {
     console.warn("Firestore word_ai_cache write error:", err);
