@@ -123,6 +123,13 @@ function understandingWeight(u?: Understanding): number {
   return 2.5;
 }
 
+/**
+ * 端数時間を5分刻み（最小5分）に丸めるヘルパー
+ */
+function roundMinutes(mins: number): number {
+  return Math.max(5, Math.round(mins / 5) * 5);
+}
+
 function priorityWeight(priority: "high" | "medium" | "low"): number {
   if (priority === "high") return 3;
   if (priority === "medium") return 2;
@@ -196,11 +203,11 @@ function splitUnitsIntoChunks(
 
     let chunkMin = isLast
       ? remainingMinutes
-      : Math.max(1, Math.round((totalMinutes * slice.length) / units.length));
+      : Math.max(5, roundMinutes((totalMinutes * slice.length) / units.length));
     chunkMin = Math.min(chunkMin, remainingMinutes);
     remainingMinutes -= chunkMin;
 
-    chunks.push({ unitsChunk: slice, chunkMinutes: Math.max(1, chunkMin) });
+    chunks.push({ unitsChunk: slice, chunkMinutes: roundMinutes(chunkMin) });
   }
 
   return chunks;
@@ -276,16 +283,16 @@ export function generateStudyPlan(
     // 時間設定: ユーザー指定があれば尊重、なければユニットから補完
     const userMinutes =
       typeof hw.estimatedMinutes === "number" && hw.estimatedMinutes > 0
-        ? Math.round(hw.estimatedMinutes)
+        ? roundMinutes(hw.estimatedMinutes)
         : 0;
     let hwMinutes = userMinutes;
     if (hwMinutes <= 0) {
       if (parsedRange && parsedRange.units.length > 0) {
         const mpu =
           linkedMat?.minutesPerUnit || (linkedMat?.unit === "word" ? 0.5 : 2);
-        hwMinutes = Math.max(15, Math.round(parsedRange.units.length * mpu));
+        hwMinutes = roundMinutes(Math.max(15, parsedRange.units.length * mpu));
       } else {
-        hwMinutes = DEFAULT_SECTION_MINUTES;
+        hwMinutes = roundMinutes(DEFAULT_SECTION_MINUTES);
       }
     }
 
@@ -350,7 +357,7 @@ export function generateStudyPlan(
         chunkIndex: 0,
         baseTitle,
         defaultTitle,
-        totalMinutes: Math.max(1, hwMinutes),
+        totalMinutes: roundMinutes(hwMinutes),
         targetEndKey: resolveTargetEndKey(
           deadlineKey,
           effectiveStartKey,
@@ -466,7 +473,7 @@ export function generateStudyPlan(
 
         // 時間設定: ユーザー指定があれば尊重、なければユニットから補完
         let secMinutes = hasValidEstimatedMinutes
-          ? Math.round(sec.estimatedMinutes!)
+          ? roundMinutes(sec.estimatedMinutes!)
           : 0;
         if (secMinutes <= 0) {
           if (parsedRange && parsedRange.units.length > 0) {
@@ -474,17 +481,15 @@ export function generateStudyPlan(
               sec.minutesPerUnit ||
               mat.minutesPerUnit ||
               (mat.unit === "word" ? 0.5 : 2);
-            secMinutes = Math.max(
-              15,
-              Math.round(parsedRange.units.length * mpu),
+            secMinutes = roundMinutes(
+              Math.max(15, parsedRange.units.length * mpu),
             );
           } else if (sec.unitCount && sec.minutesPerUnit) {
-            secMinutes = Math.max(
-              15,
-              Math.round(sec.unitCount * sec.minutesPerUnit),
+            secMinutes = roundMinutes(
+              Math.max(15, sec.unitCount * sec.minutesPerUnit),
             );
           } else {
-            secMinutes = DEFAULT_SECTION_MINUTES;
+            secMinutes = roundMinutes(DEFAULT_SECTION_MINUTES);
           }
         }
 
@@ -558,7 +563,7 @@ export function generateStudyPlan(
             chunkIndex: 0,
             baseTitle,
             defaultTitle,
-            totalMinutes: Math.max(1, secMinutes),
+            totalMinutes: roundMinutes(secMinutes),
             targetEndKey: resolveTargetEndKey(
               deadlineKey,
               effectiveStartKey,
@@ -610,7 +615,7 @@ export function generateStudyPlan(
       chunkIndex: 0,
       baseTitle: mat.name,
       defaultTitle: mat.name,
-      totalMinutes: Math.max(1, Math.round(remaining * mat.minutesPerUnit)),
+      totalMinutes: roundMinutes(remaining * mat.minutesPerUnit),
       minutesPerUnit: mat.minutesPerUnit,
       targetEndKey: resolveTargetEndKey(
         deadlineKey,
@@ -726,7 +731,7 @@ export function generateStudyPlan(
         homeworkId: item.homeworkId,
         plannedAmount,
         unit: item.unit,
-        estimatedMinutes: Math.max(1, Math.round(slot.minutes)),
+        estimatedMinutes: roundMinutes(slot.minutes),
         isCompleted: false,
         isBufferSlot: slot.isBufferSlot,
       });

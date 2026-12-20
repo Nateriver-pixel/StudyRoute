@@ -34,23 +34,23 @@ const EVENT_TYPES: StudyEvent["type"][] = [
 
 const QUICK_CONSULT_ITEMS = [
   {
-    title: "部活や体調で時間が厳しい",
-    desc: "今週の負荷を調整して軽くする",
-    icon: "fa-battery-quarter text-amber-500",
+    title: "今日の残りを明日以降へ移動",
+    desc: "今日消化しきれなかった分を先送りしてリスケする",
+    icon: "fa-calendar-day text-amber-500",
   },
   {
-    title: "ペースを上げて一気に進めたい",
-    desc: "前倒ししてスケジュールを詰める",
-    icon: "fa-bolt text-blue-500",
+    title: "所要時間を1.5倍に見直し",
+    desc: "思ったより時間がかかるため余裕を持たせる",
+    icon: "fa-clock text-blue-500",
   },
   {
-    title: "急な予定・宿題が入った",
-    desc: "空き枠に割り振ってリスケする",
+    title: "追加の宿題を空き枠へ配置",
+    desc: "急に入った課題をスケジュールに組み込む",
     icon: "fa-calendar-plus text-emerald-500",
   },
   {
-    title: "優先度・取り組む順番を見直す",
-    desc: "締切や重要度に応じて並び替える",
+    title: "取り組む順番・優先度を再調整",
+    desc: "締切や重要度に応じてタスクの順序を変える",
     icon: "fa-list-check text-indigo-500",
   },
 ];
@@ -541,6 +541,7 @@ ${itemsSummary}`;
       </div>
 
       {/* 自動計画の再生成カード */}
+
       <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">
@@ -995,28 +996,93 @@ ${itemsSummary}`;
               </div>
             </div>
           )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleConsult(input);
-            }}
-            className="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-800"
-          >
-            <textarea
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="例: 今日は部活で疲れたので軽くしたい..."
-              className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 resize-none"
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer self-end"
+          {/* 2. 「対象を絞る（期間・教科）」フィルタを「AIで調整・リスケ」タブ内のチャット入力欄のすぐ上に移動し、「AIに渡して修正対象にする範囲」であることを明示する */}
+          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-[11px] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setFilterOpen((prev) => !prev)}
+                aria-expanded={filterOpen}
+                className="w-full flex items-center justify-between px-3 py-2 text-left font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100/50 dark:hover:bg-slate-800/40 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5 truncate">
+                  <i className="fa-solid fa-filter text-[10px] text-slate-400"></i>
+                  <span className="truncate">
+                    AIに渡して修正対象にする範囲（
+                    {filterStartDate || "指定なし"} 〜{" "}
+                    {filterEndDate || "指定なし"} / {currentSubjectLabel}）
+                  </span>
+                </div>
+                <i
+                  className={`fa-solid fa-chevron-${filterOpen ? "up" : "down"} text-[10px] text-slate-400 shrink-0 ml-2`}
+                ></i>
+              </button>
+              {filterOpen && (
+                <div className="flex flex-wrap items-center gap-2 p-3 pt-1 border-t border-slate-200/60 dark:border-slate-800/80">
+                  <span className="font-bold text-slate-500">対象範囲:</span>
+                  <input
+                    type="date"
+                    value={filterStartDate}
+                    onChange={(e) => setFilterStartDate(e.target.value)}
+                    className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                    aria-label="対象開始日"
+                  />
+                  <span className="text-slate-400">〜</span>
+                  <input
+                    type="date"
+                    value={filterEndDate}
+                    min={filterStartDate || undefined}
+                    onChange={(e) => setFilterEndDate(e.target.value)}
+                    className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                    aria-label="対象終了日"
+                  />
+                  <select
+                    value={filterSubject}
+                    onChange={(e) => setFilterSubject(e.target.value)}
+                    className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                    aria-label="対象教科"
+                  >
+                    {SUBJECT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* 4. 入力欄のプレースホルダーと補足で、指示例（日程移動・時間調整・削除/分割）と「反映前に Before / After プレビューで確認できる」ことを示す */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleConsult(input);
+              }}
+              className="flex flex-col gap-1.5"
             >
-              送信
-            </button>
-          </form>
+              <div className="flex gap-2">
+                <textarea
+                  rows={2}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="例: 明日の数学を金曜日に移動したい / 英単語の時間を1.5倍に増やして / 数学の宿題を半分に分割して..."
+                  className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer self-end"
+                >
+                  送信
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 px-1">
+                💡
+                日程移動・時間調整・タスクの削除や分割などを自由に指示できます。送信後、反映前に
+                Before / After プレビューで内容を確認してから適用できます。
+              </p>
+            </form>
+          </div>
         </>
       ) : (
         <>
