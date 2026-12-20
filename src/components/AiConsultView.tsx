@@ -6,6 +6,7 @@ import {
   type AiConsultResult,
 } from "../services/gemini";
 import {
+  buildUnallocatedPool,
   generateStudyPlan,
   normalizeAndEnforcePlan,
   type GenerateStudyPlanOutput,
@@ -261,9 +262,17 @@ export function AiConsultView() {
         res.tasksToAdd.length -
         filteredTasksToAdd.length +
         (res.taskIdsToRemove.length - filteredTaskIdsToRemove.length);
+      const unallocatedPool = buildUnallocatedPool({
+        homeworks,
+        materials,
+        events,
+        todayKey,
+        excludeTasks: filteredTasksToAdd,
+      });
       const correctedTasksToAdd = normalizeAndEnforcePlan(
         filteredTasksToAdd,
         capacity,
+        unallocatedPool,
       );
       setProposal({
         ...res,

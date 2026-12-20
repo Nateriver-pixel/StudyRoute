@@ -172,12 +172,7 @@ export function normalizeAndEnforcePlan(
       // ① 提出必須の宿題
       if (t.homeworkId || t.title.includes("宿題")) return 1;
       // ② ミニ目標に紐づく未配置タスク
-      if (
-        t.sectionId ||
-        t.title.includes("ミニ目標") ||
-        t.title.includes("目標")
-      )
-        return 2;
+      if (t.title.includes("ミニ目標") || t.title.includes("目標")) return 2;
       // ③ 英検・模試対策
       if (
         t.title.includes("模試") ||
@@ -471,6 +466,309 @@ export function compareStudyTasks(
   return a.title.localeCompare(b.title, "ja");
 }
 
+/**
+ * 実在の未完了データから、AIリスケや計画補充用の unallocatedPool を構築する。
+ * 優先順位：
+ * ① 提出必須の宿題（未完了、filteredTasksToAdd 未登録分）
+ * ② 期限が近いミニ目標（isMiniGoal が有効なセクション）
+ * ③ 英検・模試対策（関連する未完了セクション）
+ * ④ その他の未完了セクション（およびセクションなし教材）
+ */
+export function buildUnallocatedPool(params: {
+  homeworks: Homework[];
+  materials: Material[];
+  events: StudyEvent[];
+  todayKey: string;
+  excludeTasks?: StudyTask[];
+}): StudyTask[] {
+  const { homeworks, materials, events, todayKey, excludeTasks = [] } = params;
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+
+  const addedHwIds = new Set(
+    excludeTasks.map((t) => t.homeworkId).filter(Boolean),
+  );
+  const addedSecIds = new Set(
+    excludeTasks.map((t) => t.sectionId).filter(Boolean),
+  );
+  const addedTitles = new Set(
+    excludeTasks.map((t) => t.title.trim().toLowerCase()),
+  );
+
+  const isExcluded = (hwId?: string, secId?: string, title?: string) => {
+    if (hwId && addedHwIds.has(hwId)) return true;
+    if (secId && addedSecIds.has(secId)) return true;
+    if (title && addedTitles.has(title.trim().toLowerCase())) return true;
+    return false;
+  };
+
+  const pool: StudyTask[] = [];
+  let seq = 1;
+
+  // ① 提出必須の宿題（未完了、未登録分、締切日順）
+  const pendingHws = homeworks
+    .filter((h) => !h.isDone && !isExcluded(h.id, undefined, h.title))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  for (const hw of pendingHws) {
+    const mins =
+      hw.estimatedMinutes && hw.estimatedMinutes > 0
+        ? roundMinutes(hw.estimatedMinutes)
+        : 30;
+    const numChunks = Math.ceil(mins / 60);
+    const chunkMins = roundMinutes(mins / numChunks);
+    for (let c = 0; c < numChunks; c++) {
+      const isLast = c === numChunks - 1;
+      const m = isLast
+        ? Math.max(5, mins - chunkMins * (numChunks - 1))
+        : chunkMins;
+      const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
+      const baseTitle = hw.title.startsWith("宿題:")
+        ? hw.title
+        : `宿題: ${hw.title}${hw.rangeText ? ` (${hw.rangeText})` : ""}`;
+      pool.push({
+        id: `pool_hw_${hw.id}_${c}`,
+        date: hw.dueDate >= todayKey ? hw.dueDate : todayKey,
+        title: `${baseTitle}${titleSuffix}`,
+        subject: hw.subject,
+        homeworkId: hw.id,
+        materialId: hw.materialId,
+        estimatedMinutes: roundMinutes(m),
+        isCompleted: false,
+        isBufferSlot: false,
+      });
+    }
+  }
+
+  // ② 期限が近いミニ目標（materials 内で isMiniGoal が有効なセクション）
+  type MiniGoalEntry = {
+    mat: Material;
+    sec: Material["sections"][0];
+    targetDate: string;
+  };
+  const miniGoals: MiniGoalEntry[] = [];
+  for (const mat of materials) {
+    for (const sec of mat.sections) {
+      if (!sec.isMiniGoal) continue;
+      if (isExcluded(undefined, sec.id, sec.title)) continue;
+      const targetDate =
+        sec.miniGoalTargetDate?.trim() ||
+        (sec.miniGoalEventId
+          ? eventMap.get(sec.miniGoalEventId)?.targetDate
+          : undefined) ||
+        "9999-99-99";
+      miniGoals.push({ mat, sec, targetDate });
+    }
+  }
+  miniGoals.sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+
+  for (const { mat, sec, targetDate } of miniGoals) {
+    const mins =
+      sec.estimatedMinutes && sec.estimatedMinutes > 0
+        ? roundMinutes(sec.estimatedMinutes)
+        : 30;
+    const numChunks = Math.ceil(mins / 60);
+    const chunkMins = roundMinutes(mins / numChunks);
+    const baseTitle = sec.title.includes("目標")
+      ? sec.title.includes(mat.name)
+        ? sec.title
+        : `${mat.name}: ${sec.title}`
+      : `${mat.name}: [ミニ目標] ${sec.title}`;
+    for (let c = 0; c < numChunks; c++) {
+      const isLast = c === numChunks - 1;
+      const m = isLast
+        ? Math.max(5, mins - chunkMins * (numChunks - 1))
+        : chunkMins;
+      const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
+      pool.push({
+        id: `pool_mg_${mat.id}_${sec.id}_${c}`,
+        date:
+          targetDate !== "9999-99-99" && targetDate >= todayKey
+            ? targetDate
+            : todayKey,
+        title: `${baseTitle}${titleSuffix}`,
+        subject: mat.subject,
+        materialId: mat.id,
+        sectionId: sec.id,
+        estimatedMinutes: roundMinutes(m),
+        isCompleted: false,
+        isBufferSlot: false,
+      });
+    }
+  }
+
+  // ③ 英検・模試対策（関連する未完了セクション）
+  type ExamMockEntry = {
+    mat: Material;
+    sec: Material["sections"][0];
+    targetDate: string;
+  };
+  const examMockSections: ExamMockEntry[] = [];
+  for (const mat of materials) {
+    const matHasMockKeyword =
+      mat.name.includes("模試") ||
+      mat.name.includes("英検") ||
+      mat.name.includes("共通テスト");
+    const matLinkedMockEvent = mat.eventIds.some((eid) => {
+      const ev = eventMap.get(eid);
+      return (
+        ev &&
+        (ev.type === "mock" ||
+          ev.type === "eiken" ||
+          ev.title.includes("模試") ||
+          ev.title.includes("英検") ||
+          ev.title.includes("共通テスト"))
+      );
+    });
+
+    for (const sec of mat.sections) {
+      if (sec.isMiniGoal) continue;
+      if (isExcluded(undefined, sec.id, sec.title)) continue;
+      const secHasMockKeyword =
+        sec.title.includes("模試") ||
+        sec.title.includes("英検") ||
+        sec.title.includes("共通テスト");
+      const secLinkedMockEvent = sec.eventIds.some((eid) => {
+        const ev = eventMap.get(eid);
+        return (
+          ev &&
+          (ev.type === "mock" ||
+            ev.type === "eiken" ||
+            ev.title.includes("模試") ||
+            ev.title.includes("英検") ||
+            ev.title.includes("共通テスト"))
+        );
+      });
+
+      if (
+        matHasMockKeyword ||
+        matLinkedMockEvent ||
+        secHasMockKeyword ||
+        secLinkedMockEvent
+      ) {
+        const allEventIds = [...sec.eventIds, ...mat.eventIds];
+        const linkedEvent = allEventIds
+          .map((id) => eventMap.get(id))
+          .filter((e): e is StudyEvent => Boolean(e))
+          .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
+        examMockSections.push({
+          mat,
+          sec,
+          targetDate: linkedEvent?.targetDate || "9999-99-99",
+        });
+      }
+    }
+  }
+  examMockSections.sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+
+  for (const { mat, sec, targetDate } of examMockSections) {
+    const mins =
+      sec.estimatedMinutes && sec.estimatedMinutes > 0
+        ? roundMinutes(sec.estimatedMinutes)
+        : 30;
+    const numChunks = Math.ceil(mins / 60);
+    const chunkMins = roundMinutes(mins / numChunks);
+    const baseTitle = sec.title.includes(mat.name)
+      ? sec.title
+      : `${mat.name}: ${sec.title}`;
+    for (let c = 0; c < numChunks; c++) {
+      const isLast = c === numChunks - 1;
+      const m = isLast
+        ? Math.max(5, mins - chunkMins * (numChunks - 1))
+        : chunkMins;
+      const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
+      pool.push({
+        id: `pool_mock_${mat.id}_${sec.id}_${c}`,
+        date:
+          targetDate !== "9999-99-99" && targetDate >= todayKey
+            ? targetDate
+            : todayKey,
+        title: `${baseTitle}${titleSuffix}`,
+        subject: mat.subject,
+        materialId: mat.id,
+        sectionId: sec.id,
+        estimatedMinutes: roundMinutes(m),
+        isCompleted: false,
+        isBufferSlot: false,
+      });
+    }
+  }
+
+  // ④ その他の未完了セクション（およびセクションなし教材）
+  const alreadyPooledSecIds = new Set(
+    pool.map((t) => t.sectionId).filter(Boolean),
+  );
+  for (const mat of materials) {
+    if (mat.sections.length > 0) {
+      for (const sec of mat.sections) {
+        if (sec.isMiniGoal) continue;
+        if (alreadyPooledSecIds.has(sec.id)) continue;
+        if (isExcluded(undefined, sec.id, sec.title)) continue;
+
+        const mins =
+          sec.estimatedMinutes && sec.estimatedMinutes > 0
+            ? roundMinutes(sec.estimatedMinutes)
+            : 30;
+        const numChunks = Math.ceil(mins / 60);
+        const chunkMins = roundMinutes(mins / numChunks);
+        const baseTitle = sec.title.includes(mat.name)
+          ? sec.title
+          : `${mat.name}: ${sec.title}`;
+        const allEventIds = [...sec.eventIds, ...mat.eventIds];
+        const linkedEvent = allEventIds
+          .map((id) => eventMap.get(id))
+          .filter((e): e is StudyEvent => Boolean(e))
+          .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
+        const targetDate = linkedEvent?.targetDate || todayKey;
+
+        for (let c = 0; c < numChunks; c++) {
+          const isLast = c === numChunks - 1;
+          const m = isLast
+            ? Math.max(5, mins - chunkMins * (numChunks - 1))
+            : chunkMins;
+          const titleSuffix = numChunks > 1 ? ` (${c + 1}/${numChunks})` : "";
+          pool.push({
+            id: `pool_sec_${mat.id}_${sec.id}_${c}`,
+            date: targetDate >= todayKey ? targetDate : todayKey,
+            title: `${baseTitle}${titleSuffix}`,
+            subject: mat.subject,
+            materialId: mat.id,
+            sectionId: sec.id,
+            estimatedMinutes: roundMinutes(m),
+            isCompleted: false,
+            isBufferSlot: false,
+          });
+        }
+      }
+    } else {
+      const remaining = Math.max(0, mat.totalAmount - mat.completedAmount);
+      if (remaining > 0 && !isExcluded(undefined, undefined, mat.name)) {
+        const mins = roundMinutes(
+          Math.min(60, Math.max(15, mat.minutesPerUnit || 30)),
+        );
+        const linkedEvent = mat.eventIds
+          .map((id) => eventMap.get(id))
+          .filter((e): e is StudyEvent => Boolean(e))
+          .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
+        pool.push({
+          id: `pool_mat_${mat.id}_${seq++}`,
+          date:
+            linkedEvent?.targetDate && linkedEvent.targetDate >= todayKey
+              ? linkedEvent.targetDate
+              : todayKey,
+          title: mat.name,
+          subject: mat.subject,
+          materialId: mat.id,
+          estimatedMinutes: mins,
+          isCompleted: false,
+          isBufferSlot: false,
+        });
+      }
+    }
+  }
+
+  return pool;
+}
+
 export interface UnallocatedItem {
   kind: "homework" | "material" | "section" | "mini_goal";
   id: string;
@@ -494,6 +792,7 @@ export interface GenerateStudyPlanInput {
   planMode: PlanMode;
   todayKey: string;
   startDateKey?: string;
+  unallocatedPool?: StudyTask[];
 }
 
 export interface GenerateStudyPlanOutput {
@@ -1149,7 +1448,56 @@ export function generateStudyPlan(
     }
   }
 
-  const correctedTasks = normalizeAndEnforcePlan(tasks, capacity);
+  // 溢れ分プールを生成（またはinput指定分を活用）して、キャパに空きがある日への補充を試みる
+  const genPool: StudyTask[] = input.unallocatedPool
+    ? [...input.unallocatedPool]
+    : [];
+  if (genPool.length === 0) {
+    let pSeq = 1;
+    for (const [, agg] of parentOverflowMap) {
+      if (agg.unallocatedMinutes > 0) {
+        const item = agg.item;
+        let rem = agg.unallocatedMinutes;
+        while (rem > 0) {
+          const chunkMin = Math.min(60, rem);
+          rem -= chunkMin;
+          genPool.push({
+            id: `overflow_${item.key}_${pSeq++}`,
+            date: item.targetEndKey || effectiveStartKey,
+            title: item.defaultTitle,
+            subject: item.subject,
+            materialId: item.materialId,
+            sectionId: item.sectionId,
+            homeworkId: item.homeworkId,
+            unit: item.unit,
+            estimatedMinutes: roundMinutes(chunkMin),
+            isCompleted: false,
+            isBufferSlot: false,
+          });
+        }
+      }
+    }
+  }
+
+  const correctedTasks = normalizeAndEnforcePlan(tasks, capacity, genPool);
+
+  // normalizeAndEnforcePlan で補充されたタスクがあれば、溢れ分集約マップから消化分を減算
+  const filledTasks = correctedTasks.filter((t) => t.id.startsWith("fill_"));
+  for (const ft of filledTasks) {
+    for (const [, agg] of parentOverflowMap) {
+      const match =
+        (ft.homeworkId && ft.homeworkId === agg.item.homeworkId) ||
+        (ft.sectionId && ft.sectionId === agg.item.sectionId) ||
+        (ft.materialId && ft.materialId === agg.item.materialId) ||
+        ft.title === agg.item.defaultTitle;
+      if (match && agg.unallocatedMinutes > 0) {
+        const deducted = Math.min(agg.unallocatedMinutes, ft.estimatedMinutes);
+        agg.unallocatedMinutes -= deducted;
+        agg.allocatedMinutes += deducted;
+        break;
+      }
+    }
+  }
 
   const unallocated: UnallocatedItem[] = [];
   const warnings: string[] = [];
