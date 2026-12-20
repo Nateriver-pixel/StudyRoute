@@ -90,6 +90,7 @@ export function MaterialsView() {
     breaks,
     homeworks,
     addMaterial,
+    updateMaterial,
     deleteMaterial,
     addMaterialSection,
     updateMaterialSection,
@@ -108,6 +109,10 @@ export function MaterialsView() {
   const [unit, setUnit] = useState<MaterialUnit>("page");
   const [totalAmount, setTotalAmount] = useState<string>("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [editingMatId, setEditingMatId] = useState<string | null>(null);
+  const [editMatName, setEditMatName] = useState("");
+  const [editMatSubjectName, setEditMatSubjectName] =
+    useState<MasterSubject>("数IIB探求");
   const [secTitle, setSecTitle] = useState("");
   const [secRange, setSecRange] = useState("");
   const [secMemo, setSecMemo] = useState("");
@@ -735,25 +740,109 @@ export function MaterialsView() {
               className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-2"
             >
               <div className="flex justify-between items-start gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500">
-                      {getDisplaySubjectName(m.subject, m.subjectName)}
-                    </span>
-                    {examCount > 0 && (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                        考査範囲 {examCount}
-                      </span>
-                    )}
-                    {miniGoalCount > 0 && (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400">
-                        ミニ目標 {miniGoalCount}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="text-sm font-black mt-1 truncate">{m.name}</h3>
+                <div className="min-w-0 flex-1">
+                  {editingMatId === m.id ? (
+                    <div className="space-y-2 bg-slate-50 dark:bg-[#181d2c] p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold text-slate-500">
+                            教材名
+                          </span>
+                          <input
+                            type="text"
+                            value={editMatName}
+                            onChange={(e) => setEditMatName(e.target.value)}
+                            className="w-full px-2.5 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold text-slate-500">
+                            教科
+                          </span>
+                          <select
+                            value={editMatSubjectName}
+                            onChange={(e) =>
+                              setEditMatSubjectName(
+                                e.target.value as MasterSubject,
+                              )
+                            }
+                            className="w-full px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                          >
+                            {MASTER_SUBJECTS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="flex justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingMatId(null)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer"
+                        >
+                          キャンセル
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!editMatName.trim()) return;
+                            updateMaterial(m.id, {
+                              name: editMatName.trim(),
+                              subjectName: editMatSubjectName,
+                              subject: toSubjectCategory(editMatSubjectName),
+                              updatedAt: Date.now(),
+                            });
+                            setEditingMatId(null);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          保存
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500">
+                          {getDisplaySubjectName(m.subject, m.subjectName)}
+                        </span>
+                        {examCount > 0 && (
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                            考査範囲 {examCount}
+                          </span>
+                        )}
+                        {miniGoalCount > 0 && (
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400">
+                            ミニ目標 {miniGoalCount}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-black mt-1 truncate">
+                        {m.name}
+                      </h3>
+                    </>
+                  )}
                 </div>
                 <div className="flex gap-1 shrink-0">
+                  {editingMatId !== m.id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMatId(m.id);
+                        setEditMatName(m.name);
+                        setEditMatSubjectName(
+                          (m.subjectName as MasterSubject) ||
+                            MASTER_SUBJECTS[0],
+                        );
+                      }}
+                      className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold cursor-pointer text-slate-700 dark:text-slate-200"
+                      title="教材名や教科を編集"
+                    >
+                      編集
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setExpandedId(open ? null : m.id)}

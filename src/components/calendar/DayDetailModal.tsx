@@ -139,7 +139,9 @@ export function DayDetailModal({
     const baseName =
       cleanedTitle || mat?.name?.trim() || hw?.title?.trim() || "";
     const hasRangeInTitle =
-      /\([\d０-９〜〜〜\s\-ー〜～]+\)/.test(cleanedTitle) ||
+      /\([\d０-９〜〜〜\-ー〜～pPページ問題問\s]+\)/.test(cleanedTitle) ||
+      /[pPｐＰ]\.?[\d０-９]/.test(cleanedTitle) ||
+      /(P|p|ページ|問題|問)[\d０-９〜〜〜\s\-ー〜～]+/.test(cleanedTitle) ||
       (Boolean(rangeText) && cleanedTitle.includes(rangeText));
     const showRange =
       Boolean(rangeText) &&

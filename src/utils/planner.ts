@@ -209,6 +209,22 @@ function splitUnitsIntoChunks(
 export function generateStudyPlan(
   input: GenerateStudyPlanInput,
 ): GenerateStudyPlanOutput {
+  function combineRangeTexts(r1: string, r2: string): string {
+    // P92〜106 と P107〜115 のように、前者が P数字〜数字 で後者が (P)?数字〜数字 の場合
+    const m1 = r1.match(
+      /^([A-Za-zａ-ｚＡ-Ｚ]*)[\.\s]*([\d０-９]+)\s*[〜〜〜\-ー〜～]\s*([\d０-９]+)$/,
+    );
+    const m2 = r2.match(
+      /^([A-Za-zａ-ｚＡ-Ｚ]*)[\.\s]*([\d０-９]+)\s*[〜〜〜\-ー〜～]\s*([\d０-９]+)$/,
+    );
+    if (m1 && m2) {
+      const prefix = m1[1] || m2[1];
+      const start = m1[2];
+      const end = m2[3];
+      return prefix ? `${prefix}${start}〜${end}` : `${start}〜${end}`;
+    }
+    return `${r1}、${r2}`;
+  }
   const {
     materials,
     events,
@@ -651,7 +667,7 @@ export function generateStudyPlan(
   });
 
   // --- 最終タスク生成と溢れ分集約 ---
-  const tasks: StudyTask[] = [];
+  const rawTasks: StudyTask[] = [];
   let seq = 1;
 
   // 親アイテムごとの溢れ分集約用マップ
@@ -700,7 +716,7 @@ export function generateStudyPlan(
         }
       }
 
-      tasks.push({
+      rawTasks.push({
         id: `plan_${todayKey}_${seq++}`,
         date: slot.date,
         title,
@@ -733,6 +749,51 @@ export function generateStudyPlan(
     agg.unallocatedMinutes += unallocatedMinutes;
     if (unallocatedUnits && unallocatedUnits.length > 0) {
       agg.unallocatedUnits.push(...unallocatedUnits);
+    }
+  }
+
+  // --- 同日・同一教材/セクション/宿題の連続チャンク結合 ---
+  const tasks: StudyTask[] = [];
+  // 日付ごとにグループ化するか、生成順を走査して連続していれば結合
+  for (const t of rawTasks) {
+    const last = tasks[tasks.length - 1];
+    const isSameDate = last && last.date === t.date;
+    const isSameTarget =
+      (last?.homeworkId && last.homeworkId === t.homeworkId) ||
+      (last?.materialId &&
+        last.materialId === t.materialId &&
+        ((last.sectionId && last.sectionId === t.sectionId) ||
+          (!last.sectionId &&
+            !t.sectionId &&
+            last.title.split("(")[0].trim() === t.title.split("(")[0].trim())));
+
+    if (isSameDate && isSameTarget) {
+      // 結合する
+      last.estimatedMinutes += t.estimatedMinutes;
+      if (t.plannedAmount !== undefined) {
+        last.plannedAmount = (last.plannedAmount ?? 0) + t.plannedAmount;
+      }
+      // タイトル内の範囲（括弧内など）を結合
+      // 例: `青チャ 数IIB: 剰余の定理・高次方程式 (P92〜106)` と `(P107〜115)` -> `青チャ 数IIB: 剰余の定理・高次方程式 (P92〜115)`
+      const lastMatch = last.title.match(/\(([^)]+)\)$/);
+      const curMatch = t.title.match(/\(([^)]+)\)$/);
+      if (lastMatch && curMatch) {
+        const basePrefix = last.title
+          .substring(0, last.title.lastIndexOf("("))
+          .trim();
+        // 両方の括弧内から数値範囲を抽出して結合、あるいは単純に連結
+        const r1 = lastMatch[1].trim();
+        const r2 = curMatch[1].trim();
+        // もし両方とも P92〜106, P107〜115 のような形式であれば結合をスマートに
+        // ここでは一般的な範囲結合（例: P92〜106 ＆ P107〜115 や、先頭のPを活かしてP92〜115に再構築）
+        const combinedRange = combineRangeTexts(r1, r2);
+        last.title = `${basePrefix} (${combinedRange})`;
+      } else if (curMatch && !lastMatch) {
+        // lastに括弧がなくてtにある場合
+        last.title = `${last.title} (${curMatch[1].trim()})`;
+      }
+    } else {
+      tasks.push({ ...t });
     }
   }
 
