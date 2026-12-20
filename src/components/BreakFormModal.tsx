@@ -343,7 +343,9 @@ export function BreakFormModal({
                   >
                     <span className="truncate">「{ev.title}」を紐付ける</span>
                     <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
-                      {ev.type === "vacation_end" ? "長期休暇終了" : "既存イベント"}
+                      {ev.type === "vacation_end"
+                        ? "長期休暇終了"
+                        : "既存イベント"}
                     </span>
                   </button>
                 ))}

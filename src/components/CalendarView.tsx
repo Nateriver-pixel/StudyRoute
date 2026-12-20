@@ -623,75 +623,75 @@ export function CalendarView() {
 
         {listTab === "events" ? (
           sortedEvents.length === 0 ? (
-          <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">
-            登録されているイベントはまだありません。右上の「イベント追加」やカレンダーの日付をクリックして追加できます。
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {sortedEvents.map((ev) => {
-              const normalized = normalizeDateKey(ev.targetDate);
-              const isPast = normalized < todayKey;
-              return (
-                <div
-                  key={ev.id}
-                  className={`flex items-start justify-between gap-3 p-3 rounded-xl border bg-slate-50 dark:bg-[#181d2c] border-slate-200 dark:border-slate-800 ${
-                    ev.isArchived || isPast ? "opacity-75" : ""
-                  }`}
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-black truncate">
-                        {ev.title}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${EVENT_TYPE_BADGE[ev.type]}`}
-                      >
-                        {EVENT_TYPE_LABELS[ev.type]}
-                      </span>
-                      {ev.manualPriority && (
+            <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">
+              登録されているイベントはまだありません。右上の「イベント追加」やカレンダーの日付をクリックして追加できます。
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {sortedEvents.map((ev) => {
+                const normalized = normalizeDateKey(ev.targetDate);
+                const isPast = normalized < todayKey;
+                return (
+                  <div
+                    key={ev.id}
+                    className={`flex items-start justify-between gap-3 p-3 rounded-xl border bg-slate-50 dark:bg-[#181d2c] border-slate-200 dark:border-slate-800 ${
+                      ev.isArchived || isPast ? "opacity-75" : ""
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-black truncate">
+                          {ev.title}
+                        </span>
                         <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[ev.manualPriority]}`}
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${EVENT_TYPE_BADGE[ev.type]}`}
                         >
-                          優先:{EVENT_PRIORITY_LABELS[ev.manualPriority]}
+                          {EVENT_TYPE_LABELS[ev.type]}
                         </span>
-                      )}
-                      {ev.isArchived && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400">
-                          アーカイブ
-                        </span>
+                        {ev.manualPriority && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[ev.manualPriority]}`}
+                          >
+                            優先:{EVENT_PRIORITY_LABELS[ev.manualPriority]}
+                          </span>
+                        )}
+                        {ev.isArchived && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400">
+                            アーカイブ
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-bold text-slate-500">
+                        {normalized}
+                      </p>
+                      {ev.reflectionMemo && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                          {ev.reflectionMemo}
+                        </p>
                       )}
                     </div>
-                    <p className="text-[11px] font-bold text-slate-500">
-                      {normalized}
-                    </p>
-                    {ev.reflectionMemo && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                        {ev.reflectionMemo}
-                      </p>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(ev)}
+                        className="px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold cursor-pointer"
+                      >
+                        編集
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEvent(ev)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                        aria-label={`${ev.title}を削除`}
+                      >
+                        <i className="fa-solid fa-trash text-xs"></i>
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(ev)}
-                      className="px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold cursor-pointer"
-                    >
-                      編集
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteEvent(ev)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-                      aria-label={`${ev.title}を削除`}
-                    >
-                      <i className="fa-solid fa-trash text-xs"></i>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )
+                );
+              })}
+            </div>
+          )
         ) : sortedBreaks.length === 0 ? (
           <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">
             登録されている休みはまだありません。右上の「休み登録」から学校休みや長期休みを追加できます。
