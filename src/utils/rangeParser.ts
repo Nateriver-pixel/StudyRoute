@@ -5,7 +5,7 @@ export interface ParsedRange {
 }
 
 /**
- * rangeText（例: P.10-103, P24~45, P26~37、60・61, 1~800 など）から
+ * rangeText（例: P.10-103, P24~45, P26~37、60・61, 1~800, P1〜P150 など）から
  * 接頭辞（P.、P、問、No. 等）と数値配列を展開するヘルパー。
  * パースできない場合は null を返す。
  */
@@ -13,16 +13,34 @@ export function parseRangeUnits(text: string): ParsedRange | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
 
-  // 先頭の接頭辞（数字および区間記号の手前まで）を抽出
-  const match = trimmed.match(/^([^0-9~〜\-ー–—]+)?(.*)$/);
+  // 括弧や前後の装飾を考慮しつつ、先頭の接頭辞（数字および区間記号の手前まで）を抽出
+  // 例: "P1〜P150" -> prefix: "P", rawBody: "1〜150"
+  // 例: "(P1〜P150)" -> trimmedから括弧を除去するか、あるいはマッチングを調整
+  const cleanText = trimmed.replace(/^[（\(]\s*/, "").replace(/\s*[）\)]$/, "");
+
+  // 先頭の接頭辞（英字、全角英字、P、ページ、問など）と本文に分割
+  const match = cleanText.match(/^([A-Za-zａ-ｚＡ-ＺＰｐ\.]+)?\s*(.*)$/);
   if (!match) return null;
 
-  const prefix = match[1] ?? "";
-  const rawBody = match[2] ?? "";
+  let prefix = (match[1] ?? "").trim();
+  let rawBody = (match[2] ?? "").trim();
+
+  // もし prefix に数字が含まれている、または rawBody が数字を含まない場合のフォールバック
+  if (!rawBody || !/\d/.test(rawBody)) {
+    const fallbackMatch = cleanText.match(/^([^0-9~〜\-ー–—]+)?(.*)$/);
+    if (fallbackMatch) {
+      prefix = (fallbackMatch[1] ?? "").trim();
+      rawBody = (fallbackMatch[2] ?? "").trim();
+    }
+  }
+
   if (!rawBody || !/\d/.test(rawBody)) return null;
 
-  // 区間記号前後の空白を詰める（例: "10 - 20" -> "10-20"）
-  const normalizedBody = rawBody.replace(/\s*([~〜\-ー–—]|to)\s*/gi, "$1");
+  // 区間記号前後の空白や、二重プレフィックス（例: P1〜P150の2つ目のP）を綺麗にする
+  // 例: "1〜P150" や "1〜150"
+  const normalizedBody = rawBody
+    .replace(/[PＰpｐ]\s*/gi, "")
+    .replace(/\s*([~〜\-ー–—～to]|TO)\s*/gi, "$1");
 
   // 区切り文字（カンマ, 読点, 中黒, セミコロン, 空白）で分割
   const rawSegments = normalizedBody.split(/[,、・;\s]+/);
@@ -32,8 +50,8 @@ export function parseRangeUnits(text: string): ParsedRange | null {
     const s = seg.trim();
     if (!s) continue;
 
-    // 区間: 10-20, 10~20, 10〜20, 10ー20, 10to20
-    const rangeMatch = s.match(/^(\d+)(?:[~〜\-ー–—]|to)(\d+)$/i);
+    // 区間: 10-20, 10~20, 10〜20, 10～20, 10ー20, 10to20
+    const rangeMatch = s.match(/^(\d+)(?:[~〜\-ー–—～]|to)(\d+)$/i);
     if (rangeMatch) {
       const start = parseInt(rangeMatch[1], 10);
       const end = parseInt(rangeMatch[2], 10);
@@ -69,7 +87,7 @@ export function parseRangeUnits(text: string): ParsedRange | null {
   }
 
   return {
-    prefix,
+    prefix: prefix || "P",
     units: uniqueUnits,
     originalText: trimmed,
   };
@@ -100,7 +118,7 @@ export function parseSectionRange(
       units.push(u);
     }
     return {
-      prefix: "",
+      prefix: "P",
       units,
       originalText: `${startUnit}〜${endUnit}`,
     };
@@ -111,11 +129,11 @@ export function parseSectionRange(
 /**
  * 切り出された単位リストを連続区間ごとにまとめ、接頭辞を付与して整形する。
  * 連番は「〜」、飛び飛びは「、」で接続する。
- * 例: prefix "P.", units [26..37, 60, 61] -> "P.26〜37、60〜61"
+ * 例: prefix "P", units [26..37, 60, 61] -> "P26〜37、60〜61"
  */
 export function formatUnitsToRange(
   units: number[],
-  prefix: string = "",
+  prefix: string = "P",
 ): string {
   if (units.length === 0) return "";
 
@@ -135,7 +153,8 @@ export function formatUnitsToRange(
   }
   chunks.push(start === prev ? `${start}` : `${start}〜${prev}`);
 
-  return `${prefix}${chunks.join("、")}`;
+  const cleanPrefix = prefix.trim();
+  return `${cleanPrefix}${chunks.join("、")}`;
 }
 
 /**
@@ -163,8 +182,10 @@ export function resolveMaxUnitsPerSlot(unit?: string, prefix?: string): number {
   if (
     normUnit.includes("page") ||
     normUnit.includes("ページ") ||
+    normUnit === "section" || // 教材のデフォルトunitがsectionであっても、Pやページプレフィックス、あるいはページ範囲であれば50P上限を適用
     normPrefix.startsWith("p") ||
-    normPrefix.includes("ページ")
+    normPrefix.includes("ページ") ||
+    normPrefix === "" // プレフィックス未指定やP系の場合もページとして扱う
   ) {
     return 50;
   }
