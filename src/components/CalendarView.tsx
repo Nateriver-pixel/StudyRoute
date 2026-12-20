@@ -25,6 +25,7 @@ const normalizeDateKey = (raw: string | undefined | null): string => {
 };
 
 const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
+const WEEK_TASK_LIMIT = 3;
 
 const SUBJECT_LABELS: Record<Subject, string> = {
   other: "教科なし",
@@ -95,6 +96,9 @@ export function CalendarView() {
   const [breakModalOpen, setBreakModalOpen] = useState(false);
   const [editingBreak, setEditingBreak] = useState<StudyBreak | null>(null);
   const [breakModalInitialDate, setBreakModalInitialDate] = useState("");
+  const [expandedWeekDates, setExpandedWeekDates] = useState<
+    Record<string, boolean>
+  >({});
 
   useEffect(() => {
     let active = true;
@@ -407,6 +411,11 @@ export function CalendarView() {
               const holidayName = holidays[d.key];
               const isHoliday = Boolean(holidayName);
               const isToday = d.key === todayKey;
+              const isExpanded = Boolean(expandedWeekDates[d.key]);
+              const visibleTasks = isExpanded
+                ? list
+                : list.slice(0, WEEK_TASK_LIMIT);
+              const hiddenTaskCount = list.length - WEEK_TASK_LIMIT;
               return (
                 <div
                   key={d.key}
@@ -538,17 +547,36 @@ export function CalendarView() {
                         予定なし（クリックで追加）
                       </p>
                     ) : (
-                      list.map((t) => (
-                        <div
-                          key={t.id}
-                          className="text-xs font-bold flex justify-between gap-2"
-                        >
-                          <span className="truncate">{t.title}</span>
-                          <span className="text-[10px] text-slate-500 shrink-0">
-                            {t.estimatedMinutes}分
-                          </span>
-                        </div>
-                      ))
+                      <>
+                        {visibleTasks.map((t) => (
+                          <div
+                            key={t.id}
+                            className="text-xs font-bold flex justify-between gap-2"
+                          >
+                            <span className="truncate">{t.title}</span>
+                            <span className="text-[10px] text-slate-500 shrink-0">
+                              {t.estimatedMinutes}分
+                            </span>
+                          </div>
+                        ))}
+                        {hiddenTaskCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={(evt) => {
+                              evt.stopPropagation();
+                              setExpandedWeekDates((prev) => ({
+                                ...prev,
+                                [d.key]: !prev[d.key],
+                              }));
+                            }}
+                            className="text-[11px] font-bold text-indigo-500 hover:text-indigo-400 cursor-pointer pt-0.5"
+                          >
+                            {isExpanded
+                              ? "折りたたむ"
+                              : `＋他${hiddenTaskCount}件を表示`}
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
