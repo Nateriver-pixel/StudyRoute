@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
 import type {
   Homework,
@@ -28,6 +28,16 @@ const SUBJECTS: Record<Subject, string> = {
   info: "情報",
   other: "その他",
 };
+const SUBJECT_ORDER: Subject[] = [
+  "english",
+  "math",
+  "japanese",
+  "science",
+  "social",
+  "info",
+  "other",
+];
+const HW_EXPANDED_SUBJECTS_KEY = "studyroute:hw-expanded-subjects";
 const UNITS: Record<MaterialUnit, string> = {
   page: "ページ",
   question: "問",
@@ -150,6 +160,81 @@ export function MaterialsView() {
   const [editHwMinutes, setEditHwMinutes] = useState(30);
   const [tocMaterialId, setTocMaterialId] = useState<string | null>(null);
   const [examModalOpen, setExamModalOpen] = useState(false);
+  const [expandedHwSubjects, setExpandedHwSubjects] = useState<
+    Record<string, boolean>
+  >(() => {
+    try {
+      const raw = localStorage.getItem(HW_EXPANDED_SUBJECTS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const saveExpandedHwSubjects = (next: Record<string, boolean>) => {
+    try {
+      localStorage.setItem(HW_EXPANDED_SUBJECTS_KEY, JSON.stringify(next));
+    } catch {
+      // localStorage が使えない環境でも開閉操作自体は継続する
+    }
+  };
+
+  const toggleHwSubject = (key: string) => {
+    setExpandedHwSubjects((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      saveExpandedHwSubjects(next);
+      return next;
+    });
+  };
+
+  const homeworkGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        items: Homework[];
+        doneCount: number;
+        totalMinutes: number;
+      }
+    >();
+    for (const h of homeworks) {
+      const key = h.subject || "unclassified";
+      const label = SUBJECTS[h.subject] ?? "未分類";
+      let group = map.get(key);
+      if (!group) {
+        group = { key, label, items: [], doneCount: 0, totalMinutes: 0 };
+        map.set(key, group);
+      }
+      group.items.push(h);
+      if (h.isDone) group.doneCount += 1;
+      group.totalMinutes += h.estimatedMinutes || 0;
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const ai = SUBJECT_ORDER.indexOf(a.key as Subject);
+      const bi = SUBJECT_ORDER.indexOf(b.key as Subject);
+      const ao = ai === -1 ? SUBJECT_ORDER.length : ai;
+      const bo = bi === -1 ? SUBJECT_ORDER.length : bi;
+      return ao - bo;
+    });
+  }, [homeworks]);
+
+  const allHwExpanded =
+    homeworkGroups.length > 0 &&
+    homeworkGroups.every((g) => Boolean(expandedHwSubjects[g.key]));
+
+  const toggleAllHwSubjects = () => {
+    const next: Record<string, boolean> = {};
+    if (!allHwExpanded) {
+      for (const g of homeworkGroups) {
+        next[g.key] = true;
+      }
+    }
+    setExpandedHwSubjects(next);
+    saveExpandedHwSubjects(next);
+  };
 
   const openManualHw = () => {
     if (hwManualOpen) {
@@ -254,7 +339,19 @@ export function MaterialsView() {
           <h2 className="text-sm font-black flex items-center gap-2">
             <i className="fa-solid fa-clipboard-list text-indigo-500"></i>宿題
           </h2>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {homeworkGroups.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllHwSubjects}
+                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold cursor-pointer flex items-center gap-1 hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                <i
+                  className={`fa-solid ${allHwExpanded ? "fa-chevron-up" : "fa-chevron-down"} text-[9px]`}
+                ></i>
+                {allHwExpanded ? "すべて折りたたむ" : "すべて展開"}
+              </button>
+            )}
             <button
               type="button"
               onClick={openManualHw}
@@ -369,8 +466,41 @@ export function MaterialsView() {
             登録されている宿題はありません
           </p>
         ) : (
-          <ul className="space-y-2">
-            {homeworks.map((h) => {
+          <div className="space-y-2">
+            {homeworkGroups.map((group) => {
+              const isOpen = Boolean(expandedHwSubjects[group.key]);
+              const allDone = group.doneCount === group.items.length;
+              return (
+                <div
+                  key={group.key}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleHwSubject(group.key)}
+                    aria-expanded={isOpen}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 dark:bg-[#181d2c] hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer text-left"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-black truncate">
+                        {group.label}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${allDone ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"}`}
+                      >
+                        {group.doneCount} / {group.items.length}件
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 text-[10px] font-bold text-slate-500">
+                      <span>計 {group.totalMinutes}分</span>
+                      <i
+                        className={`fa-solid ${isOpen ? "fa-chevron-up" : "fa-chevron-down"} text-[10px]`}
+                      ></i>
+                    </div>
+                  </button>
+                  {isOpen && (
+                    <ul className="p-2 space-y-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121622]">
+                      {group.items.map((h) => {
               const linkedEv = h.linkedEventId
                 ? eventMap.get(h.linkedEventId)
                 : null;
@@ -495,7 +625,12 @@ export function MaterialsView() {
                 </li>
               );
             })}
-          </ul>
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </section>
 
