@@ -161,9 +161,14 @@ export function CalendarView() {
     const hw = t.homeworkId ? homeworkById.get(t.homeworkId) : undefined;
     const mat = t.materialId ? materialById.get(t.materialId) : undefined;
     const cleanedTitle = t.title.replace(/^宿題:\s*/, "").trim();
-    const baseName = mat?.name?.trim() || hw?.title?.trim() || cleanedTitle;
     const rangeText = hw?.rangeText?.trim() ?? "";
-    const showRange = Boolean(rangeText) && !baseName.includes(rangeText);
+    // 分割済みの範囲が含まれている t.title を最優先で表示する
+    const baseName =
+      cleanedTitle || mat?.name?.trim() || hw?.title?.trim() || "";
+    const showRange =
+      Boolean(rangeText) &&
+      !baseName.includes(rangeText) &&
+      !hw?.title?.trim()?.includes(rangeText);
     return {
       subjectLabel: SUBJECT_LABELS[t.subject],
       isHomework: Boolean(t.homeworkId || t.title.startsWith("宿題:")),

@@ -179,9 +179,13 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
     const hw = t.homeworkId ? homeworkById.get(t.homeworkId) : undefined;
     const mat = t.materialId ? materialById.get(t.materialId) : undefined;
     const cleanedTitle = t.title.replace(/^宿題:\s*/, "").trim();
-    const baseName = mat?.name?.trim() || hw?.title?.trim() || cleanedTitle;
     const rangeText = hw?.rangeText?.trim() ?? "";
-    const showRange = Boolean(rangeText) && !baseName.includes(rangeText);
+    const baseName =
+      cleanedTitle || mat?.name?.trim() || hw?.title?.trim() || "";
+    const showRange =
+      Boolean(rangeText) &&
+      !baseName.includes(rangeText) &&
+      !hw?.title?.trim()?.includes(rangeText);
     const subjectLabel =
       SUBJECT_OPTIONS.find((opt) => opt.value === t.subject)?.label ??
       "教科なし";
