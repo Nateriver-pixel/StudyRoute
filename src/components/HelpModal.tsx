@@ -40,18 +40,18 @@ const EXAM_PHASES = [
 const BASIC_STEPS = [
   {
     step: "1",
-    title: "教材を登録",
-    desc: "「教材」タブで普段使う問題集・参考書を追加します（名前と教科だけでOK）。",
+    title: "教材を登録（略称でOK）",
+    desc: "「教材」タブで問題集・参考書を追加します。名前は略称（例：青チャ2B、富井の古典文法）で大丈夫ですが、表記を統一しておくとペア配置やAI相談の精度が上がります。",
   },
   {
     step: "2",
-    title: "単元・考査範囲を設定（または画像抽出）",
-    desc: "教材カードを開いて単元や考査範囲を登録。宿題や範囲表は「画像から追加」も使えます。",
+    title: "単元・宿題・イベントを設定",
+    desc: "単元や考査範囲、宿題の締切を登録します。宿題や範囲表は「画像から追加」でまとめて抽出できます。",
   },
   {
     step: "3",
-    title: "計画生成・ログ記録",
-    desc: "自動計画生成で開始日（冬休み初日など）を指定でき、60分超のタスクは複数日に分割されます。「ホーム」で今日の計画を確認し、ログを記録します。",
+    title: "自動計画生成・フィードバック記録",
+    desc: "1日のキャパの15%をバッファとして自動確保し、50ページ超の自動分割・5分単位丸めを行ってスケジュールを生成します。完了後は ◎○△□ で手応えを記録しましょう。",
   },
 ];
 
@@ -141,16 +141,20 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
                   <i className="fa-solid fa-plus text-indigo-500 mr-1.5 text-[11px]"></i>
-                  教材の登録
+                  教材の登録とペース補正
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">教材は「教材名・教科」だけで登録できます（総量は任意）。</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  教材は「教材名・教科」だけで登録できます（総量は任意）。ペース補正係数（paceFactor）は初期値1.0から始まり、完了フィードバックの実測時間に応じて自動で調整されます。
+                </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
                   <i className="fa-solid fa-list-check text-indigo-500 mr-1.5 text-[11px]"></i>
-                  単元・理解度・考査範囲
+                  単元・ミニ目標・ペア配置
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">カードを展開して単元（範囲・メモ・理解度4段階 ◎/〇/△/×・考査範囲ON/OFF）を追加できます。</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  カードを展開して単元・理解度（◎/〇/△/×）・考査範囲ON/OFFを追加できます。インプット教材（富井の古典文法・漢文早覚え等）が前提の場合、国語宿題と同日ペア配置されます。
+                </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
@@ -175,8 +179,14 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                   3. <b className="text-slate-900 dark:text-slate-100">考査先行度（Phase 1〜5）</b>
                 </p>
                 <p className="text-slate-500 dark:text-slate-400">
-                  4. 理解度（
-                  <b className="text-slate-900 dark:text-slate-100">× ＞ △ ＞ 〇 ＞ ◎</b>）
+                  4. 理解度（<b className="text-slate-900 dark:text-slate-100">× ＞ △ ＞ 〇 ＞ ◎</b>）
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
+                <p className="font-bold text-slate-900 dark:text-white">自動配置・警告バッジの意味</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  各日のキャパから<b>15%のバッファ枠</b>を残して配分します。入りきらない分がある場合は赤字・アンバーの警告バッジ（<code className="text-[10px]">CAPACITY_EXCEEDED</code> /{" "}
+                  <code className="text-[10px]">DEADLINE_MISSED</code> 等）が表示されるので、「溢れ分をAIで再配置する」かキャパ・締切を調整してください。
                 </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
@@ -200,35 +210,41 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
             <>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
+                  <i className="fa-solid fa-clipboard-check text-indigo-500 mr-1.5 text-[11px]"></i>
+                  完了フィードバック（◎・○・△・□）
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <b>◎</b> 完璧 / <b>○</b> 普通 / <b>△</b> 要復習（1・2・3・7日後を選んで復習枠へ投入） / <b>□</b>{" "}
+                  スキップ（係数計算から除外）。実測時間・ショートコメント・自由メモを記録すると、AI再相談やペース補正に活用されます。
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                <p className="font-bold text-slate-900 dark:text-white">
                   <i className="fa-solid fa-calendar-week text-indigo-500 mr-1.5 text-[11px]"></i>
                   自動計画生成・週間カレンダー
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  自動計画生成は開始日を指定でき（冬休み初日など）、60分を超えるタスクは複数日に分割して負荷が分散されます。週間カレンダーでは1日4件以上のタスクは折りたたまれ、必要に応じて展開できます。
+                  50ページ超の範囲は自動で分割され、所要時間は5分単位に丸めて配置されます。週間カレンダーでは1日4件以上のタスクは折りたたまれ、必要に応じて展開できます。
                 </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
                   <i className="fa-solid fa-wand-magic-sparkles text-indigo-500 mr-1.5 text-[11px]"></i>
-                  骨組み作成（相談）・AI微調整（リルート）
+                  AI相談・骨組み作成・差分確認
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  骨組み作成は一括登録後に「計画を生成してカレンダーに反映」でタスクへ反映でき、過去の相談履歴も折りたたみ式で確認できます。AI微調整は対象期間・教科で絞り込んで相談でき、適用前の追加／削除プレビュー確認と1回分の「直前の状態に戻す（Undo）」ができます。
+                  期間フィルターは「今日〜7日/14日」に加え、<b>イベントの開始日〜終了日</b>や長期休暇期間でも絞り込めます。AI提案は <code>taskId</code> ベースの Before / After
+                  差分プレビューで確認でき、反映後の「直前の状態に戻す（Undo）」にも対応しています。
                 </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
-                  <i className="fa-solid fa-stopwatch text-indigo-500 mr-1.5 text-[11px]"></i>
-                  学習ログ記録・週次レビュー
+                  <i className="fa-solid fa-shield-halved text-indigo-500 mr-1.5 text-[11px]"></i>
+                  クラウド同期保護・JSONバックアップ
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">タイマー・手入力で学習ログを記録できます。週次レビューで1週間の学習時間や教科バランスを振り返れます。</p>
-              </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-                <p className="font-bold text-slate-900 dark:text-white">
-                  <i className="fa-solid fa-file-export text-indigo-500 mr-1.5 text-[11px]"></i>
-                  JSONバックアップ / インポート
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  通信エラー時や初期の空データ状態ではクラウドへの自動上書きをブロックします。大きな変更の前は「設定」タブからJSONバックアップを保存しておくと安心です。
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">「設定」タブから全データをJSON形式で保存・復元できます。</p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                 <p className="font-bold text-slate-900 dark:text-white">
