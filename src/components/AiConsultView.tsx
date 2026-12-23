@@ -104,6 +104,7 @@ export function AiConsultView() {
   const {
     materials,
     events,
+    breaks,
     homeworks,
     tasks,
     previousTasks,
@@ -850,6 +851,7 @@ ${itemsSummary}`;
               filterSubject={filterSubject}
               setFilterSubject={setFilterSubject}
               events={events}
+              breaks={breaks}
               todayKey={todayKey}
               subjectOptions={SUBJECT_OPTIONS}
             />
