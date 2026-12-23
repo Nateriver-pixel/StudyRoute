@@ -120,6 +120,7 @@ export function MaterialsView() {
   const [secMiniGoal, setSecMiniGoal] = useState(false);
   const [secMiniGoalMode, setSecMiniGoalMode] = useState<string>("");
   const [secMiniGoalDate, setSecMiniGoalDate] = useState("");
+  const [secLinkedHomeworkId, setSecLinkedHomeworkId] = useState("");
   const [secEst, setSecEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: 30,
   });
@@ -983,6 +984,19 @@ export function MaterialsView() {
                         className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                       />
                     </div>
+                    <select
+                      value={secLinkedHomeworkId}
+                      onChange={(e) => setSecLinkedHomeworkId(e.target.value)}
+                      title="セットで進める宿題"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                    >
+                      <option value="">セットで進める宿題（なし）</option>
+                      {homeworks.map((hw) => (
+                        <option key={hw.id} value={hw.id}>
+                          宿題: {hw.title}
+                        </option>
+                      ))}
+                    </select>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="text"
@@ -1055,6 +1069,8 @@ export function MaterialsView() {
                             endUnit: 0,
                             rangeText: secRange.trim() || undefined,
                             memo: secMemo.trim() || undefined,
+                            category: secLinkedHomeworkId ? "paired_input" : undefined,
+                            linkedHomeworkId: secLinkedHomeworkId || undefined,
                             isExamScope: secExam,
                             isMiniGoal: secMiniGoal,
                             miniGoalEventId:
@@ -1078,6 +1094,7 @@ export function MaterialsView() {
                           setSecTitle("");
                           setSecRange("");
                           setSecMemo("");
+                          setSecLinkedHomeworkId("");
                           setSecMiniGoal(false);
                           setSecMiniGoalMode("");
                           setSecMiniGoalDate("");
@@ -1249,6 +1266,26 @@ export function MaterialsView() {
                               </>
                             )}
                             {s.memo && <span>{s.memo}</span>}
+                            <select
+                              value={s.linkedHomeworkId ?? ""}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                updateMaterialSection(m.id, s.id, {
+                                  linkedHomeworkId: v || undefined,
+                                  category: v ? "paired_input" : undefined,
+                                  updatedAt: Date.now(),
+                                });
+                              }}
+                              title="セットで進める宿題"
+                              className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
+                            >
+                              <option value="">セット宿題: なし</option>
+                              {homeworks.map((hw) => (
+                                <option key={hw.id} value={hw.id}>
+                                  宿題: {hw.title}
+                                </option>
+                              ))}
+                            </select>
                             {updatedLabel && <span>更新 {updatedLabel}</span>}
                           </div>
                         </div>
