@@ -269,6 +269,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   };
 
   const placeChunk = (chunk: PlanChunk, date: string, isRelaxedPairing: boolean) => {
+    if (chunk.title.includes("富井")) {
+      console.log("置いた:", date, chunk.startUnit, chunk.category, chunk.chunkId);
+    }
     const slot = capacityMap[date];
     consumeCapacity(slot, chunk);
     placedChunkIds.add(chunk.chunkId);
