@@ -1,21 +1,6 @@
 import type { Subject } from "../types/schemas";
 
-export const MASTER_SUBJECTS = [
-  "数I・A",
-  "数C",
-  "数IIB探求",
-  "物理基礎",
-  "化学",
-  "生物基礎",
-  "論国",
-  "保健",
-  "古典",
-  "論表",
-  "公共",
-  "英コミュ",
-  "情報",
-  "その他",
-] as const;
+export const MASTER_SUBJECTS = ["数I・A", "数C", "数IIB探求", "物理基礎", "化学", "生物基礎", "論国", "保健", "古典", "論表", "公共", "英コミュ", "情報", "その他"] as const;
 
 export type MasterSubject = (typeof MASTER_SUBJECTS)[number];
 
@@ -36,19 +21,7 @@ function canonicalize(raw: string): string {
  * エイリアス辞書（正式名・別名・略称 → マスター教科名）
  */
 const SUBJECT_ALIASES: Record<MasterSubject, string[]> = {
-  "数I・A": [
-    "数I・A",
-    "数1A",
-    "数1・A",
-    "数学I・A",
-    "数学1A",
-    "数学1・A",
-    "数I",
-    "数学I",
-    "数学1",
-    "数1",
-    "数ia",
-  ],
+  "数I・A": ["数I・A", "数1A", "数1・A", "数学I・A", "数学1A", "数学1・A", "数I", "数学I", "数学1", "数1", "数ia"],
   数C: ["数C", "数学C", "数学c", "すうC", "数c", "MathC"],
   数IIB探求: [
     "数IIB探求",
@@ -78,16 +51,7 @@ const SUBJECT_ALIASES: Record<MasterSubject, string[]> = {
   論国: ["論国", "論理国語", "現代文", "現国", "国語総合"],
   保健: ["保健", "保健体育", "保体", "体育"],
   古典: ["古典", "古典探究", "古典探求", "古文", "漢文", "古漢"],
-  論表: [
-    "論表",
-    "論理・表現",
-    "論理表現",
-    "論理・表現II",
-    "論理・表現I",
-    "英表",
-    "英語表現",
-    "ライティング",
-  ],
+  論表: ["論表", "論理・表現", "論理表現", "論理・表現II", "論理・表現I", "英表", "英語表現", "ライティング"],
   公共: ["公共", "現代社会", "現社", "公民", "倫理", "政治経済", "政経"],
   英コミュ: [
     "英コミュ",
@@ -109,10 +73,7 @@ const SUBJECT_ALIASES: Record<MasterSubject, string[]> = {
 };
 
 const ALIAS_MAP = new Map<string, MasterSubject>();
-for (const [master, aliases] of Object.entries(SUBJECT_ALIASES) as [
-  MasterSubject,
-  string[],
-][]) {
+for (const [master, aliases] of Object.entries(SUBJECT_ALIASES) as [MasterSubject, string[]][]) {
   ALIAS_MAP.set(canonicalize(master), master);
   for (const alias of aliases) {
     ALIAS_MAP.set(canonicalize(alias), master);
@@ -123,9 +84,7 @@ for (const [master, aliases] of Object.entries(SUBJECT_ALIASES) as [
  * 任意の教科名文字列をマスター教科名に正規化する。
  * どれにも一致しない場合は安全側として `null` を返す。
  */
-export function normalizeSubjectName(
-  raw: string | null | undefined,
-): MasterSubject | null {
+export function normalizeSubjectName(raw: string | null | undefined): MasterSubject | null {
   if (!raw) return null;
   const key = canonicalize(raw);
   if (!key) return null;
@@ -150,9 +109,7 @@ export function normalizeSubjectName(
 /**
  * マスター教科名を既存の `Subject` カテゴリへ変換する（後方互換・分析連携用）。
  */
-export function toSubjectCategory(
-  master: MasterSubject | null | undefined,
-): Subject {
+export function toSubjectCategory(master: MasterSubject | null | undefined): Subject {
   switch (master) {
     case "数I・A":
     case "数C":
@@ -192,10 +149,7 @@ const FALLBACK_CATEGORY_LABEL: Record<Subject, string> = {
 /**
  * 既存教材・単元の表示用教科名を取得する。
  */
-export function getDisplaySubjectName(
-  subject: Subject,
-  subjectName?: string,
-): string {
+export function getDisplaySubjectName(subject: Subject, subjectName?: string): string {
   if (subjectName && subjectName.trim()) return subjectName;
   return FALLBACK_CATEGORY_LABEL[subject] ?? "その他";
 }

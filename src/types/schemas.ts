@@ -1,45 +1,18 @@
 import { z } from "zod";
 
-export const SubjectSchema = z.enum([
-  "english",
-  "math",
-  "japanese",
-  "science",
-  "social",
-  "info",
-  "other",
-]);
+export const SubjectSchema = z.enum(["english", "math", "japanese", "science", "social", "info", "other"]);
 export type Subject = z.infer<typeof SubjectSchema>;
 
-export const MaterialUnitSchema = z.enum([
-  "page",
-  "question",
-  "example",
-  "word",
-  "section",
-  "minute",
-]);
+export const MaterialUnitSchema = z.enum(["page", "question", "example", "word", "section", "minute"]);
 export type MaterialUnit = z.infer<typeof MaterialUnitSchema>;
 
 export const UnderstandingSchema = z.enum(["perfect", "ok", "shaky", "ng"]);
 export type Understanding = z.infer<typeof UnderstandingSchema>;
 
-export const PlanCategorySchema = z.enum([
-  "fixed",
-  "homework",
-  "paired_input",
-  "eiken",
-  "mock_exam",
-  "other",
-]);
+export const PlanCategorySchema = z.enum(["fixed", "homework", "paired_input", "eiken", "mock_exam", "other"]);
 export type PlanCategory = z.infer<typeof PlanCategorySchema>;
 
-export const TaskRatingSchema = z.enum([
-  "double_circle",
-  "circle",
-  "triangle",
-  "square",
-]);
+export const TaskRatingSchema = z.enum(["double_circle", "circle", "triangle", "square"]);
 export type TaskRating = z.infer<typeof TaskRatingSchema>;
 
 export const TaskFeedbackSchema = z.object({
@@ -212,9 +185,7 @@ export const DayCapacitySchema = z.object({
   }),
   overrides: z.record(z.string(), z.number().min(0)).default({}),
   bufferRatio: z.number().min(0).max(1).optional(),
-  bufferWeekdays: z
-    .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
-    .default(["sun"]),
+  bufferWeekdays: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).default(["sun"]),
 });
 export type DayCapacity = z.infer<typeof DayCapacitySchema>;
 

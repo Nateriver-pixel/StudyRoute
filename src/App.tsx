@@ -60,13 +60,7 @@ export default function App() {
   useEffect(() => {
     if (!currentUser || !isCloudLoaded) return;
     // 主要データがすべて空の初期状態ではクラウドデータを上書きしない
-    if (
-      materials.length === 0 &&
-      events.length === 0 &&
-      homeworks.length === 0 &&
-      tasks.length === 0 &&
-      logs.length === 0
-    ) {
+    if (materials.length === 0 && events.length === 0 && homeworks.length === 0 && tasks.length === 0 && logs.length === 0) {
       return;
     }
     if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);

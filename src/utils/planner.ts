@@ -4,11 +4,7 @@
  * - 「漢文早覚え」を含むタスクと「漢文必携チェックノート」を含むタスクを同じ日付に揃える
  * - 宿題（アウトプット）が無い日にインプットだけ単体で残っている場合は、最も近い宿題のある日へ移動させる
  */
-function getTaskMaterialKey(t: {
-  homeworkId?: string;
-  materialId?: string;
-  title: string;
-}): string {
+function getTaskMaterialKey(t: { homeworkId?: string; materialId?: string; title: string }): string {
   if (t.homeworkId) return `hw_${t.homeworkId}`;
   if (t.materialId) return `mat_${t.materialId}`;
 
@@ -49,36 +45,18 @@ export function applyForcedPairingCorrection(tasks: StudyTask[]): StudyTask[] {
   alignPairs("漢文早覚え", "漢文必携チェックノート");
 
   const fixIsolatedInputs = (inputKeyword: string, outputKeyword: string) => {
-    const inputTasks = cloned.filter(
-      (t) => t.title.includes(inputKeyword) && !t.isCompleted,
-    );
+    const inputTasks = cloned.filter((t) => t.title.includes(inputKeyword) && !t.isCompleted);
     for (const inTask of inputTasks) {
-      const hasOutputOnSameDate = cloned.some(
-        (t) =>
-          t.date === inTask.date &&
-          t.title.includes(outputKeyword) &&
-          !t.isCompleted &&
-          t.id !== inTask.id,
-      );
+      const hasOutputOnSameDate = cloned.some((t) => t.date === inTask.date && t.title.includes(outputKeyword) && !t.isCompleted && t.id !== inTask.id);
       if (!hasOutputOnSameDate) {
-        const outputTasks = cloned.filter(
-          (t) => t.title.includes(outputKeyword) && !t.isCompleted,
-        );
+        const outputTasks = cloned.filter((t) => t.title.includes(outputKeyword) && !t.isCompleted);
         if (outputTasks.length > 0) {
           // 同一日にアウトプットが既に集中しすぎていないか（最大2タスク以下を優先）考慮しつつ最も近い日を探す
           outputTasks.sort((o1, o2) => {
-            const count1 = cloned.filter(
-              (t) => t.date === o1.date && t.title.includes(outputKeyword),
-            ).length;
-            const count2 = cloned.filter(
-              (t) => t.date === o2.date && t.title.includes(outputKeyword),
-            ).length;
-            const dist1 = Math.abs(
-              new Date(o1.date).getTime() - new Date(inTask.date).getTime(),
-            );
-            const dist2 = Math.abs(
-              new Date(o2.date).getTime() - new Date(inTask.date).getTime(),
-            );
+            const count1 = cloned.filter((t) => t.date === o1.date && t.title.includes(outputKeyword)).length;
+            const count2 = cloned.filter((t) => t.date === o2.date && t.title.includes(outputKeyword)).length;
+            const dist1 = Math.abs(new Date(o1.date).getTime() - new Date(inTask.date).getTime());
+            const dist2 = Math.abs(new Date(o2.date).getTime() - new Date(inTask.date).getTime());
             // 同日に既に2つ以上ある日は後回し
             if (count1 >= 2 && count2 < 2) return 1;
             if (count2 >= 2 && count1 < 2) return -1;
@@ -111,11 +89,7 @@ export function applyForcedPairingCorrection(tasks: StudyTask[]): StudyTask[] {
  *    - すでにキャパの85%以上埋まっている日はAIの配分を尊重して触らない。
  *    - 残り時間が60分以上大きく余っている日のみ、未配置の優先タスクまたは既存の復習・模試対策タスクを、remainingMinutes >= task.estimatedMinutes の範囲で while ループにて補充する。
  */
-export function normalizeAndEnforcePlan(
-  tasks: StudyTask[],
-  capacity: DayCapacity,
-  unallocatedPool?: StudyTask[],
-): StudyTask[] {
+export function normalizeAndEnforcePlan(tasks: StudyTask[], capacity: DayCapacity, unallocatedPool?: StudyTask[]): StudyTask[] {
   // 1. 形式の正規化（絶対ルール）
   const normalizedTasks: StudyTask[] = [];
   let seq = 1;
@@ -125,39 +99,24 @@ export function normalizeAndEnforcePlan(
     cloned.estimatedMinutes = roundMinutes(cloned.estimatedMinutes);
 
     // ページ範囲チェック（例: P1〜80 や 1〜100 のような範囲を解析）
-    const rangeMatch = cloned.title.match(
-      /(?:P\.?|ページ)?\s*([0-9０-９]+)\s*[〜〜〜\-ー〜～]\s*([0-9０-９]+)/i,
-    );
+    const rangeMatch = cloned.title.match(/(?:P\.?|ページ)?\s*([0-9０-９]+)\s*[〜〜〜\-ー〜～]\s*([0-9０-９]+)/i);
     if (rangeMatch) {
       const startNum = parseInt(
-        rangeMatch[1].replace(/[０-９]/g, (s) =>
-          String.fromCharCode(s.charCodeAt(0) - 0xfee0),
-        ),
+        rangeMatch[1].replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xfee0)),
         10,
       );
       const endNum = parseInt(
-        rangeMatch[2].replace(/[０-９]/g, (s) =>
-          String.fromCharCode(s.charCodeAt(0) - 0xfee0),
-        ),
+        rangeMatch[2].replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xfee0)),
         10,
       );
-      if (
-        Number.isFinite(startNum) &&
-        Number.isFinite(endNum) &&
-        endNum > startNum
-      ) {
+      if (Number.isFinite(startNum) && Number.isFinite(endNum) && endNum > startNum) {
         const totalPages = endNum - startNum + 1;
         if (totalPages > 50) {
           // 50ページ以下に分割
           const numChunks = Math.ceil(totalPages / 50);
-          const minutesPerChunk = roundMinutes(
-            cloned.estimatedMinutes / numChunks,
-          );
+          const minutesPerChunk = roundMinutes(cloned.estimatedMinutes / numChunks);
           const baseTitleClean = cloned.title
-            .replace(
-              /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
-              "",
-            )
+            .replace(/\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/, "")
             .replace(/\s*\([^)]+\)\s*$/, "")
             .replace(/\s*（[^）]+）\s*$/, "")
             .trim();
@@ -167,12 +126,7 @@ export function normalizeAndEnforcePlan(
             const chunkEnd = Math.min(endNum, chunkStart + 49);
             const chunkPages = chunkEnd - chunkStart + 1;
             const isLast = c === numChunks - 1;
-            const chunkMins = isLast
-              ? Math.max(
-                  5,
-                  cloned.estimatedMinutes - minutesPerChunk * (numChunks - 1),
-                )
-              : minutesPerChunk;
+            const chunkMins = isLast ? Math.max(5, cloned.estimatedMinutes - minutesPerChunk * (numChunks - 1)) : minutesPerChunk;
 
             normalizedTasks.push({
               ...cloned,
@@ -214,12 +168,7 @@ export function normalizeAndEnforcePlan(
       // ② ミニ目標に紐づく未配置タスク
       if (t.title.includes("ミニ目標") || t.title.includes("目標")) return 2;
       // ③ 英検・模試対策
-      if (
-        t.title.includes("模試") ||
-        t.title.includes("英検") ||
-        t.title.includes("共通テスト")
-      )
-        return 3;
+      if (t.title.includes("模試") || t.title.includes("英検") || t.title.includes("共通テスト")) return 3;
       // ④ その他
       return 4;
     };
@@ -233,10 +182,7 @@ export function normalizeAndEnforcePlan(
     const dayCap = getRawDayCapacity(capacity, dateKey);
     if (dayCap <= 0) continue;
 
-    const totalAssignedMinutes = dayTasks.reduce(
-      (sum, t) => sum + t.estimatedMinutes,
-      0,
-    );
+    const totalAssignedMinutes = dayTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
     const fillThreshold = dayCap * 0.85;
 
     // すでにキャパの85%以上埋まっている日はAIの配分を尊重して触らない
@@ -249,11 +195,7 @@ export function normalizeAndEnforcePlan(
       const existingKeys = new Set(dayTasks.map(getTaskMaterialKey));
 
       // 1. まず「その日にまだ存在しない教材」を最優先で探索（プールは優先順位順にソート済み）
-      let candidateIdx = pool.findIndex(
-        (item) =>
-          item.estimatedMinutes <= remainingCapacity &&
-          !existingKeys.has(getTaskMaterialKey(item)),
-      );
+      let candidateIdx = pool.findIndex((item) => item.estimatedMinutes <= remainingCapacity && !existingKeys.has(getTaskMaterialKey(item)));
 
       // 2. 他の教材がすべて埋まっていて、どうしても枠が空いている場合のみ、同一教材の追加をフォールバックとして許可
       // （ただし「演習ノート」等の同じ教材が1日に3つ以上固まらないよう、同日上限2個までに制限）
@@ -261,9 +203,7 @@ export function normalizeAndEnforcePlan(
         candidateIdx = pool.findIndex((item) => {
           if (item.estimatedMinutes > remainingCapacity) return false;
           const k = getTaskMaterialKey(item);
-          const count = dayTasks.filter(
-            (t) => getTaskMaterialKey(t) === k,
-          ).length;
+          const count = dayTasks.filter((t) => getTaskMaterialKey(t) === k).length;
           return count < 2;
         });
       }
@@ -292,40 +232,15 @@ export function normalizeAndEnforcePlan(
   return finalTasks;
 }
 
-import type {
-  DayCapacity,
-  Homework,
-  Material,
-  StudyEvent,
-  StudyTask,
-  Understanding,
-} from "../types/schemas";
+import type { DayCapacity, Homework, Material, StudyEvent, StudyTask, Understanding } from "../types/schemas";
 import type { PlanMode } from "../store/useStudyStore";
 import { normalizeSubjectName } from "./subjects";
-import {
-  parseRangeUnits,
-  parseSectionRange,
-  formatUnitsToRange,
-  resolveMaxUnitsPerSlot,
-  type ParsedRange,
-} from "./rangeParser";
-import {
-  allocateStudyPlanSlots,
-  resolveTargetEndKey,
-  diffDays,
-  addDays,
-  getRawDayCapacity,
-  type AllocatableItem,
-} from "./planAllocator";
+import { parseRangeUnits, parseSectionRange, formatUnitsToRange, resolveMaxUnitsPerSlot, type ParsedRange } from "./rangeParser";
+import { allocateStudyPlanSlots, resolveTargetEndKey, diffDays, addDays, getRawDayCapacity, type AllocatableItem } from "./planAllocator";
 import { generateStudyPlanWithEngine } from "../lib/planner/adapter";
 
 // re-export range parser utilities for backwards compatibility
-export {
-  parseRangeUnits,
-  parseSectionRange,
-  formatUnitsToRange,
-  type ParsedRange,
-};
+export { parseRangeUnits, parseSectionRange, formatUnitsToRange, type ParsedRange };
 
 const DEFAULT_SECTION_MINUTES = 30;
 
@@ -348,9 +263,7 @@ export const EVENT_PRIORITY = {
 /**
  * StudyEvent の type（および未指定）から階層優先度（1〜4）を解決する。
  */
-export function resolveEventPriority(
-  event?: StudyEvent | null,
-): EventPriorityLevel {
+export function resolveEventPriority(event?: StudyEvent | null): EventPriorityLevel {
   if (!event) return EVENT_PRIORITY.COMMON_TEST;
   switch (event.type) {
     case "mock":
@@ -430,17 +343,9 @@ export function roundMinutes(mins: number): number {
  * 過去の実績データ（tasksの actualMinutes と estimatedMinutes）から
  * 教材または教科ごとの補正係数を計算し、0.7〜1.5 の範囲にクランプする（サンプル2件以上のみ適用）。
  */
-export function calculatePaceCorrectionFactor(
-  completedTasks: StudyTask[],
-  materialId?: string,
-  subject?: string,
-): number {
+export function calculatePaceCorrectionFactor(completedTasks: StudyTask[], materialId?: string, subject?: string): number {
   const matched = completedTasks.filter((t) => {
-    if (
-      !t.isCompleted ||
-      typeof t.actualMinutes !== "number" ||
-      t.estimatedMinutes <= 0
-    ) {
+    if (!t.isCompleted || typeof t.actualMinutes !== "number" || t.estimatedMinutes <= 0) {
       return false;
     }
     if (materialId && t.materialId === materialId) return true;
@@ -450,9 +355,7 @@ export function calculatePaceCorrectionFactor(
 
   if (matched.length < 2) return 1.0;
 
-  const ratios = matched.map(
-    (t) => (t.actualMinutes as number) / t.estimatedMinutes,
-  );
+  const ratios = matched.map((t) => (t.actualMinutes as number) / t.estimatedMinutes);
   const avgRatio = ratios.reduce((sum, r) => sum + r, 0) / ratios.length;
 
   return Math.min(1.5, Math.max(0.7, avgRatio));
@@ -471,9 +374,7 @@ export function extractTaskNumberKey(title: string): number {
   // 例: 「例題 2」や「P92」「(P92〜106)」などの最初の数字を抽出
   const match = title.match(/(?:例題|問題|問|P\.?|ページ)?\s*([0-9０-９]+)/i);
   if (match) {
-    const numStr = match[1].replace(/[０-９]/g, (s) =>
-      String.fromCharCode(s.charCodeAt(0) - 0xfee0),
-    );
+    const numStr = match[1].replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xfee0));
     const n = parseInt(numStr, 10);
     if (Number.isFinite(n)) return n;
   }
@@ -536,25 +437,13 @@ export function compareStudyTasks(
  * ③ 英検・模試対策（関連する未完了セクション）
  * ④ その他の未完了セクション（およびセクションなし教材）
  */
-export function buildUnallocatedPool(params: {
-  homeworks: Homework[];
-  materials: Material[];
-  events: StudyEvent[];
-  todayKey: string;
-  excludeTasks?: StudyTask[];
-}): StudyTask[] {
+export function buildUnallocatedPool(params: { homeworks: Homework[]; materials: Material[]; events: StudyEvent[]; todayKey: string; excludeTasks?: StudyTask[] }): StudyTask[] {
   const { homeworks, materials, events, todayKey, excludeTasks = [] } = params;
   const eventMap = new Map(events.map((e) => [e.id, e]));
 
-  const addedHwIds = new Set(
-    excludeTasks.map((t) => t.homeworkId).filter(Boolean),
-  );
-  const addedSecIds = new Set(
-    excludeTasks.map((t) => t.sectionId).filter(Boolean),
-  );
-  const addedTitles = new Set(
-    excludeTasks.map((t) => t.title.trim().toLowerCase()),
-  );
+  const addedHwIds = new Set(excludeTasks.map((t) => t.homeworkId).filter(Boolean));
+  const addedSecIds = new Set(excludeTasks.map((t) => t.sectionId).filter(Boolean));
+  const addedTitles = new Set(excludeTasks.map((t) => t.title.trim().toLowerCase()));
 
   const isExcluded = (hwId?: string, secId?: string, title?: string) => {
     if (hwId && addedHwIds.has(hwId)) return true;
@@ -567,15 +456,10 @@ export function buildUnallocatedPool(params: {
   let seq = 1;
 
   // ① 提出必須の宿題（未完了、未登録分、締切日順）
-  const pendingHws = homeworks
-    .filter((h) => !h.isDone && !isExcluded(h.id, undefined, h.title))
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const pendingHws = homeworks.filter((h) => !h.isDone && !isExcluded(h.id, undefined, h.title)).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
   for (const hw of pendingHws) {
-    const mins =
-      hw.estimatedMinutes && hw.estimatedMinutes > 0
-        ? roundMinutes(hw.estimatedMinutes)
-        : 30;
+    const mins = hw.estimatedMinutes && hw.estimatedMinutes > 0 ? roundMinutes(hw.estimatedMinutes) : 30;
     const parsedRange = hw.rangeText ? parseRangeUnits(hw.rangeText) : null;
     const units = parsedRange?.units ?? [];
     const prefix = parsedRange?.prefix ?? "P";
@@ -589,38 +473,25 @@ export function buildUnallocatedPool(params: {
       let sIdx = 0;
       for (let c = 0; c < numChunks; c++) {
         const isLast = c === numChunks - 1;
-        const eIdx = isLast
-          ? units.length
-          : Math.min(units.length, sIdx + unitsPerChunk);
+        const eIdx = isLast ? units.length : Math.min(units.length, sIdx + unitsPerChunk);
         chunkUnitSlices.push(units.slice(sIdx, eIdx));
         sIdx = eIdx;
       }
     }
 
     const cleanTitle = hw.title
-      .replace(
-        /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
-        "",
-      )
+      .replace(/\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .replace(/\s*（[^）]*）\s*$/, "")
       .trim();
-    const basePrefix = cleanTitle.startsWith("宿題:")
-      ? cleanTitle
-      : `宿題: ${cleanTitle}`;
+    const basePrefix = cleanTitle.startsWith("宿題:") ? cleanTitle : `宿題: ${cleanTitle}`;
 
     for (let c = 0; c < numChunks; c++) {
       const isLast = c === numChunks - 1;
-      const m = isLast
-        ? Math.max(5, mins - chunkMins * (numChunks - 1))
-        : chunkMins;
+      const m = isLast ? Math.max(5, mins - chunkMins * (numChunks - 1)) : chunkMins;
 
       let chunkTitle = basePrefix;
-      if (
-        chunkUnitSlices &&
-        chunkUnitSlices[c] &&
-        chunkUnitSlices[c].length > 0
-      ) {
+      if (chunkUnitSlices && chunkUnitSlices[c] && chunkUnitSlices[c].length > 0) {
         const sliceRangeStr = formatUnitsToRange(chunkUnitSlices[c], prefix);
         chunkTitle = `${basePrefix} (${sliceRangeStr})`;
       } else if (hw.rangeText?.trim()) {
@@ -652,27 +523,15 @@ export function buildUnallocatedPool(params: {
     for (const sec of mat.sections) {
       if (!sec.isMiniGoal) continue;
       if (isExcluded(undefined, sec.id, sec.title)) continue;
-      const targetDate =
-        sec.miniGoalTargetDate?.trim() ||
-        (sec.miniGoalEventId
-          ? eventMap.get(sec.miniGoalEventId)?.targetDate
-          : undefined) ||
-        "9999-99-99";
+      const targetDate = sec.miniGoalTargetDate?.trim() || (sec.miniGoalEventId ? eventMap.get(sec.miniGoalEventId)?.targetDate : undefined) || "9999-99-99";
       miniGoals.push({ mat, sec, targetDate });
     }
   }
   miniGoals.sort((a, b) => a.targetDate.localeCompare(b.targetDate));
 
   for (const { mat, sec, targetDate } of miniGoals) {
-    const mins =
-      sec.estimatedMinutes && sec.estimatedMinutes > 0
-        ? roundMinutes(sec.estimatedMinutes)
-        : 30;
-    const parsedRange = parseSectionRange(
-      sec.rangeText,
-      sec.startUnit,
-      sec.endUnit,
-    );
+    const mins = sec.estimatedMinutes && sec.estimatedMinutes > 0 ? roundMinutes(sec.estimatedMinutes) : 30;
+    const parsedRange = parseSectionRange(sec.rangeText, sec.startUnit, sec.endUnit);
     const units = parsedRange?.units ?? [];
     const prefix = parsedRange?.prefix ?? "P";
     const numChunks = Math.ceil(mins / 60);
@@ -685,41 +544,26 @@ export function buildUnallocatedPool(params: {
       let sIdx = 0;
       for (let c = 0; c < numChunks; c++) {
         const isLast = c === numChunks - 1;
-        const eIdx = isLast
-          ? units.length
-          : Math.min(units.length, sIdx + unitsPerChunk);
+        const eIdx = isLast ? units.length : Math.min(units.length, sIdx + unitsPerChunk);
         chunkUnitSlices.push(units.slice(sIdx, eIdx));
         sIdx = eIdx;
       }
     }
 
     const cleanSecTitle = sec.title
-      .replace(
-        /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
-        "",
-      )
+      .replace(/\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .replace(/\s*（[^）]*）\s*$/, "")
       .trim();
 
-    const baseTitle = cleanSecTitle.includes("目標")
-      ? cleanSecTitle.includes(mat.name)
-        ? cleanSecTitle
-        : `${mat.name}: ${cleanSecTitle}`
-      : `${mat.name}: [ミニ目標] ${cleanSecTitle}`;
+    const baseTitle = cleanSecTitle.includes("目標") ? (cleanSecTitle.includes(mat.name) ? cleanSecTitle : `${mat.name}: ${cleanSecTitle}`) : `${mat.name}: [ミニ目標] ${cleanSecTitle}`;
 
     for (let c = 0; c < numChunks; c++) {
       const isLast = c === numChunks - 1;
-      const m = isLast
-        ? Math.max(5, mins - chunkMins * (numChunks - 1))
-        : chunkMins;
+      const m = isLast ? Math.max(5, mins - chunkMins * (numChunks - 1)) : chunkMins;
 
       let chunkTitle = baseTitle;
-      if (
-        chunkUnitSlices &&
-        chunkUnitSlices[c] &&
-        chunkUnitSlices[c].length > 0
-      ) {
+      if (chunkUnitSlices && chunkUnitSlices[c] && chunkUnitSlices[c].length > 0) {
         const sliceRangeStr = formatUnitsToRange(chunkUnitSlices[c], prefix);
         chunkTitle = `${baseTitle} (${sliceRangeStr})`;
       } else if (sec.rangeText?.trim()) {
@@ -728,10 +572,7 @@ export function buildUnallocatedPool(params: {
 
       pool.push({
         id: `pool_mg_${mat.id}_${sec.id}_${c}`,
-        date:
-          targetDate !== "9999-99-99" && targetDate >= todayKey
-            ? targetDate
-            : todayKey,
+        date: targetDate !== "9999-99-99" && targetDate >= todayKey ? targetDate : todayKey,
         title: chunkTitle,
         subject: mat.subject,
         materialId: mat.id,
@@ -751,47 +592,22 @@ export function buildUnallocatedPool(params: {
   };
   const examMockSections: ExamMockEntry[] = [];
   for (const mat of materials) {
-    const matHasMockKeyword =
-      mat.name.includes("模試") ||
-      mat.name.includes("英検") ||
-      mat.name.includes("共通テスト");
+    const matHasMockKeyword = mat.name.includes("模試") || mat.name.includes("英検") || mat.name.includes("共通テスト");
     const matLinkedMockEvent = mat.eventIds.some((eid) => {
       const ev = eventMap.get(eid);
-      return (
-        ev &&
-        (ev.type === "mock" ||
-          ev.type === "eiken" ||
-          ev.title.includes("模試") ||
-          ev.title.includes("英検") ||
-          ev.title.includes("共通テスト"))
-      );
+      return ev && (ev.type === "mock" || ev.type === "eiken" || ev.title.includes("模試") || ev.title.includes("英検") || ev.title.includes("共通テスト"));
     });
 
     for (const sec of mat.sections) {
       if (sec.isMiniGoal) continue;
       if (isExcluded(undefined, sec.id, sec.title)) continue;
-      const secHasMockKeyword =
-        sec.title.includes("模試") ||
-        sec.title.includes("英検") ||
-        sec.title.includes("共通テスト");
+      const secHasMockKeyword = sec.title.includes("模試") || sec.title.includes("英検") || sec.title.includes("共通テスト");
       const secLinkedMockEvent = sec.eventIds.some((eid) => {
         const ev = eventMap.get(eid);
-        return (
-          ev &&
-          (ev.type === "mock" ||
-            ev.type === "eiken" ||
-            ev.title.includes("模試") ||
-            ev.title.includes("英検") ||
-            ev.title.includes("共通テスト"))
-        );
+        return ev && (ev.type === "mock" || ev.type === "eiken" || ev.title.includes("模試") || ev.title.includes("英検") || ev.title.includes("共通テスト"));
       });
 
-      if (
-        matHasMockKeyword ||
-        matLinkedMockEvent ||
-        secHasMockKeyword ||
-        secLinkedMockEvent
-      ) {
+      if (matHasMockKeyword || matLinkedMockEvent || secHasMockKeyword || secLinkedMockEvent) {
         const allEventIds = [...sec.eventIds, ...mat.eventIds];
         const linkedEvent = allEventIds
           .map((id) => eventMap.get(id))
@@ -808,15 +624,8 @@ export function buildUnallocatedPool(params: {
   examMockSections.sort((a, b) => a.targetDate.localeCompare(b.targetDate));
 
   for (const { mat, sec, targetDate } of examMockSections) {
-    const mins =
-      sec.estimatedMinutes && sec.estimatedMinutes > 0
-        ? roundMinutes(sec.estimatedMinutes)
-        : 30;
-    const parsedRange = parseSectionRange(
-      sec.rangeText,
-      sec.startUnit,
-      sec.endUnit,
-    );
+    const mins = sec.estimatedMinutes && sec.estimatedMinutes > 0 ? roundMinutes(sec.estimatedMinutes) : 30;
+    const parsedRange = parseSectionRange(sec.rangeText, sec.startUnit, sec.endUnit);
     const units = parsedRange?.units ?? [];
     const prefix = parsedRange?.prefix ?? "P";
     const numChunks = Math.ceil(mins / 60);
@@ -829,39 +638,26 @@ export function buildUnallocatedPool(params: {
       let sIdx = 0;
       for (let c = 0; c < numChunks; c++) {
         const isLast = c === numChunks - 1;
-        const eIdx = isLast
-          ? units.length
-          : Math.min(units.length, sIdx + unitsPerChunk);
+        const eIdx = isLast ? units.length : Math.min(units.length, sIdx + unitsPerChunk);
         chunkUnitSlices.push(units.slice(sIdx, eIdx));
         sIdx = eIdx;
       }
     }
 
     const cleanSecTitle = sec.title
-      .replace(
-        /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
-        "",
-      )
+      .replace(/\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/, "")
       .replace(/\s*\([^)]*\)\s*$/, "")
       .replace(/\s*（[^）]*）\s*$/, "")
       .trim();
 
-    const baseTitle = cleanSecTitle.includes(mat.name)
-      ? cleanSecTitle
-      : `${mat.name}: ${cleanSecTitle}`;
+    const baseTitle = cleanSecTitle.includes(mat.name) ? cleanSecTitle : `${mat.name}: ${cleanSecTitle}`;
 
     for (let c = 0; c < numChunks; c++) {
       const isLast = c === numChunks - 1;
-      const m = isLast
-        ? Math.max(5, mins - chunkMins * (numChunks - 1))
-        : chunkMins;
+      const m = isLast ? Math.max(5, mins - chunkMins * (numChunks - 1)) : chunkMins;
 
       let chunkTitle = baseTitle;
-      if (
-        chunkUnitSlices &&
-        chunkUnitSlices[c] &&
-        chunkUnitSlices[c].length > 0
-      ) {
+      if (chunkUnitSlices && chunkUnitSlices[c] && chunkUnitSlices[c].length > 0) {
         const sliceRangeStr = formatUnitsToRange(chunkUnitSlices[c], prefix);
         chunkTitle = `${baseTitle} (${sliceRangeStr})`;
       } else if (sec.rangeText?.trim()) {
@@ -870,10 +666,7 @@ export function buildUnallocatedPool(params: {
 
       pool.push({
         id: `pool_mock_${mat.id}_${sec.id}_${c}`,
-        date:
-          targetDate !== "9999-99-99" && targetDate >= todayKey
-            ? targetDate
-            : todayKey,
+        date: targetDate !== "9999-99-99" && targetDate >= todayKey ? targetDate : todayKey,
         title: chunkTitle,
         subject: mat.subject,
         materialId: mat.id,
@@ -886,9 +679,7 @@ export function buildUnallocatedPool(params: {
   }
 
   // ④ その他の未完了セクション（およびセクションなし教材）
-  const alreadyPooledSecIds = new Set(
-    pool.map((t) => t.sectionId).filter(Boolean),
-  );
+  const alreadyPooledSecIds = new Set(pool.map((t) => t.sectionId).filter(Boolean));
   for (const mat of materials) {
     if (mat.sections.length > 0) {
       for (const sec of mat.sections) {
@@ -896,15 +687,8 @@ export function buildUnallocatedPool(params: {
         if (alreadyPooledSecIds.has(sec.id)) continue;
         if (isExcluded(undefined, sec.id, sec.title)) continue;
 
-        const mins =
-          sec.estimatedMinutes && sec.estimatedMinutes > 0
-            ? roundMinutes(sec.estimatedMinutes)
-            : 30;
-        const parsedRange = parseSectionRange(
-          sec.rangeText,
-          sec.startUnit,
-          sec.endUnit,
-        );
+        const mins = sec.estimatedMinutes && sec.estimatedMinutes > 0 ? roundMinutes(sec.estimatedMinutes) : 30;
+        const parsedRange = parseSectionRange(sec.rangeText, sec.startUnit, sec.endUnit);
         const units = parsedRange?.units ?? [];
         const prefix = parsedRange?.prefix ?? "P";
         const numChunks = Math.ceil(mins / 60);
@@ -917,26 +701,19 @@ export function buildUnallocatedPool(params: {
           let sIdx = 0;
           for (let c = 0; c < numChunks; c++) {
             const isLast = c === numChunks - 1;
-            const eIdx = isLast
-              ? units.length
-              : Math.min(units.length, sIdx + unitsPerChunk);
+            const eIdx = isLast ? units.length : Math.min(units.length, sIdx + unitsPerChunk);
             chunkUnitSlices.push(units.slice(sIdx, eIdx));
             sIdx = eIdx;
           }
         }
 
         const cleanSecTitle = sec.title
-          .replace(
-            /\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/,
-            "",
-          )
+          .replace(/\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*$/, "")
           .replace(/\s*\([^)]*\)\s*$/, "")
           .replace(/\s*（[^）]*）\s*$/, "")
           .trim();
 
-        const baseTitle = cleanSecTitle.includes(mat.name)
-          ? cleanSecTitle
-          : `${mat.name}: ${cleanSecTitle}`;
+        const baseTitle = cleanSecTitle.includes(mat.name) ? cleanSecTitle : `${mat.name}: ${cleanSecTitle}`;
 
         const allEventIds = [...sec.eventIds, ...mat.eventIds];
         const linkedEvent = allEventIds
@@ -947,20 +724,11 @@ export function buildUnallocatedPool(params: {
 
         for (let c = 0; c < numChunks; c++) {
           const isLast = c === numChunks - 1;
-          const m = isLast
-            ? Math.max(5, mins - chunkMins * (numChunks - 1))
-            : chunkMins;
+          const m = isLast ? Math.max(5, mins - chunkMins * (numChunks - 1)) : chunkMins;
 
           let chunkTitle = baseTitle;
-          if (
-            chunkUnitSlices &&
-            chunkUnitSlices[c] &&
-            chunkUnitSlices[c].length > 0
-          ) {
-            const sliceRangeStr = formatUnitsToRange(
-              chunkUnitSlices[c],
-              prefix,
-            );
+          if (chunkUnitSlices && chunkUnitSlices[c] && chunkUnitSlices[c].length > 0) {
+            const sliceRangeStr = formatUnitsToRange(chunkUnitSlices[c], prefix);
             chunkTitle = `${baseTitle} (${sliceRangeStr})`;
           } else if (sec.rangeText?.trim()) {
             chunkTitle = `${baseTitle} (${sec.rangeText.trim()})`;
@@ -982,19 +750,14 @@ export function buildUnallocatedPool(params: {
     } else {
       const remaining = Math.max(0, mat.totalAmount - mat.completedAmount);
       if (remaining > 0 && !isExcluded(undefined, undefined, mat.name)) {
-        const mins = roundMinutes(
-          Math.min(60, Math.max(15, mat.minutesPerUnit || 30)),
-        );
+        const mins = roundMinutes(Math.min(60, Math.max(15, mat.minutesPerUnit || 30)));
         const linkedEvent = mat.eventIds
           .map((id) => eventMap.get(id))
           .filter((e): e is StudyEvent => Boolean(e))
           .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
         pool.push({
           id: `pool_mat_${mat.id}_${seq++}`,
-          date:
-            linkedEvent?.targetDate && linkedEvent.targetDate >= todayKey
-              ? linkedEvent.targetDate
-              : todayKey,
+          date: linkedEvent?.targetDate && linkedEvent.targetDate >= todayKey ? linkedEvent.targetDate : todayKey,
           title: mat.name,
           subject: mat.subject,
           materialId: mat.id,
@@ -1054,11 +817,7 @@ interface InternalPlanItem extends AllocatableItem {
 /**
  * ユニット配列を指定の最大ユニット数で分割し、時間を按分する
  */
-function splitUnitsIntoChunks(
-  units: number[],
-  maxUnits: number,
-  totalMinutes: number,
-): { unitsChunk: number[]; chunkMinutes: number }[] {
+function splitUnitsIntoChunks(units: number[], maxUnits: number, totalMinutes: number): { unitsChunk: number[]; chunkMinutes: number }[] {
   if (units.length <= maxUnits) {
     return [{ unitsChunk: units, chunkMinutes: totalMinutes }];
   }
@@ -1069,15 +828,11 @@ function splitUnitsIntoChunks(
 
   for (let c = 0; c < numChunks; c++) {
     const isLast = c === numChunks - 1;
-    const endIdx = isLast
-      ? units.length
-      : Math.min(units.length, startIdx + maxUnits);
+    const endIdx = isLast ? units.length : Math.min(units.length, startIdx + maxUnits);
     const slice = units.slice(startIdx, endIdx);
     startIdx = endIdx;
 
-    let chunkMin = isLast
-      ? remainingMinutes
-      : Math.max(5, roundMinutes((totalMinutes * slice.length) / units.length));
+    let chunkMin = isLast ? remainingMinutes : Math.max(5, roundMinutes((totalMinutes * slice.length) / units.length));
     chunkMin = Math.min(chunkMin, remainingMinutes);
     remainingMinutes -= chunkMin;
 
@@ -1087,26 +842,18 @@ function splitUnitsIntoChunks(
   return chunks;
 }
 
-export function generateStudyPlan(
-  input: GenerateStudyPlanInput,
-): GenerateStudyPlanOutput {
+export function generateStudyPlan(input: GenerateStudyPlanInput): GenerateStudyPlanOutput {
   return generateStudyPlanWithEngine(input);
 }
 
 /**
  * 旧配分ロジック（後方互換・参照用に保持）
  */
-export function generateStudyPlanLegacy(
-  input: GenerateStudyPlanInput,
-): GenerateStudyPlanOutput {
+export function generateStudyPlanLegacy(input: GenerateStudyPlanInput): GenerateStudyPlanOutput {
   function combineRangeTexts(r1: string, r2: string): string {
     // P92〜106 と P107〜115 のように、前者が P数字〜数字 で後者が (P)?数字〜数字 の場合
-    const m1 = r1.match(
-      /^([A-Za-zａ-ｚＡ-Ｚ]*)[\.\s]*([\d０-９]+)\s*[〜〜〜\-ー〜～]\s*([\d０-９]+)$/,
-    );
-    const m2 = r2.match(
-      /^([A-Za-zａ-ｚＡ-Ｚ]*)[\.\s]*([\d０-９]+)\s*[〜〜〜\-ー〜～]\s*([\d０-９]+)$/,
-    );
+    const m1 = r1.match(/^([A-Za-zａ-ｚＡ-Ｚ]*)[\.\s]*([\d０-９]+)\s*[〜〜〜\-ー〜～]\s*([\d０-９]+)$/);
+    const m2 = r2.match(/^([A-Za-zａ-ｚＡ-Ｚ]*)[\.\s]*([\d０-９]+)\s*[〜〜〜\-ー〜～]\s*([\d０-９]+)$/);
     if (m1 && m2) {
       const prefix = m1[1] || m2[1];
       const start = m1[2];
@@ -1115,45 +862,25 @@ export function generateStudyPlanLegacy(
     }
     return `${r1}、${r2}`;
   }
-  const {
-    materials,
-    events,
-    homeworks,
-    capacity,
-    planMode,
-    todayKey,
-    startDateKey,
-  } = input;
-  const effectiveStartKey =
-    startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
+  const { materials, events, homeworks, capacity, planMode, todayKey, startDateKey } = input;
+  const effectiveStartKey = startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
   const isMin = planMode === "minimum";
   const bufferDays = isMin ? 3 : 7;
   const capRatio = isMin ? 0.75 : 1.0;
 
-  const activeEvents = events
-    .filter((e) => !e.isArchived && e.targetDate >= effectiveStartKey)
-    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  const activeEvents = events.filter((e) => !e.isArchived && e.targetDate >= effectiveStartKey).sort((a, b) => a.targetDate.localeCompare(b.targetDate));
   const eventMap = new Map(activeEvents.map((e) => [e.id, e]));
-  const defaultDeadline =
-    activeEvents[0]?.targetDate ?? addDays(effectiveStartKey, isMin ? 14 : 21);
+  const defaultDeadline = activeEvents[0]?.targetDate ?? addDays(effectiveStartKey, isMin ? 14 : 21);
 
   const internalItems: InternalPlanItem[] = [];
 
   // --- 1. 宿題 (Homework) ---
   for (const hw of homeworks) {
     if (hw.isDone || (isMin && hw.priority !== "high")) continue;
-    const deadlineKey =
-      hw.dueDate >= effectiveStartKey ? hw.dueDate : effectiveStartKey;
-    const linkedMat = hw.materialId
-      ? materials.find((m) => m.id === hw.materialId)
-      : undefined;
-    const examPhaseRank = resolveExamPhaseRank(
-      linkedMat?.subjectName ?? linkedMat?.name ?? hw.title,
-    );
-    const daysUntilDeadline = Math.max(
-      0,
-      diffDays(effectiveStartKey, deadlineKey),
-    );
+    const deadlineKey = hw.dueDate >= effectiveStartKey ? hw.dueDate : effectiveStartKey;
+    const linkedMat = hw.materialId ? materials.find((m) => m.id === hw.materialId) : undefined;
+    const examPhaseRank = resolveExamPhaseRank(linkedMat?.subjectName ?? linkedMat?.name ?? hw.title);
+    const daysUntilDeadline = Math.max(0, diffDays(effectiveStartKey, deadlineKey));
 
     const trimmedTitle = hw.title.trim();
     const trimmedRange = hw.rangeText?.trim() ?? "";
@@ -1176,25 +903,18 @@ export function generateStudyPlanLegacy(
     const parsedRange = trimmedRange ? parseRangeUnits(trimmedRange) : null;
 
     // 時間設定: ユーザー指定があれば尊重、なければユニットから補完
-    const userMinutes =
-      typeof hw.estimatedMinutes === "number" && hw.estimatedMinutes > 0
-        ? roundMinutes(hw.estimatedMinutes)
-        : 0;
+    const userMinutes = typeof hw.estimatedMinutes === "number" && hw.estimatedMinutes > 0 ? roundMinutes(hw.estimatedMinutes) : 0;
     let hwMinutes = userMinutes;
     if (hwMinutes <= 0) {
       if (parsedRange && parsedRange.units.length > 0) {
-        const mpu =
-          linkedMat?.minutesPerUnit || (linkedMat?.unit === "word" ? 0.5 : 2);
+        const mpu = linkedMat?.minutesPerUnit || (linkedMat?.unit === "word" ? 0.5 : 2);
         hwMinutes = roundMinutes(Math.max(15, parsedRange.units.length * mpu));
       } else {
         hwMinutes = roundMinutes(DEFAULT_SECTION_MINUTES);
       }
     }
 
-    const maxUnits = resolveMaxUnitsPerSlot(
-      linkedMat?.unit,
-      parsedRange?.prefix,
-    );
+    const maxUnits = resolveMaxUnitsPerSlot(linkedMat?.unit, parsedRange?.prefix);
     const units = parsedRange?.units ?? [];
 
     if (units.length > maxUnits) {
@@ -1202,10 +922,7 @@ export function generateStudyPlanLegacy(
       const chunks = splitUnitsIntoChunks(units, maxUnits, hwMinutes);
       for (let ci = 0; ci < chunks.length; ci++) {
         const { unitsChunk, chunkMinutes } = chunks[ci];
-        const chunkRangeStr = formatUnitsToRange(
-          unitsChunk,
-          parsedRange?.prefix,
-        );
+        const chunkRangeStr = formatUnitsToRange(unitsChunk, parsedRange?.prefix);
         const chunkDefaultTitle = `${baseTitle} (${chunkRangeStr})`;
 
         internalItems.push({
@@ -1215,11 +932,7 @@ export function generateStudyPlanLegacy(
           baseTitle,
           defaultTitle: chunkDefaultTitle,
           totalMinutes: chunkMinutes,
-          targetEndKey: resolveTargetEndKey(
-            deadlineKey,
-            effectiveStartKey,
-            bufferDays,
-          ),
+          targetEndKey: resolveTargetEndKey(deadlineKey, effectiveStartKey, bufferDays),
           deadlineKey,
           subject: hw.subject,
           materialId: hw.materialId,
@@ -1227,10 +940,7 @@ export function generateStudyPlanLegacy(
           unit: linkedMat?.unit,
           units: unitsChunk,
           prefix: parsedRange?.prefix,
-          priorityScore:
-            100 +
-            priorityWeight(hw.priority) * 10 -
-            Math.min(50, daysUntilDeadline),
+          priorityScore: 100 + priorityWeight(hw.priority) * 10 - Math.min(50, daysUntilDeadline),
           kind: "homework",
           eventPriority: EVENT_PRIORITY.HOMEWORK,
           daysUntilDeadline,
@@ -1239,12 +949,8 @@ export function generateStudyPlanLegacy(
         });
       }
     } else {
-      const hasRangeInTitle =
-        Boolean(trimmedRange) && trimmedTitle.includes(trimmedRange);
-      const defaultTitle =
-        trimmedRange && !hasRangeInTitle
-          ? `宿題: ${trimmedTitle} (${trimmedRange})`
-          : `宿題: ${trimmedTitle}`;
+      const hasRangeInTitle = Boolean(trimmedRange) && trimmedTitle.includes(trimmedRange);
+      const defaultTitle = trimmedRange && !hasRangeInTitle ? `宿題: ${trimmedTitle} (${trimmedRange})` : `宿題: ${trimmedTitle}`;
 
       internalItems.push({
         key: `hw_${hw.id}`,
@@ -1253,11 +959,7 @@ export function generateStudyPlanLegacy(
         baseTitle,
         defaultTitle,
         totalMinutes: roundMinutes(hwMinutes),
-        targetEndKey: resolveTargetEndKey(
-          deadlineKey,
-          effectiveStartKey,
-          bufferDays,
-        ),
+        targetEndKey: resolveTargetEndKey(deadlineKey, effectiveStartKey, bufferDays),
         deadlineKey,
         subject: hw.subject,
         materialId: hw.materialId,
@@ -1265,10 +967,7 @@ export function generateStudyPlanLegacy(
         unit: linkedMat?.unit,
         units: units.length > 0 ? units : undefined,
         prefix: parsedRange?.prefix,
-        priorityScore:
-          100 +
-          priorityWeight(hw.priority) * 10 -
-          Math.min(50, daysUntilDeadline),
+        priorityScore: 100 + priorityWeight(hw.priority) * 10 - Math.min(50, daysUntilDeadline),
         kind: "homework",
         eventPriority: EVENT_PRIORITY.HOMEWORK,
         daysUntilDeadline,
@@ -1279,74 +978,37 @@ export function generateStudyPlanLegacy(
   }
   // --- 2. 教材セクション (MaterialSection) ---
   for (const mat of materials) {
-    const examSections = mat.sections.filter(
-      (s) => s.isExamScope || s.isMiniGoal,
-    );
+    const examSections = mat.sections.filter((s) => s.isExamScope || s.isMiniGoal);
     if (examSections.length > 0) {
       for (const sec of examSections) {
-        if (
-          isMin &&
-          mat.priority !== "high" &&
-          sec.understanding !== "ng" &&
-          sec.understanding !== "shaky"
-        ) {
+        if (isMin && mat.priority !== "high" && sec.understanding !== "ng" && sec.understanding !== "shaky") {
           continue;
         }
 
         const rawTitle = sec.title?.trim() ?? "";
-        const rangeLabel =
-          sec.rangeText?.trim() ||
-          (sec.startUnit > 0 || sec.endUnit > 0
-            ? `${sec.startUnit}〜${sec.endUnit}`
-            : "");
-        const parsedRange = parseSectionRange(
-          sec.rangeText,
-          sec.startUnit,
-          sec.endUnit,
-        );
-        const isGenericTitle =
-          !rawTitle ||
-          rawTitle === "ミニ目標" ||
-          rawTitle === "目標" ||
-          rawTitle === "セクション";
-        const hasValidEstimatedMinutes =
-          typeof sec.estimatedMinutes === "number" && sec.estimatedMinutes > 0;
+        const rangeLabel = sec.rangeText?.trim() || (sec.startUnit > 0 || sec.endUnit > 0 ? `${sec.startUnit}〜${sec.endUnit}` : "");
+        const parsedRange = parseSectionRange(sec.rangeText, sec.startUnit, sec.endUnit);
+        const isGenericTitle = !rawTitle || rawTitle === "ミニ目標" || rawTitle === "目標" || rawTitle === "セクション";
+        const hasValidEstimatedMinutes = typeof sec.estimatedMinutes === "number" && sec.estimatedMinutes > 0;
 
         // タイトルや範囲が空の無意味なセクションはスキップ
-        if (
-          isGenericTitle &&
-          !rangeLabel &&
-          !parsedRange &&
-          !hasValidEstimatedMinutes &&
-          !sec.memo?.trim()
-        ) {
+        if (isGenericTitle && !rangeLabel && !parsedRange && !hasValidEstimatedMinutes && !sec.memo?.trim()) {
           continue;
         }
 
         const isMiniGoalOnly = !sec.isExamScope && Boolean(sec.isMiniGoal);
-        const secEventIds =
-          sec.eventIds.length > 0 ? sec.eventIds : mat.eventIds;
+        const secEventIds = sec.eventIds.length > 0 ? sec.eventIds : mat.eventIds;
         const nearestEvent = secEventIds
           .map((id) => eventMap.get(id))
           .filter((e): e is StudyEvent => Boolean(e))
           .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
-        const miniGoalEventDate = sec.miniGoalEventId
-          ? eventMap.get(sec.miniGoalEventId)?.targetDate
-          : undefined;
-        const deadlineKey = isMiniGoalOnly
-          ? miniGoalEventDate ||
-            sec.miniGoalTargetDate?.trim() ||
-            nearestEvent?.targetDate ||
-            defaultDeadline
-          : (nearestEvent?.targetDate ?? defaultDeadline);
+        const miniGoalEventDate = sec.miniGoalEventId ? eventMap.get(sec.miniGoalEventId)?.targetDate : undefined;
+        const deadlineKey = isMiniGoalOnly ? miniGoalEventDate || sec.miniGoalTargetDate?.trim() || nearestEvent?.targetDate || defaultDeadline : (nearestEvent?.targetDate ?? defaultDeadline);
         const effectivePriority = nearestEvent?.manualPriority ?? mat.priority;
 
         // タイトルの具体化
         const trimmedMatName = mat.name.trim();
-        const isMatNameGeneric =
-          trimmedMatName === "ミニ目標" ||
-          trimmedMatName === "目標" ||
-          trimmedMatName === "セクション";
+        const isMatNameGeneric = trimmedMatName === "ミニ目標" || trimmedMatName === "目標" || trimmedMatName === "セクション";
         const isSameName = trimmedMatName === rawTitle;
 
         let baseTitle: string;
@@ -1367,39 +1029,23 @@ export function generateStudyPlanLegacy(
         }
 
         // 時間設定: ユーザー指定があれば尊重、なければユニットから補完
-        let secMinutes = hasValidEstimatedMinutes
-          ? roundMinutes(sec.estimatedMinutes!)
-          : 0;
+        let secMinutes = hasValidEstimatedMinutes ? roundMinutes(sec.estimatedMinutes!) : 0;
         if (secMinutes <= 0) {
           if (parsedRange && parsedRange.units.length > 0) {
-            const mpu =
-              sec.minutesPerUnit ||
-              mat.minutesPerUnit ||
-              (mat.unit === "word" ? 0.5 : 2);
-            secMinutes = roundMinutes(
-              Math.max(15, parsedRange.units.length * mpu),
-            );
+            const mpu = sec.minutesPerUnit || mat.minutesPerUnit || (mat.unit === "word" ? 0.5 : 2);
+            secMinutes = roundMinutes(Math.max(15, parsedRange.units.length * mpu));
           } else if (sec.unitCount && sec.minutesPerUnit) {
-            secMinutes = roundMinutes(
-              Math.max(15, sec.unitCount * sec.minutesPerUnit),
-            );
+            secMinutes = roundMinutes(Math.max(15, sec.unitCount * sec.minutesPerUnit));
           } else {
             secMinutes = roundMinutes(DEFAULT_SECTION_MINUTES);
           }
         }
 
-        const daysUntilDeadline = Math.max(
-          0,
-          diffDays(effectiveStartKey, deadlineKey),
-        );
-        const eventPriority = isMiniGoalOnly
-          ? EVENT_PRIORITY.COMMON_TEST
-          : resolveEventPriority(nearestEvent);
+        const daysUntilDeadline = Math.max(0, diffDays(effectiveStartKey, deadlineKey));
+        const eventPriority = isMiniGoalOnly ? EVENT_PRIORITY.COMMON_TEST : resolveEventPriority(nearestEvent);
         const examPhaseRank = resolveExamPhaseRank(mat.subjectName ?? mat.name);
         const understandingRank = resolveUnderstandingRank(sec.understanding);
-        const kind = isMiniGoalOnly
-          ? ("mini_goal" as const)
-          : ("section" as const);
+        const kind = isMiniGoalOnly ? ("mini_goal" as const) : ("section" as const);
 
         const maxUnits = resolveMaxUnitsPerSlot(mat.unit, parsedRange?.prefix);
         const units = parsedRange?.units ?? [];
@@ -1408,10 +1054,7 @@ export function generateStudyPlanLegacy(
           const chunks = splitUnitsIntoChunks(units, maxUnits, secMinutes);
           for (let ci = 0; ci < chunks.length; ci++) {
             const { unitsChunk, chunkMinutes } = chunks[ci];
-            const chunkRangeStr = formatUnitsToRange(
-              unitsChunk,
-              parsedRange?.prefix,
-            );
+            const chunkRangeStr = formatUnitsToRange(unitsChunk, parsedRange?.prefix);
             const chunkDefaultTitle = `${baseTitle} (${chunkRangeStr})`;
 
             internalItems.push({
@@ -1421,11 +1064,7 @@ export function generateStudyPlanLegacy(
               baseTitle,
               defaultTitle: chunkDefaultTitle,
               totalMinutes: chunkMinutes,
-              targetEndKey: resolveTargetEndKey(
-                deadlineKey,
-                effectiveStartKey,
-                bufferDays,
-              ),
+              targetEndKey: resolveTargetEndKey(deadlineKey, effectiveStartKey, bufferDays),
               deadlineKey,
               subject: mat.subject,
               materialId: mat.id,
@@ -1433,11 +1072,7 @@ export function generateStudyPlanLegacy(
               unit: mat.unit,
               units: unitsChunk,
               prefix: parsedRange?.prefix,
-              priorityScore:
-                60 +
-                priorityWeight(effectivePriority) * 10 -
-                Math.min(50, daysUntilDeadline) +
-                understandingWeight(sec.understanding) * 2,
+              priorityScore: 60 + priorityWeight(effectivePriority) * 10 - Math.min(50, daysUntilDeadline) + understandingWeight(sec.understanding) * 2,
               kind,
               isMiniGoal: sec.isMiniGoal,
               eventPriority,
@@ -1447,10 +1082,7 @@ export function generateStudyPlanLegacy(
             });
           }
         } else {
-          const defaultTitle =
-            rangeLabel && !baseTitle.includes(rangeLabel)
-              ? `${baseTitle} (${rangeLabel})`
-              : baseTitle;
+          const defaultTitle = rangeLabel && !baseTitle.includes(rangeLabel) ? `${baseTitle} (${rangeLabel})` : baseTitle;
 
           internalItems.push({
             key: `sec_${mat.id}_${sec.id}`,
@@ -1459,11 +1091,7 @@ export function generateStudyPlanLegacy(
             baseTitle,
             defaultTitle,
             totalMinutes: roundMinutes(secMinutes),
-            targetEndKey: resolveTargetEndKey(
-              deadlineKey,
-              effectiveStartKey,
-              bufferDays,
-            ),
+            targetEndKey: resolveTargetEndKey(deadlineKey, effectiveStartKey, bufferDays),
             deadlineKey,
             subject: mat.subject,
             materialId: mat.id,
@@ -1471,11 +1099,7 @@ export function generateStudyPlanLegacy(
             unit: mat.unit,
             units: units.length > 0 ? units : undefined,
             prefix: parsedRange?.prefix,
-            priorityScore:
-              60 +
-              priorityWeight(effectivePriority) * 10 -
-              Math.min(50, daysUntilDeadline) +
-              understandingWeight(sec.understanding) * 2,
+            priorityScore: 60 + priorityWeight(effectivePriority) * 10 - Math.min(50, daysUntilDeadline) + understandingWeight(sec.understanding) * 2,
             kind,
             isMiniGoal: sec.isMiniGoal,
             eventPriority,
@@ -1497,10 +1121,7 @@ export function generateStudyPlanLegacy(
       .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
     const deadlineKey = nearestEvent?.targetDate ?? defaultDeadline;
     const effectivePriority = nearestEvent?.manualPriority ?? mat.priority;
-    const daysUntilDeadline = Math.max(
-      0,
-      diffDays(effectiveStartKey, deadlineKey),
-    );
+    const daysUntilDeadline = Math.max(0, diffDays(effectiveStartKey, deadlineKey));
     const eventPriority = resolveEventPriority(nearestEvent);
     const examPhaseRank = resolveExamPhaseRank(mat.subjectName ?? mat.name);
 
@@ -1512,19 +1133,12 @@ export function generateStudyPlanLegacy(
       defaultTitle: mat.name,
       totalMinutes: roundMinutes(remaining * mat.minutesPerUnit),
       minutesPerUnit: mat.minutesPerUnit,
-      targetEndKey: resolveTargetEndKey(
-        deadlineKey,
-        effectiveStartKey,
-        bufferDays,
-      ),
+      targetEndKey: resolveTargetEndKey(deadlineKey, effectiveStartKey, bufferDays),
       deadlineKey,
       subject: mat.subject,
       materialId: mat.id,
       unit: mat.unit,
-      priorityScore:
-        50 +
-        priorityWeight(effectivePriority) * 10 -
-        Math.min(50, daysUntilDeadline),
+      priorityScore: 50 + priorityWeight(effectivePriority) * 10 - Math.min(50, daysUntilDeadline),
       kind: "material",
       eventPriority,
       daysUntilDeadline,
@@ -1585,13 +1199,7 @@ export function generateStudyPlanLegacy(
   for (let i = 0; i < allocationResults.length; i++) {
     const res = allocationResults[i];
     const internalItem = internalItems[i];
-    const {
-      item,
-      slots,
-      allocatedMinutes,
-      unallocatedMinutes,
-      unallocatedUnits,
-    } = res;
+    const { item, slots, allocatedMinutes, unallocatedMinutes, unallocatedUnits } = res;
 
     // タスクの組み立て
     for (const slot of slots) {
@@ -1604,15 +1212,8 @@ export function generateStudyPlanLegacy(
         plannedAmount = slot.units.length;
       } else {
         title = item.defaultTitle;
-        if (
-          item.kind === "material" &&
-          item.minutesPerUnit &&
-          item.minutesPerUnit > 0
-        ) {
-          plannedAmount = Math.max(
-            1,
-            Math.round((slot.minutes / item.minutesPerUnit) * 10) / 10,
-          );
+        if (item.kind === "material" && item.minutesPerUnit && item.minutesPerUnit > 0) {
+          plannedAmount = Math.max(1, Math.round((slot.minutes / item.minutesPerUnit) * 10) / 10);
         }
       }
 
@@ -1662,10 +1263,7 @@ export function generateStudyPlanLegacy(
       (last?.homeworkId && last.homeworkId === t.homeworkId) ||
       (last?.materialId &&
         last.materialId === t.materialId &&
-        ((last.sectionId && last.sectionId === t.sectionId) ||
-          (!last.sectionId &&
-            !t.sectionId &&
-            last.title.split("(")[0].trim() === t.title.split("(")[0].trim())));
+        ((last.sectionId && last.sectionId === t.sectionId) || (!last.sectionId && !t.sectionId && last.title.split("(")[0].trim() === t.title.split("(")[0].trim())));
 
     if (isSameDate && isSameTarget) {
       // 結合する
@@ -1678,9 +1276,7 @@ export function generateStudyPlanLegacy(
       const lastMatch = last.title.match(/\(([^)]+)\)$/);
       const curMatch = t.title.match(/\(([^)]+)\)$/);
       if (lastMatch && curMatch) {
-        const basePrefix = last.title
-          .substring(0, last.title.lastIndexOf("("))
-          .trim();
+        const basePrefix = last.title.substring(0, last.title.lastIndexOf("(")).trim();
         // 両方の括弧内から数値範囲を抽出して結合、あるいは単純に連結
         const r1 = lastMatch[1].trim();
         const r2 = curMatch[1].trim();
@@ -1698,9 +1294,7 @@ export function generateStudyPlanLegacy(
   }
 
   // 溢れ分プールを生成（またはinput指定分を活用）して、キャパに空きがある日への補充を試みる
-  const genPool: StudyTask[] = input.unallocatedPool
-    ? [...input.unallocatedPool]
-    : [];
+  const genPool: StudyTask[] = input.unallocatedPool ? [...input.unallocatedPool] : [];
   if (genPool.length === 0) {
     let pSeq = 1;
     for (const [, agg] of parentOverflowMap) {
@@ -1754,10 +1348,7 @@ export function generateStudyPlanLegacy(
   for (const [, agg] of parentOverflowMap) {
     if (agg.unallocatedMinutes > 0) {
       const item = agg.item;
-      const unallocatedRangeText =
-        agg.unallocatedUnits.length > 0
-          ? formatUnitsToRange(agg.unallocatedUnits, item.prefix)
-          : undefined;
+      const unallocatedRangeText = agg.unallocatedUnits.length > 0 ? formatUnitsToRange(agg.unallocatedUnits, item.prefix) : undefined;
 
       unallocated.push({
         kind: item.kind,
@@ -1770,14 +1361,11 @@ export function generateStudyPlanLegacy(
         allocatedMinutes: agg.allocatedMinutes,
         unallocatedMinutes: agg.unallocatedMinutes,
         deadlineKey: item.deadlineKey,
-        unallocatedUnits:
-          agg.unallocatedUnits.length > 0 ? agg.unallocatedUnits : undefined,
+        unallocatedUnits: agg.unallocatedUnits.length > 0 ? agg.unallocatedUnits : undefined,
         unallocatedRangeText,
       });
 
-      warnings.push(
-        `「${item.defaultTitle}」が約${agg.unallocatedMinutes}分ぶんキャパから溢れました（締切: ${item.deadlineKey}）。`,
-      );
+      warnings.push(`「${item.defaultTitle}」が約${agg.unallocatedMinutes}分ぶんキャパから溢れました（締切: ${item.deadlineKey}）。`);
     }
   }
 
