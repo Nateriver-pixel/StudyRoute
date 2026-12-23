@@ -61,6 +61,20 @@ export function NumberInput({
         // 先頭に余分な 0 が続く場合（例: "0400"）は即座に "400" へ正規化する
         const normalized = raw.replace(/^0+(?=\d)/, "");
         setText(normalized);
+
+        // フォーカスを外さずにタブ移動・ボタン押下しても変更が失われないよう、
+        // 有効な数値が入力されたタイミングで親へ即時通知する
+        const trimmed = normalized.trim();
+        if (trimmed !== "" && Number.isFinite(Number(trimmed))) {
+          let next = Number(trimmed);
+          if (min !== undefined) {
+            next = Math.max(min, next);
+          }
+          if (max !== undefined) {
+            next = Math.min(max, next);
+          }
+          onChange(next);
+        }
       }}
       onBlur={(e) => {
         isFocusedRef.current = false;

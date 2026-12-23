@@ -50,6 +50,30 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   const itemFirstScheduledDate = new Map<string, string>();
   const completedItemSet = new Set(completedItemIds);
   const dayOrderCounter = new Map<string, number>();
+  // 日ごとの paired_input 割り当て合計時間（分）
+  const usedPairedInputMinutes = new Map<string, number>();
+
+  /**
+   * 対象日の paired_input 割り当て上限（分）を返す（5分単位切り捨て）
+   */
+  const getDailyPairedInputCap = (slot: DayCapacitySlot): number => {
+    const rawCap = Math.min(
+      Math.floor(slot.usableMinutes * PLANNER_DEFAULTS.maxPairedInputRatioPerDay),
+      PLANNER_DEFAULTS.maxPairedInputMinutesPerDay,
+    );
+    const step = PLANNER_DEFAULTS.roundStepMinutes;
+    return Math.floor(rawCap / step) * step;
+  };
+
+  /**
+   * paired_input チャンクが対象日の上限内に収まるか判定
+   */
+  const canFitPairedInputCap = (slot: DayCapacitySlot, chunk: PlanChunk): boolean => {
+    if (chunk.category !== "paired_input") return true;
+    const used = usedPairedInputMinutes.get(slot.date) ?? 0;
+    const cap = getDailyPairedInputCap(slot);
+    return used + chunk.estimatedMinutes <= cap;
+  };
 
   const nextOrder = (date: string): number => {
     const cur = dayOrderCounter.get(date) ?? 0;
@@ -74,7 +98,11 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   /**
    * 候補日のうち最初に配置できる日を探す
    */
-  const findBestDate = (chunk: PlanChunk, candidateDates: string[], options: { ignorePrerequisite: boolean; ignoreSubjectCap: boolean }): string | null => {
+  const findBestDate = (
+    chunk: PlanChunk,
+    candidateDates: string[],
+    options: { ignorePrerequisite: boolean; ignoreSubjectCap: boolean; ignorePairedInputCap: boolean },
+  ): string | null => {
     for (const date of candidateDates) {
       const slot = capacityMap[date];
       if (!slot) continue;
@@ -84,6 +112,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
         continue;
       }
       if (!options.ignoreSubjectCap && !canFitSubjectCap(slot, chunk)) {
+        continue;
+      }
+      if (!options.ignorePairedInputCap && !canFitPairedInputCap(slot, chunk)) {
         continue;
       }
 
@@ -98,6 +129,10 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   const placeChunk = (chunk: PlanChunk, date: string, isRelaxedPairing: boolean) => {
     const slot = capacityMap[date];
     consumeCapacity(slot, chunk);
+
+    if (chunk.category === "paired_input") {
+      usedPairedInputMinutes.set(date, (usedPairedInputMinutes.get(date) ?? 0) + chunk.estimatedMinutes);
+    }
 
     const prevFirst = itemFirstScheduledDate.get(chunk.itemId);
     if (!prevFirst || date < prevFirst) {
@@ -128,6 +163,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     const chosenDate = findBestDate(chunk, deadlineDates, {
       ignorePrerequisite: false,
       ignoreSubjectCap: false,
+      ignorePairedInputCap: false,
     });
 
     if (chosenDate) {
@@ -142,14 +178,28 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   for (const chunk of deferredForRetry) {
     const deadlineDates = chunk.deadlineDate ? sortedDates.filter((d) => d <= chunk.deadlineDate!) : sortedDates;
 
-    // ① 科目分散キャップのみ緩和（依存ゲートは維持）
+    // ① 科目分散キャップのみ緩和（依存ゲート・paired_input上限は維持）
     const dateIgnoreCap = findBestDate(chunk, deadlineDates, {
       ignorePrerequisite: false,
       ignoreSubjectCap: true,
+      ignorePairedInputCap: false,
     });
     if (dateIgnoreCap) {
       placeChunk(chunk, dateIgnoreCap, false);
       continue;
+    }
+
+    // ①-b 他に入れる日がなくデッドロック緩和が必要な paired_input は上限を緩めて配置
+    if (chunk.category === "paired_input") {
+      const dateIgnorePairedCap = findBestDate(chunk, deadlineDates, {
+        ignorePrerequisite: false,
+        ignoreSubjectCap: true,
+        ignorePairedInputCap: true,
+      });
+      if (dateIgnorePairedCap) {
+        placeChunk(chunk, dateIgnorePairedCap, false);
+        continue;
+      }
     }
 
     // ② 締切内に空きはあるが依存ゲートでブロックされている場合 → 解除弁を発動
@@ -157,6 +207,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       const dateRelaxed = findBestDate(chunk, deadlineDates, {
         ignorePrerequisite: true,
         ignoreSubjectCap: true,
+        ignorePairedInputCap: true,
       });
       if (dateRelaxed) {
         placeChunk(chunk, dateRelaxed, true);
@@ -183,6 +234,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       const anyDate = findBestDate(chunk, sortedDates, {
         ignorePrerequisite: true,
         ignoreSubjectCap: true,
+        ignorePairedInputCap: true,
       });
       if (anyDate) {
         placeChunk(chunk, anyDate, Boolean(chunk.prerequisiteItemId));

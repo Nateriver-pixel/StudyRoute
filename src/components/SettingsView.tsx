@@ -247,6 +247,7 @@ export function SettingsView() {
             >
               <span className="text-[11px] font-bold">{label}</span>
               <NumberInput
+                key={`${activeProfile}-${key}`}
                 min={0}
                 step={15}
                 value={cap.weekdayMinutes[key]}

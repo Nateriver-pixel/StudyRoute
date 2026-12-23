@@ -83,40 +83,81 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
         continue;
       }
       const rawMinutes = item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal * paceFactor : PLANNER_DEFAULTS.defaultChartMinutesPerPage * paceFactor;
+      const totalRounded = ceilToStepMinutes(rawMinutes);
+      const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
+      const numChunks = Math.max(1, Math.ceil(totalRounded / maxMinutes));
 
-      chunks.push({
-        chunkId: `${item.id}_c0`,
-        itemId: item.id,
-        materialId: item.materialId,
-        sectionId: item.sectionId,
-        homeworkId: item.homeworkId,
-        title: cleanBaseTitle,
-        subject: item.subject,
-        category: item.category,
-        effectiveTier,
-        subjectWeight,
-        deadlineDate: item.deadlineDate,
-        startUnit: 0,
-        endUnit: 0,
-        units: [],
-        estimatedMinutes: ceilToStepMinutes(rawMinutes),
-        prerequisiteItemId: item.prerequisiteItemId,
-        chunkIndex: 0,
-      });
+      if (numChunks === 1) {
+        chunks.push({
+          chunkId: `${item.id}_c0`,
+          itemId: item.id,
+          materialId: item.materialId,
+          sectionId: item.sectionId,
+          homeworkId: item.homeworkId,
+          title: cleanBaseTitle,
+          subject: item.subject,
+          category: item.category,
+          effectiveTier,
+          subjectWeight,
+          deadlineDate: item.deadlineDate,
+          startUnit: 0,
+          endUnit: 0,
+          units: [],
+          estimatedMinutes: totalRounded,
+          prerequisiteItemId: item.prerequisiteItemId,
+          chunkIndex: 0,
+        });
+      } else {
+        const step = PLANNER_DEFAULTS.roundStepMinutes;
+        let remaining = totalRounded;
+        for (let i = 0; i < numChunks; i++) {
+          const isLast = i === numChunks - 1;
+          const chunkMinutes = isLast
+            ? Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / step) * step)
+            : Math.min(maxMinutes, Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / (numChunks - i) / step) * step));
+          remaining = Math.max(0, remaining - chunkMinutes);
+          chunks.push({
+            chunkId: `${item.id}_c${i}`,
+            itemId: item.id,
+            materialId: item.materialId,
+            sectionId: item.sectionId,
+            homeworkId: item.homeworkId,
+            title: `${cleanBaseTitle} (${i + 1}/${numChunks})`,
+            subject: item.subject,
+            category: item.category,
+            effectiveTier,
+            subjectWeight,
+            deadlineDate: item.deadlineDate,
+            startUnit: 0,
+            endUnit: 0,
+            units: [],
+            estimatedMinutes: chunkMinutes,
+            prerequisiteItemId: item.prerequisiteItemId,
+            chunkIndex: i,
+          });
+        }
+      }
       continue;
     }
 
-    // 3. 上限50ページ（maxPagesPerChunk）で分割
+    // 3. 上限50ページ（maxPagesPerChunk）および上限60分（maxChunkMinutes）の両方で分割
     const maxPages = PLANNER_DEFAULTS.maxPagesPerChunk;
+    const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
     const prefix = parsedRange?.prefix || "p.";
-    const numChunks = Math.ceil(remainingUnits.length / maxPages);
 
     const minutesPerUnit =
       item.minutesPerUnit ?? (item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal / Math.max(1, remainingUnits.length) : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
 
+    const totalRawMinutes = remainingUnits.length * minutesPerUnit * paceFactor;
+    const chunksByPages = Math.ceil(remainingUnits.length / maxPages);
+    const chunksByMinutes = Math.ceil(totalRawMinutes / maxMinutes);
+    const numChunks = Math.max(1, chunksByPages, chunksByMinutes);
+    const unitsPerChunk = Math.ceil(remainingUnits.length / numChunks);
+
     for (let i = 0; i < numChunks; i++) {
-      const startIdx = i * maxPages;
-      const slice = remainingUnits.slice(startIdx, startIdx + maxPages);
+      const startIdx = i * unitsPerChunk;
+      const slice = remainingUnits.slice(startIdx, startIdx + unitsPerChunk);
+      if (slice.length === 0) continue;
       const startUnit = slice[0];
       const endUnit = slice[slice.length - 1];
 

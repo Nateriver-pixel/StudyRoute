@@ -39,9 +39,12 @@ export const PLANNER_DEFAULTS = {
   bufferRatio: 0.15, // バッファ率 15%（上限390分の場合、通常配分の上限は330分）
   defaultChartMinutesPerPage: 10, // チャート基準時間（5〜15分の真ん中）
   maxPagesPerChunk: 50, // 1タスクあたりの最大ページ数
+  maxChunkMinutes: 60, // 1タスクあたりの最大所要時間（分）
   roundStepMinutes: 5, // 5分単位切り上げ
   minTaskMinutes: 5, // 最小タスク時間
   subjectDailyCapRatio: 0.5, // 同日・同教科の上限（日別容量の50%、T1/T2は例外）
+  maxPairedInputRatioPerDay: 0.5, // 同日の前提インプット（paired_input）上限比率（実効キャパの50%）
+  maxPairedInputMinutesPerDay: 60, // 同日の前提インプット（paired_input）最大分数（60分）
   initialPaceFactor: 1.0, // 教材別補正係数の初期値
   paceFactorMin: 0.6,
   paceFactorMax: 1.8,
