@@ -43,11 +43,15 @@ export default function App() {
         const cloudData = await fetchStateFromCloud(user.uid);
         if (cloudData) {
           importBackupData(cloudData);
+          // クラウドデータの読み込みに成功した場合のみ自動保存を許可する
+          setIsCloudLoaded(true);
+        } else {
+          // 未存在または空レスポンスの場合は自動上書きを防ぐ
+          setSyncStatus("idle");
         }
       } catch (err) {
         console.warn("クラウドからの初回データ取得に失敗しました:", err);
-      } finally {
-        setIsCloudLoaded(true);
+        setSyncStatus("error");
       }
     });
     return unsubscribe;
@@ -55,6 +59,16 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser || !isCloudLoaded) return;
+    // 主要データがすべて空の初期状態ではクラウドデータを上書きしない
+    if (
+      materials.length === 0 &&
+      events.length === 0 &&
+      homeworks.length === 0 &&
+      tasks.length === 0 &&
+      logs.length === 0
+    ) {
+      return;
+    }
     if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(async () => {
       setSyncStatus("syncing");
