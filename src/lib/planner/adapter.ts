@@ -1,0 +1,281 @@
+// src/lib/planner/adapter.ts
+import type {
+  Material,
+  PlanCategory,
+  StudyEvent,
+  StudyTask,
+  Subject,
+} from "../../types/schemas";
+import { SubjectSchema } from "../../types/schemas";
+import { addDays, diffDays, getRawDayCapacity } from "../../utils/planAllocator";
+import type {
+  GenerateStudyPlanInput,
+  GenerateStudyPlanOutput,
+  UnallocatedItem,
+} from "../../utils/planner";
+import { allocateSchedule } from "./planAllocator";
+import { PLANNER_DEFAULTS, type PlannerInputItem } from "./types";
+
+/**
+ * イベント種別や教材名・セクション名から PlanCategory を推測する
+ */
+function inferCategory(
+  event?: StudyEvent | null,
+  matName = "",
+  secTitle = "",
+): PlanCategory {
+  if (event) {
+    if (event.type === "eiken") return "eiken";
+    if (event.type === "mock") return "mock_exam";
+  }
+  const combined = `${matName} ${secTitle}`;
+  if (combined.includes("英検")) return "eiken";
+  if (combined.includes("模試") || combined.includes("共通テスト")) {
+    return "mock_exam";
+  }
+  return "other";
+}
+
+/**
+ * 文字列の subject を既存の Subject enum に安全に正規化する
+ */
+function toSubject(raw: string): Subject {
+  const parsed = SubjectSchema.safeParse(raw);
+  return parsed.success ? parsed.data : "other";
+}
+
+/**
+ * 開始日から終了日までの YYYY-MM-DD 昇順配列を生成する
+ */
+function buildDateRange(startKey: string, endKey: string): string[] {
+  const safeEnd = endKey >= startKey ? endKey : startKey;
+  const days = Math.max(0, diffDays(startKey, safeEnd));
+  const dates: string[] = [];
+  for (let i = 0; i <= days; i++) {
+    dates.push(addDays(startKey, i));
+  }
+  return dates;
+}
+
+/**
+ * 既存の generateStudyPlan(input) を新決定論的エンジン (allocateSchedule) で実行するアダプター
+ */
+export function generateStudyPlanWithEngine(
+  input: GenerateStudyPlanInput,
+): GenerateStudyPlanOutput {
+  const {
+    materials,
+    events,
+    homeworks,
+    capacity,
+    planMode,
+    todayKey,
+    startDateKey,
+  } = input;
+
+  const effectiveStartKey =
+    startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
+  const isMin = planMode === "minimum";
+
+  const activeEvents = events
+    .filter((e) => !e.isArchived && e.targetDate >= effectiveStartKey)
+    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  const eventMap = new Map(activeEvents.map((e) => [e.id, e]));
+  const defaultDeadline =
+    activeEvents[0]?.targetDate ?? addDays(effectiveStartKey, isMin ? 14 : 21);
+
+  const items: PlannerInputItem[] = [];
+  const deadlineCandidates: string[] = [defaultDeadline];
+
+  // --- 1. 宿題 (Homework) ---
+  for (const hw of homeworks) {
+    if (hw.isDone) continue;
+    if (isMin && hw.priority !== "high") continue;
+
+    const deadlineDate =
+      hw.dueDate >= effectiveStartKey ? hw.dueDate : effectiveStartKey;
+    deadlineCandidates.push(deadlineDate);
+
+    const linkedMat = hw.materialId
+      ? materials.find((m) => m.id === hw.materialId)
+      : undefined;
+
+    const title = hw.title.trim().startsWith("宿題:")
+      ? hw.title.trim()
+      : `宿題: ${hw.title.trim()}`;
+
+    items.push({
+      id: `hw_${hw.id}`,
+      materialId: hw.materialId ?? `hw_${hw.id}`,
+      homeworkId: hw.id,
+      title,
+      subject: hw.subject,
+      category: hw.category ?? "homework",
+      deadlineDate,
+      rangeText: hw.rangeText?.trim() || undefined,
+      minutesPerUnit: hw.minutesPerUnit ?? linkedMat?.minutesPerUnit,
+      estimatedMinutesTotal: hw.estimatedMinutes,
+      paceFactor: linkedMat?.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor,
+      prerequisiteItemId: hw.prerequisiteItemId,
+      linkedHomeworkId: hw.linkedHomeworkId,
+    });
+  }
+
+  // --- 2. 教材セクション / 教材本体 (Material) ---
+  for (const mat of materials) {
+    const examSections = mat.sections.filter(
+      (s) => s.isExamScope || s.isMiniGoal,
+    );
+
+    if (examSections.length > 0) {
+      for (const sec of examSections) {
+        if (
+          isMin &&
+          mat.priority !== "high" &&
+          sec.understanding !== "ng" &&
+          sec.understanding !== "shaky"
+        ) {
+          continue;
+        }
+
+        const isMiniGoalOnly = !sec.isExamScope && Boolean(sec.isMiniGoal);
+        const secEventIds =
+          sec.eventIds.length > 0 ? sec.eventIds : mat.eventIds;
+        const nearestEvent = secEventIds
+          .map((id) => eventMap.get(id))
+          .filter((e): e is StudyEvent => Boolean(e))
+          .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
+
+        const miniGoalEventDate = sec.miniGoalEventId
+          ? eventMap.get(sec.miniGoalEventId)?.targetDate
+          : undefined;
+
+        const deadlineDate = isMiniGoalOnly
+          ? miniGoalEventDate ||
+            sec.miniGoalTargetDate?.trim() ||
+            nearestEvent?.targetDate ||
+            defaultDeadline
+          : (nearestEvent?.targetDate ?? defaultDeadline);
+        deadlineCandidates.push(deadlineDate);
+
+        const rawTitle = sec.title?.trim() ?? "";
+        const title =
+          rawTitle && !rawTitle.includes(mat.name)
+            ? `${mat.name}: ${rawTitle}`
+            : rawTitle || mat.name;
+
+        const hasRange =
+          Boolean(sec.rangeText?.trim()) ||
+          (sec.startUnit > 0 && sec.endUnit >= sec.startUnit);
+
+        items.push({
+          id: `sec_${mat.id}_${sec.id}`,
+          materialId: mat.id,
+          sectionId: sec.id,
+          title,
+          subject: mat.subject,
+          category:
+            sec.category ?? inferCategory(nearestEvent, mat.name, rawTitle),
+          deadlineDate,
+          rangeText: sec.rangeText?.trim() || undefined,
+          startUnit: hasRange && sec.startUnit > 0 ? sec.startUnit : undefined,
+          endUnit: hasRange && sec.endUnit > 0 ? sec.endUnit : undefined,
+          minutesPerUnit: sec.minutesPerUnit ?? mat.minutesPerUnit,
+          estimatedMinutesTotal: sec.estimatedMinutes,
+          paceFactor: mat.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor,
+          prerequisiteItemId: sec.prerequisiteItemId,
+          linkedHomeworkId: sec.linkedHomeworkId,
+        });
+      }
+      continue;
+    }
+
+    // セクションがない教材本体
+    const remaining = Math.max(0, mat.totalAmount - mat.completedAmount);
+    if (remaining <= 0) continue;
+    if (isMin && mat.priority !== "high") continue;
+
+    const nearestEvent = mat.eventIds
+      .map((id) => eventMap.get(id))
+      .filter((e): e is StudyEvent => Boolean(e))
+      .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
+    const deadlineDate = nearestEvent?.targetDate ?? defaultDeadline;
+    deadlineCandidates.push(deadlineDate);
+
+    items.push({
+      id: `mat_${mat.id}`,
+      materialId: mat.id,
+      title: mat.name,
+      subject: mat.subject,
+      category: inferCategory(nearestEvent, mat.name),
+      deadlineDate,
+      minutesPerUnit: mat.minutesPerUnit,
+      estimatedMinutesTotal: remaining * mat.minutesPerUnit,
+      paceFactor: mat.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor,
+    });
+  }
+
+  // --- 3. 対象期間の生成 ---
+  const maxDeadline = deadlineCandidates.reduce(
+    (max, cur) => (cur > max ? cur : max),
+    addDays(effectiveStartKey, isMin ? 14 : 21),
+  );
+  const dates = buildDateRange(effectiveStartKey, maxDeadline);
+
+  // --- 4. 新エンジン実行 ---
+  const output = allocateSchedule({
+    items,
+    dates,
+    getRawMaxMinutes: (date) => getRawDayCapacity(capacity, date),
+    bufferRatio: capacity.bufferRatio ?? PLANNER_DEFAULTS.bufferRatio,
+  });
+
+  // --- 5. 出力型の変換 ---
+  const materialMap = new Map<string, Material>(
+    materials.map((m) => [m.id, m]),
+  );
+
+  const tasks: StudyTask[] = output.tasks.map((t) => {
+    const mat = materialMap.get(t.materialId);
+    return {
+      id: `plan_${todayKey}_${t.chunkId}`,
+      date: t.date,
+      title: t.title,
+      subject: toSubject(t.subject),
+      materialId: t.homeworkId && !mat ? undefined : t.materialId,
+      sectionId: t.sectionId,
+      homeworkId: t.homeworkId,
+      unit: mat?.unit,
+      estimatedMinutes: t.estimatedMinutes,
+      isCompleted: false,
+      isBufferSlot: false,
+      category: t.category,
+    };
+  });
+
+  const unallocated: UnallocatedItem[] = output.unscheduled.map((u) => {
+    const { chunk } = u;
+    const kind: UnallocatedItem["kind"] = chunk.homeworkId
+      ? "homework"
+      : chunk.sectionId
+        ? "section"
+        : "material";
+    return {
+      kind,
+      id: chunk.homeworkId ?? chunk.sectionId ?? chunk.materialId,
+      materialId: chunk.materialId,
+      sectionId: chunk.sectionId,
+      homeworkId: chunk.homeworkId,
+      title: chunk.title,
+      totalMinutes: chunk.estimatedMinutes,
+      allocatedMinutes: 0,
+      unallocatedMinutes: chunk.estimatedMinutes,
+      deadlineKey: chunk.deadlineDate ?? defaultDeadline,
+      unallocatedUnits: chunk.units.length > 0 ? chunk.units : undefined,
+    };
+  });
+
+  const warnings: string[] = output.diagnostics.map((d) => d.message);
+
+  return { tasks, warnings, unallocated };
+}

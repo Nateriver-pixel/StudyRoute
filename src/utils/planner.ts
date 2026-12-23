@@ -317,6 +317,7 @@ import {
   getRawDayCapacity,
   type AllocatableItem,
 } from "./planAllocator";
+import { generateStudyPlanWithEngine } from "../lib/planner/adapter";
 
 // re-export range parser utilities for backwards compatibility
 export {
@@ -1087,6 +1088,15 @@ function splitUnitsIntoChunks(
 }
 
 export function generateStudyPlan(
+  input: GenerateStudyPlanInput,
+): GenerateStudyPlanOutput {
+  return generateStudyPlanWithEngine(input);
+}
+
+/**
+ * 旧配分ロジック（後方互換・参照用に保持）
+ */
+export function generateStudyPlanLegacy(
   input: GenerateStudyPlanInput,
 ): GenerateStudyPlanOutput {
   function combineRangeTexts(r1: string, r2: string): string {
