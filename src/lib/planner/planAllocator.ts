@@ -123,6 +123,17 @@ export function allocateSchedule(
   const usedPairedInputMinutes = new Map<string, number>();
   // 日ごとの教材別チャンク数（key: `${date}__${materialId}`）
   const usedMaterialCountByDate = new Map<string, number>();
+  // 日ごとの配置済みペアの教科（同じ日に同じ教科のペアを複数置かないため）
+  const usedPairSubjectsByDate = new Map<string, Set<string>>();
+
+  const recordPairSubject = (date: string, subject: string) => {
+    let set = usedPairSubjectsByDate.get(date);
+    if (!set) {
+      set = new Set<string>();
+      usedPairSubjectsByDate.set(date, set);
+    }
+    set.add(subject);
+  };
 
   /**
    * 同一教材のチャンクが対象日の上限（1日あたり maxSameMaterialChunksPerDay）内に収まるか判定
@@ -340,10 +351,8 @@ export function allocateSchedule(
         continue;
       }
       if (!options.ignoreSubjectCap) {
-        if (
-          !canFitSubjectCap(slot, pairedChunk) ||
-          !canFitSubjectCap(slot, hwChunk)
-        ) {
+        // 同じ教科のペアは1日1組までに制限し、1組分であれば科目上限（50%）超過を許可する
+        if (usedPairSubjectsByDate.get(date)?.has(pairedChunk.subject)) {
           continue;
         }
       }
@@ -440,6 +449,7 @@ export function allocateSchedule(
           if (chosenPairDate) {
             placeChunk(firstPaired, chosenPairDate, false);
             placeChunk(linkedHw, chosenPairDate, false);
+            recordPairSubject(chosenPairDate, firstPaired.subject);
           } else {
             // 片方だけ先に流さず、第2パスで再試行する
             deferredForRetry.push(firstPaired);
@@ -600,6 +610,7 @@ export function allocateSchedule(
           if (pairDate) {
             placeChunk(chunk, pairDate, false);
             placeChunk(linkedHw, pairDate, false);
+            recordPairSubject(pairDate, chunk.subject);
             placedPair = true;
             break;
           }
