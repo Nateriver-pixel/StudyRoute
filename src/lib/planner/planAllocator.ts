@@ -44,6 +44,15 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   const tasks: AllocatedTask[] = [];
   const unscheduled: UnscheduledChunk[] = [];
   const diagnostics: PlanDiagnostic[] = [];
+  const placedChunkIds = new Set<string>();
+
+  // paired_input の itemId -> 紐づく homeworkId (または itemId) の対応マップ
+  const linkedHomeworkByItemId = new Map<string, string>();
+  for (const item of items) {
+    if (item.category === "paired_input" && item.linkedHomeworkId) {
+      linkedHomeworkByItemId.set(item.id, item.linkedHomeworkId);
+    }
+  }
 
   // 前提アイテム（prerequisiteItemId）がいつ配置されたかを記録するマップ
   // key: itemId -> 最も早い配置日 (YYYY-MM-DD)
@@ -123,12 +132,72 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     return null;
   };
 
+  /**
+   * paired_input チャンクに紐づく未配置の homework チャンクを1つ返す
+   */
+  const findPairedHomeworkChunk = (pairedChunk: PlanChunk): PlanChunk | null => {
+    if (pairedChunk.category !== "paired_input") return null;
+    const linkedHwId = linkedHomeworkByItemId.get(pairedChunk.itemId);
+    if (!linkedHwId) return null;
+    return (
+      sortedChunks.find(
+        (c) =>
+          !placedChunkIds.has(c.chunkId) &&
+          c.category === "homework" &&
+          (c.homeworkId === linkedHwId || c.itemId === linkedHwId),
+      ) ?? null
+    );
+  };
+
+  /**
+   * homework チャンクを参照している未配置の paired_input チャンクが存在するか判定
+   */
+  const hasUnplacedLinkedPairedInput = (hwChunk: PlanChunk): boolean => {
+    if (hwChunk.category !== "homework") return false;
+    return sortedChunks.some((c) => {
+      if (placedChunkIds.has(c.chunkId) || c.category !== "paired_input") return false;
+      const linkedHwId = linkedHomeworkByItemId.get(c.itemId);
+      if (!linkedHwId) return false;
+      return hwChunk.homeworkId === linkedHwId || hwChunk.itemId === linkedHwId;
+    });
+  };
+
+  /**
+   * paired_input と紐づく homework の2チャンクが同じ日にセットで収まる最初の日を探す
+   */
+  const findBestPairDate = (
+    pairedChunk: PlanChunk,
+    hwChunk: PlanChunk,
+    candidateDates: string[],
+    options: { ignoreSubjectCap: boolean; ignorePairedInputCap: boolean },
+  ): string | null => {
+    const combinedMinutes = pairedChunk.estimatedMinutes + hwChunk.estimatedMinutes;
+    for (const date of candidateDates) {
+      const slot = capacityMap[date];
+      if (!slot) continue;
+
+      if (!canFitCapacity(slot, combinedMinutes)) continue;
+      if (!options.ignorePairedInputCap && !canFitPairedInputCap(slot, pairedChunk)) {
+        continue;
+      }
+      if (!options.ignoreSubjectCap) {
+        if (!canFitSubjectCap(slot, pairedChunk) || !canFitSubjectCap(slot, hwChunk)) {
+          continue;
+        }
+      }
+
+      return date;
+    }
+    return null;
+  };
+
   // 4. 割り当てループ
   const deferredForRetry: PlanChunk[] = [];
 
   const placeChunk = (chunk: PlanChunk, date: string, isRelaxedPairing: boolean) => {
     const slot = capacityMap[date];
     consumeCapacity(slot, chunk);
+    placedChunkIds.add(chunk.chunkId);
 
     if (chunk.category === "paired_input") {
       usedPairedInputMinutes.set(date, (usedPairedInputMinutes.get(date) ?? 0) + chunk.estimatedMinutes);
@@ -156,8 +225,43 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     });
   };
 
-  // 第1パス：締切内・依存ゲート遵守・科目分散キャップ遵守で配置
+  // 第1パス：締切内・依存ゲート遵守・科目分散キャップ遵守で配置（paired_input は紐づく homework と同日アトミック配置）
   for (const chunk of sortedChunks) {
+    if (placedChunkIds.has(chunk.chunkId)) continue;
+
+    if (chunk.category === "paired_input") {
+      const linkedHw = findPairedHomeworkChunk(chunk);
+      if (linkedHw) {
+        const pairDeadline =
+          chunk.deadlineDate && linkedHw.deadlineDate
+            ? chunk.deadlineDate < linkedHw.deadlineDate
+              ? chunk.deadlineDate
+              : linkedHw.deadlineDate
+            : (chunk.deadlineDate ?? linkedHw.deadlineDate);
+        const deadlineDates = pairDeadline ? sortedDates.filter((d) => d <= pairDeadline) : sortedDates;
+
+        const chosenPairDate = findBestPairDate(chunk, linkedHw, deadlineDates, {
+          ignoreSubjectCap: false,
+          ignorePairedInputCap: false,
+        });
+
+        if (chosenPairDate) {
+          placeChunk(chunk, chosenPairDate, false);
+          placeChunk(linkedHw, chosenPairDate, false);
+        } else {
+          // 片方だけ先に流さず、第2パスで再試行する
+          deferredForRetry.push(chunk);
+        }
+        continue;
+      }
+    }
+
+    // 紐づく前提教材（paired_input）がまだ未配置なら、homework 単体では先に流さない
+    if (chunk.category === "homework" && hasUnplacedLinkedPairedInput(chunk)) {
+      deferredForRetry.push(chunk);
+      continue;
+    }
+
     const deadlineDates = chunk.deadlineDate ? sortedDates.filter((d) => d <= chunk.deadlineDate!) : sortedDates;
 
     const chosenDate = findBestDate(chunk, deadlineDates, {
@@ -176,6 +280,50 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   // 第2パス：保留分を緩和して再試行
   // 優先順: ① 科目分散キャップのみ緩和 → ② 締切デッドロック時は依存ゲートも緩和（解除弁） → ③ 締切後でも空きがあれば配置して DEADLINE_MISSED 記録
   for (const chunk of deferredForRetry) {
+    if (placedChunkIds.has(chunk.chunkId)) continue;
+
+    // paired_input と紐づく homework がまだ両方とも未配置なら、まず同日ペア配置を緩和して再試行
+    if (chunk.category === "paired_input") {
+      const linkedHw = findPairedHomeworkChunk(chunk);
+      if (linkedHw) {
+        const pairDeadline =
+          chunk.deadlineDate && linkedHw.deadlineDate
+            ? chunk.deadlineDate < linkedHw.deadlineDate
+              ? chunk.deadlineDate
+              : linkedHw.deadlineDate
+            : (chunk.deadlineDate ?? linkedHw.deadlineDate);
+        const deadlineDates = pairDeadline ? sortedDates.filter((d) => d <= pairDeadline) : sortedDates;
+
+        const pairDateIgnoreCap = findBestPairDate(chunk, linkedHw, deadlineDates, {
+          ignoreSubjectCap: true,
+          ignorePairedInputCap: false,
+        });
+        if (pairDateIgnoreCap) {
+          placeChunk(chunk, pairDateIgnoreCap, false);
+          placeChunk(linkedHw, pairDateIgnoreCap, false);
+          continue;
+        }
+
+        const pairDateIgnoreAllCaps = findBestPairDate(chunk, linkedHw, deadlineDates, {
+          ignoreSubjectCap: true,
+          ignorePairedInputCap: true,
+        });
+        if (pairDateIgnoreAllCaps) {
+          placeChunk(chunk, pairDateIgnoreAllCaps, false);
+          placeChunk(linkedHw, pairDateIgnoreAllCaps, false);
+          continue;
+        }
+
+        // それでも同日ペアが入らない場合のみ、デッドロック緩和として分割配置を許可し警告を出す
+        diagnostics.push({
+          code: "PAIRING_RELAXED",
+          message: `「${chunk.title}」と「${linkedHw.title}」の同日ペア配置が容量・締切制約により困難だったため、分割配置を許可しました。`,
+          itemId: chunk.itemId,
+          materialId: chunk.materialId,
+        });
+      }
+    }
+
     const deadlineDates = chunk.deadlineDate ? sortedDates.filter((d) => d <= chunk.deadlineDate!) : sortedDates;
 
     // ① 科目分散キャップのみ緩和（依存ゲート・paired_input上限は維持）
