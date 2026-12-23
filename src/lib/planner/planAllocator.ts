@@ -533,7 +533,17 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     }
     task.orderInDay = currentOrder++;
   }
-
+  console.log(
+    "富井配置結果:",
+    tasks
+      .filter((t) => t.title.includes("富井"))
+      .map((t) => ({
+        date: t.date,
+        title: t.title,
+        cat: t.category,
+        min: t.estimatedMinutes,
+      })),
+  );
   return {
     tasks,
     unscheduled,
