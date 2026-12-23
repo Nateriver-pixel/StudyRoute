@@ -3,7 +3,6 @@ import { useStudyStore } from "../store/useStudyStore";
 import {
   consultAiPlan,
   consultStudyFramework,
-  type AiConsultResult,
 } from "../services/gemini";
 import {
   buildUnallocatedPool,
@@ -18,12 +17,14 @@ import {
   type Subject,
 } from "../types/schemas";
 import { SimpleMarkdown } from "./SimpleMarkdown";
+import { ConsultFilterBar } from "./consult/ConsultFilterBar";
+import { DiagnosticsBadgeList } from "./consult/DiagnosticsBadgeList";
+import {
+  PlanPreviewDiff,
+  type ProposalWithMeta,
+} from "./consult/PlanPreviewDiff";
 
 type ConsultTab = "reroute" | "framework";
-
-interface ProposalWithMeta extends AiConsultResult {
-  excludedScopeCount?: number;
-}
 
 const EVENT_TYPES: StudyEvent["type"][] = [
   "exam",
@@ -547,24 +548,6 @@ ${itemsSummary}`;
       fwResult.suggestedMiniGoals.length > 0),
   );
 
-  const currentSubjectLabel =
-    SUBJECT_OPTIONS.find((opt) => opt.value === filterSubject)?.label ??
-    "全教科";
-
-  const removedTasks = proposal
-    ? tasks.filter((t) => proposal.taskIdsToRemove.includes(t.id))
-    : [];
-  const diffDates = proposal
-    ? Array.from(
-        new Set([
-          ...removedTasks.map((t) => t.date),
-          ...proposal.tasksToAdd.map((t) => t.date),
-        ]),
-      ).sort((a, b) => a.localeCompare(b))
-    : [];
-  const overrideEntries = proposal
-    ? Object.entries(proposal.capacityOverrides)
-    : [];
   const previewTotalMinutes = planPreview
     ? planPreview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0)
     : 0;
@@ -679,46 +662,10 @@ ${itemsSummary}`;
               <p className="text-[11px] text-slate-500">
                 過去の日付や完了済みのタスクは残し、今日以降の未完了タスクのみ差し替えます。
               </p>
-              {planPreview.warnings.length > 0 && (
-                <ul className="space-y-1 text-[11px] text-amber-500 font-bold">
-                  {planPreview.warnings.map((w, i) => (
-                    <li key={i}>⚠ {w}</li>
-                  ))}
-                </ul>
-              )}
-
-              {/* 1. 溢れ分（unallocated）が1件以上ある場合 */}
-              {planPreview.unallocated &&
-                planPreview.unallocated.length > 0 && (
-                  <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5 space-y-1.5">
-                    <div className="text-[11px] font-black text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                      <span>⚠</span>
-                      <span>
-                        割り振りきれなかった分（{planPreview.unallocated.length}
-                        件）
-                      </span>
-                    </div>
-                    <div className="space-y-1.5 pt-1">
-                      {planPreview.unallocated.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className="bg-white/60 dark:bg-slate-800/60 rounded p-2 text-[11px] space-y-0.5 border border-amber-500/20"
-                        >
-                          <div className="font-bold text-slate-800 dark:text-slate-200">
-                            {item.title}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-500 dark:text-slate-400 text-[10px]">
-                            <span>残り分数: 約{item.unallocatedMinutes}分</span>
-                            {item.unallocatedRangeText && (
-                              <span>残り範囲: {item.unallocatedRangeText}</span>
-                            )}
-                            <span>締切日: {item.deadlineKey}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+              <DiagnosticsBadgeList
+                warnings={planPreview.warnings}
+                unallocated={planPreview.unallocated}
+              />
 
               {/* 2. 生成されるタスクの日付別プレビュー（折りたたみ式） */}
               {planPreview.tasks.length > 0 &&
@@ -826,190 +773,21 @@ ${itemsSummary}`;
             </div>
           )}
           {proposal && (
-            <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-500/30 p-3 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
-                  Before / After 差分確認
-                </span>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-[10px] font-black px-2 py-0.5 rounded-full ${proposal.changeScope === "major" ? "bg-rose-500/15 text-rose-500" : "bg-indigo-500/15 text-indigo-500"}`}
-                  >
-                    {proposal.changeScope === "major" ? "大幅変更" : "微修正"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleResetProposal}
-                    className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold hover:brightness-95 cursor-pointer"
-                  >
-                    やり直す（最初に戻す）
-                  </button>
-                </div>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                {proposal.summary}
-              </p>
-              {Boolean(
-                proposal.excludedScopeCount && proposal.excludedScopeCount > 0,
-              ) && (
-                <div className="px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
-                  ⚠ 対象範囲・教科外の提案が {proposal.excludedScopeCount}{" "}
-                  件ありました（指定された期間「{filterStartDate || "指定なし"}{" "}
-                  〜 {filterEndDate || "指定なし"}」
-                  {filterSubject
-                    ? ` / 教科: ${SUBJECT_OPTIONS.find((o) => o.value === filterSubject)?.label ?? filterSubject}`
-                    : ""}{" "}
-                  の範囲外だったため除外されました）。
-                </div>
-              )}
-              <div className="space-y-2.5 text-[11px]">
-                {diffDates.length === 0 ? (
-                  <div className="space-y-1">
-                    <p className="text-slate-400">
-                      タスクの追加・削除はありません
-                    </p>
-                    {Boolean(
-                      proposal.excludedScopeCount &&
-                      proposal.excludedScopeCount > 0,
-                    ) && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        ※
-                        提案を確認・反映したい場合は、上部の「対象範囲」の日付や教科フィルターを広げて再度お試しください。
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  diffDates.map((dateKey) => {
-                    const dayRemoved = removedTasks.filter(
-                      (t) => t.date === dateKey,
-                    );
-                    const dayAdded = proposal.tasksToAdd.filter(
-                      (t) => t.date === dateKey,
-                    );
-                    return (
-                      <div
-                        key={dateKey}
-                        className="rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
-                      >
-                        <div className="font-black text-slate-600 dark:text-slate-300">
-                          {dateKey}
-                        </div>
-                        {dayRemoved.length > 0 && (
-                          <ul className="space-y-1">
-                            {dayRemoved.map((t) => (
-                              <li
-                                key={t.id}
-                                className="px-2 py-1 rounded bg-rose-500/10 text-rose-600 dark:text-rose-300 line-through"
-                              >
-                                - {t.title}（{t.estimatedMinutes}分）
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {dayAdded.length > 0 && (
-                          <ul className="space-y-1">
-                            {dayAdded.map((t, i) => (
-                              <li
-                                key={`${t.id}_${i}`}
-                                className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                              >
-                                + {t.title}（{t.estimatedMinutes}分）
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-                {overrideEntries.length > 0 && (
-                  <div>
-                    <div className="font-black text-amber-500 mb-1">
-                      キャパ変更
-                    </div>
-                    <ul className="space-y-1">
-                      {overrideEntries.map(([d, m]) => (
-                        <li
-                          key={d}
-                          className="px-2 py-1 rounded bg-amber-500/10"
-                        >
-                          {d}: {m}分
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-
-              {/* 反復調整ループ（追加の修正指示）セクション */}
-              <div className="pt-3 mt-2 border-t border-indigo-500/20 space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                  <span className="flex items-center gap-1">
-                    <i className="fa-solid fa-comments text-indigo-500"></i>
-                    この案に修正指示を出して再生成（反復調整）
-                  </span>
-                  {refinementHistory.length > 0 && (
-                    <span className="text-[10px] text-slate-400">
-                      修正履歴: {refinementHistory.length}件
-                    </span>
-                  )}
-                </div>
-                {refinementHistory.length > 0 && (
-                  <div className="space-y-1 bg-white/60 dark:bg-[#121622]/60 rounded-lg p-2 border border-slate-200 dark:border-slate-800 text-[11px]">
-                    <span className="text-[10px] font-bold text-slate-400">
-                      これまでの修正指示:
-                    </span>
-                    <ul className="list-disc list-inside space-y-0.5 text-slate-600 dark:text-slate-300">
-                      {refinementHistory.map((hist, hidx) => (
-                        <li key={hidx} className="truncate">
-                          {hist}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={refinementInput}
-                    onChange={(e) => setRefinementInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        handleConsult("", undefined, true);
-                      }
-                    }}
-                    placeholder="例: もう少し数学のペースを落として / 木曜日は空けておいて..."
-                    className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                  />
-                  <button
-                    type="button"
-                    disabled={loading || !refinementInput.trim()}
-                    onClick={() => handleConsult("", undefined, true)}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition shrink-0"
-                  >
-                    {loading ? "再生成中..." : "追加で再生成"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-2 justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={handleResetProposal}
-                  className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer"
-                >
-                  見送る
-                </button>
-                <button
-                  type="button"
-                  onClick={handleApplyProposal}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
-                >
-                  この変更を反映する
-                </button>
-              </div>
-            </div>
+            <PlanPreviewDiff
+              proposal={proposal}
+              tasks={tasks}
+              loading={loading}
+              filterStartDate={filterStartDate}
+              filterEndDate={filterEndDate}
+              filterSubject={filterSubject}
+              subjectOptions={SUBJECT_OPTIONS}
+              refinementHistory={refinementHistory}
+              refinementInput={refinementInput}
+              setRefinementInput={setRefinementInput}
+              onRefine={() => handleConsult("", undefined, true)}
+              onReset={handleResetProposal}
+              onApply={handleApplyProposal}
+            />
           )}
           {!loading && !proposal && !planPreview && (
             <div className="flex-1 flex flex-col items-center justify-center py-6 gap-3.5">
@@ -1062,158 +840,19 @@ ${itemsSummary}`;
           )}
           {/* 2. 「対象を絞る（期間・教科）」フィルタを「AIで調整・リスケ」タブ内のチャット入力欄のすぐ上に移動し、「AIに渡して修正対象にする範囲」であることを明示する */}
           <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-[11px] overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setFilterOpen((prev) => !prev)}
-                aria-expanded={filterOpen}
-                className="w-full flex items-center justify-between px-3 py-2 text-left font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100/50 dark:hover:bg-slate-800/40 transition cursor-pointer"
-              >
-                <div className="flex items-center gap-1.5 truncate">
-                  <i className="fa-solid fa-filter text-[10px] text-slate-400"></i>
-                  <span className="truncate">
-                    AIに渡して修正対象にする範囲（
-                    {filterStartDate || "指定なし"} 〜{" "}
-                    {filterEndDate || "指定なし"} / {currentSubjectLabel}）
-                  </span>
-                </div>
-                <i
-                  className={`fa-solid fa-chevron-${filterOpen ? "up" : "down"} text-[10px] text-slate-400 shrink-0 ml-2`}
-                ></i>
-              </button>
-              {filterOpen && (
-                <div className="flex flex-wrap items-center gap-2 p-3 pt-1 border-t border-slate-200/60 dark:border-slate-800/80">
-                  <span className="font-bold text-slate-500">対象範囲:</span>
-                  <input
-                    type="date"
-                    value={filterStartDate}
-                    onChange={(e) => setFilterStartDate(e.target.value)}
-                    className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                    aria-label="対象開始日"
-                  />
-                  <span className="text-slate-400">〜</span>
-                  <input
-                    type="date"
-                    value={filterEndDate}
-                    min={filterStartDate || undefined}
-                    onChange={(e) => setFilterEndDate(e.target.value)}
-                    className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                    aria-label="対象終了日"
-                  />
-                  <select
-                    value={filterSubject}
-                    onChange={(e) => setFilterSubject(e.target.value)}
-                    className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                    aria-label="対象教科"
-                  >
-                    {SUBJECT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              {/* 期間ワンクリック・プリセットボタン */}
-              <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80">
-                <div className="flex items-center justify-between gap-1 flex-wrap">
-                  <span className="text-[10px] font-bold text-slate-400">
-                    期間プリセット:
-                  </span>
-                  {filterStartDate && filterEndDate && (
-                    <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
-                      選択中: {filterStartDate} 〜 {filterEndDate}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                  {/* 7日間プリセット */}
-                  {(() => {
-                    const base = filterStartDate || todayKey;
-                    const targetEnd = addDaysKey(base, 7);
-                    const isActive =
-                      filterStartDate === base && filterEndDate === targetEnd;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFilterStartDate(base);
-                          setFilterEndDate(targetEnd);
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer shrink-0 ${
-                          isActive
-                            ? "bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-600"
-                            : "bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        }`}
-                      >
-                        今日〜7日間
-                      </button>
-                    );
-                  })()}
-                  {/* 14日間プリセット */}
-                  {(() => {
-                    const base = filterStartDate || todayKey;
-                    const targetEnd = addDaysKey(base, 14);
-                    const isActive =
-                      filterStartDate === base && filterEndDate === targetEnd;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFilterStartDate(base);
-                          setFilterEndDate(targetEnd);
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer shrink-0 ${
-                          isActive
-                            ? "bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-600"
-                            : "bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        }`}
-                      >
-                        今日〜14日間
-                      </button>
-                    );
-                  })()}
-                  {/* イベント日付順ソート・今日以降・最大5件 */}
-                  {events
-                    .filter((ev) => ev.targetDate >= todayKey)
-                    .slice()
-                    .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
-                    .slice(0, 5)
-                    .map((ev) => {
-                      const parts = ev.targetDate.split("-");
-                      const mmdd =
-                        parts.length === 3
-                          ? `${parts[1]}/${parts[2]}`
-                          : ev.targetDate;
-                      const isActive = filterEndDate === ev.targetDate;
-                      return (
-                        <button
-                          key={ev.id}
-                          type="button"
-                          onClick={() => {
-                            if (
-                              filterStartDate &&
-                              ev.targetDate < filterStartDate
-                            ) {
-                              setFilterStartDate(todayKey);
-                            }
-                            setFilterEndDate(ev.targetDate);
-                          }}
-                          className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer shrink-0 truncate max-w-[200px] flex items-center gap-1 ${
-                            isActive
-                              ? "bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-600"
-                              : "bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/50 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50"
-                          }`}
-                          title={`〜 ${ev.title}（${mmdd}）までをセット`}
-                        >
-                          <span>〜 {ev.title}</span>
-                          <span className="opacity-80">({mmdd})</span>
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
-            </div>
+            <ConsultFilterBar
+              filterOpen={filterOpen}
+              setFilterOpen={setFilterOpen}
+              filterStartDate={filterStartDate}
+              setFilterStartDate={setFilterStartDate}
+              filterEndDate={filterEndDate}
+              setFilterEndDate={setFilterEndDate}
+              filterSubject={filterSubject}
+              setFilterSubject={setFilterSubject}
+              events={events}
+              todayKey={todayKey}
+              subjectOptions={SUBJECT_OPTIONS}
+            />
 
             {/* 4. 入力欄のプレースホルダーと補足で、指示例（日程移動・時間調整・削除/分割）と「反映前に Before / After プレビューで確認できる」ことを示す */}
             <form
