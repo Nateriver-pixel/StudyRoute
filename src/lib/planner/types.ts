@@ -44,8 +44,8 @@ export const PLANNER_DEFAULTS = {
   minTaskMinutes: 5, // 最小タスク時間
   subjectDailyCapRatio: 0.5, // 同日・同教科の上限（日別容量の50%、T1/T2は例外）
   maxSameMaterialChunksPerDay: 1, // 同一教材の1日あたり最大チャンク数（第1パスの基本分散制約）
-  maxPairedInputRatioPerDay: 0.5, // 同日の前提インプット（paired_input）上限比率（実効キャパの50%）
-  maxPairedInputMinutesPerDay: 60, // 同日の前提インプット（paired_input）最大分数（60分）
+  maxPairedInputRatioPerDay: 0.35, // 同日の前提インプット（paired_input）上限比率（実効キャパの35%、残り65%は宿題や他教科に確保）
+  maxPairedInputMinutesPerDay: 120, // 同日の前提インプット（paired_input）最大分数（120分）
   initialPaceFactor: 1.0, // 教材別補正係数の初期値
   paceFactorMin: 0.6,
   paceFactorMax: 1.8,
