@@ -13,16 +13,41 @@ type Props = {
   compact?: boolean;
 };
 
-export function EstimatedMinutesInput({ value, onChange, compact = false }: Props) {
+export function EstimatedMinutesInput({
+  value,
+  onChange,
+  compact = false,
+}: Props) {
   const unitLabel = value.unitLabel ?? "問";
-  const unitCountStr = typeof value.unitCount === "number" && value.unitCount > 0 ? String(value.unitCount) : "";
-  const minutesPerUnitStr = typeof value.minutesPerUnit === "number" && value.minutesPerUnit > 0 ? String(value.minutesPerUnit) : "";
+  const unitCountStr =
+    typeof value.unitCount === "number" && value.unitCount > 0
+      ? String(value.unitCount)
+      : "";
+  const minutesPerUnitStr =
+    typeof value.minutesPerUnit === "number" && value.minutesPerUnit > 0
+      ? String(value.minutesPerUnit)
+      : "";
 
-  const estMinutesStr = typeof value.estimatedMinutes === "number" && value.estimatedMinutes > 0 ? String(value.estimatedMinutes) : "";
-  const applyCalc = (nextCount: number | undefined, nextLabel: string, nextPerUnit: number | undefined) => {
-    const hasBoth = typeof nextCount === "number" && Number.isFinite(nextCount) && nextCount > 0 && typeof nextPerUnit === "number" && Number.isFinite(nextPerUnit) && nextPerUnit > 0;
+  const estMinutesStr =
+    typeof value.estimatedMinutes === "number" && value.estimatedMinutes > 0
+      ? String(value.estimatedMinutes)
+      : "";
+  const applyCalc = (
+    nextCount: number | undefined,
+    nextLabel: string,
+    nextPerUnit: number | undefined,
+  ) => {
+    const hasBoth =
+      typeof nextCount === "number" &&
+      Number.isFinite(nextCount) &&
+      nextCount > 0 &&
+      typeof nextPerUnit === "number" &&
+      Number.isFinite(nextPerUnit) &&
+      nextPerUnit > 0;
     onChange({
-      estimatedMinutes: hasBoth ? Math.max(1, Math.round(nextCount * nextPerUnit)) : value.estimatedMinutes,
+      estimatedMinutes: hasBoth
+        ? Math.max(1, Math.round(nextCount * nextPerUnit))
+        : value.estimatedMinutes,
       unitCount: nextCount,
       unitLabel: nextLabel,
       minutesPerUnit: nextPerUnit,
@@ -52,7 +77,10 @@ export function EstimatedMinutesInput({ value, onChange, compact = false }: Prop
             const n = Number(raw);
             onChange({
               ...value,
-              estimatedMinutes: raw !== "" && Number.isFinite(n) && n > 0 ? Math.max(1, Math.round(n)) : undefined,
+              estimatedMinutes:
+                raw !== "" && Number.isFinite(n) && n > 0
+                  ? Math.max(1, Math.round(n))
+                  : undefined,
             });
           }}
           placeholder="任意"
@@ -68,12 +96,25 @@ export function EstimatedMinutesInput({ value, onChange, compact = false }: Prop
           min={1}
           step="any"
           value={unitCountStr}
-          onChange={(e) => applyCalc(parsePositive(e.target.value), unitLabel, value.minutesPerUnit)}
+          onChange={(e) =>
+            applyCalc(
+              parsePositive(e.target.value),
+              unitLabel,
+              value.minutesPerUnit,
+            )
+          }
           placeholder="数量"
           aria-label="数量"
           className={`${inputCls} w-14`}
         />
-        <select value={unitLabel} onChange={(e) => applyCalc(value.unitCount, e.target.value, value.minutesPerUnit)} aria-label="単位" className={inputCls}>
+        <select
+          value={unitLabel}
+          onChange={(e) =>
+            applyCalc(value.unitCount, e.target.value, value.minutesPerUnit)
+          }
+          aria-label="単位"
+          className={inputCls}
+        >
           {UNIT_LABEL_OPTIONS.map((opt) => (
             <option key={opt} value={opt}>
               {opt}
@@ -86,7 +127,9 @@ export function EstimatedMinutesInput({ value, onChange, compact = false }: Prop
           min={1}
           step="any"
           value={minutesPerUnitStr}
-          onChange={(e) => applyCalc(value.unitCount, unitLabel, parsePositive(e.target.value))}
+          onChange={(e) =>
+            applyCalc(value.unitCount, unitLabel, parsePositive(e.target.value))
+          }
           placeholder="分/単位"
           aria-label="1単位あたりの時間（分）"
           className={`${inputCls} w-16`}

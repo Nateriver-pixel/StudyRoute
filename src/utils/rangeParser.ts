@@ -38,7 +38,9 @@ export function parseRangeUnits(text: string): ParsedRange | null {
 
   // 区間記号前後の空白や、二重プレフィックス（例: P1〜P150の2つ目のP）を綺麗にする
   // 例: "1〜P150" や "1〜150"
-  const normalizedBody = rawBody.replace(/[PＰpｐ]\s*/gi, "").replace(/\s*([~〜\-ー–—～to]|TO)\s*/gi, "$1");
+  const normalizedBody = rawBody
+    .replace(/[PＰpｐ]\s*/gi, "")
+    .replace(/\s*([~〜\-ー–—～to]|TO)\s*/gi, "$1");
 
   // 区切り文字（カンマ, 読点, 中黒, セミコロン, 空白）で分割
   const rawSegments = normalizedBody.split(/[,、・;\s]+/);
@@ -95,12 +97,21 @@ export function parseRangeUnits(text: string): ParsedRange | null {
  * MaterialSection の rangeText を優先し、未指定またはパース不可時は
  * startUnit / endUnit（1 <= startUnit <= endUnit）をフォールバックとして展開する。
  */
-export function parseSectionRange(rangeText?: string, startUnit?: number, endUnit?: number): ParsedRange | null {
+export function parseSectionRange(
+  rangeText?: string,
+  startUnit?: number,
+  endUnit?: number,
+): ParsedRange | null {
   if (rangeText && rangeText.trim()) {
     const parsed = parseRangeUnits(rangeText);
     if (parsed) return parsed;
   }
-  if (typeof startUnit === "number" && typeof endUnit === "number" && startUnit >= 1 && endUnit >= startUnit) {
+  if (
+    typeof startUnit === "number" &&
+    typeof endUnit === "number" &&
+    startUnit >= 1 &&
+    endUnit >= startUnit
+  ) {
     if (endUnit - startUnit > 50000) return null;
     const units: number[] = [];
     for (let u = startUnit; u <= endUnit; u++) {
@@ -120,7 +131,10 @@ export function parseSectionRange(rangeText?: string, startUnit?: number, endUni
  * 連番は「〜」、飛び飛びは「、」で接続する。
  * 例: prefix "P", units [26..37, 60, 61] -> "P26〜37、60〜61"
  */
-export function formatUnitsToRange(units: number[], prefix: string = "P"): string {
+export function formatUnitsToRange(
+  units: number[],
+  prefix: string = "P",
+): string {
   if (units.length === 0) return "";
 
   const chunks: string[] = [];

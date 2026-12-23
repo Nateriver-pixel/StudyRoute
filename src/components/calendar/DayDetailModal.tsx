@@ -1,5 +1,12 @@
 import { useEffect } from "react";
-import type { Homework, Material, StudyBreak, StudyEvent, StudyTask, Subject } from "../../types/schemas";
+import type {
+  Homework,
+  Material,
+  StudyBreak,
+  StudyEvent,
+  StudyTask,
+  Subject,
+} from "../../types/schemas";
 import { EVENT_PRIORITY_LABELS, EVENT_TYPE_LABELS } from "../EventFormModal";
 
 interface DayDetailModalProps {
@@ -33,24 +40,35 @@ const SUBJECT_LABELS: Record<Subject, string> = {
 
 const SUBJECT_BADGE_STYLE: Record<Subject, string> = {
   math: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30",
-  english: "bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30",
-  science: "bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/30",
-  japanese: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30",
-  social: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30",
+  english:
+    "bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30",
+  science:
+    "bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/30",
+  japanese:
+    "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30",
+  social:
+    "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30",
   info: "bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30",
-  other: "bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-500/30",
+  other:
+    "bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-500/30",
 };
 
 const EVENT_TYPE_BADGE: Record<StudyEvent["type"], string> = {
   exam: "bg-rose-500/15 text-rose-500 dark:text-rose-400 border-rose-500/30",
   mock: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
   eiken: "bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30",
-  vacation_end: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
-  admission: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30",
-  other: "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30",
+  vacation_end:
+    "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+  admission:
+    "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30",
+  other:
+    "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30",
 };
 
-const PRIORITY_BADGE: Record<NonNullable<StudyEvent["manualPriority"]>, string> = {
+const PRIORITY_BADGE: Record<
+  NonNullable<StudyEvent["manualPriority"]>,
+  string
+> = {
   high: "bg-rose-500/15 text-rose-500",
   medium: "bg-amber-500/15 text-amber-500",
   low: "bg-slate-500/15 text-slate-400",
@@ -118,13 +136,18 @@ export function DayDetailModal({
     const mat = t.materialId ? materialById.get(t.materialId) : undefined;
     const cleanedTitle = t.title.replace(/^宿題:\s*/, "").trim();
     const rangeText = hw?.rangeText?.trim() ?? "";
-    const baseName = cleanedTitle || mat?.name?.trim() || hw?.title?.trim() || "";
+    const baseName =
+      cleanedTitle || mat?.name?.trim() || hw?.title?.trim() || "";
     const hasRangeInTitle =
       /\([\d０-９〜〜〜\-ー〜～pPページ問題問\s]+\)/.test(cleanedTitle) ||
       /[pPｐＰ]\.?[\d０-９]/.test(cleanedTitle) ||
       /(P|p|ページ|問題|問)[\d０-９〜〜〜\s\-ー〜～]+/.test(cleanedTitle) ||
       (Boolean(rangeText) && cleanedTitle.includes(rangeText));
-    const showRange = Boolean(rangeText) && !hasRangeInTitle && !baseName.includes(rangeText) && !hw?.title?.trim()?.includes(rangeText);
+    const showRange =
+      Boolean(rangeText) &&
+      !hasRangeInTitle &&
+      !baseName.includes(rangeText) &&
+      !hw?.title?.trim()?.includes(rangeText);
     return {
       subjectLabel: SUBJECT_LABELS[t.subject] ?? "教科なし",
       isHomework: Boolean(t.homeworkId || t.title.startsWith("宿題:")),
@@ -132,7 +155,10 @@ export function DayDetailModal({
     };
   };
 
-  const totalMinutes = tasks.reduce((acc, t) => acc + (t.estimatedMinutes || 0), 0);
+  const totalMinutes = tasks.reduce(
+    (acc, t) => acc + (t.estimatedMinutes || 0),
+    0,
+  );
   const completedCount = tasks.filter((t) => t.isCompleted).length;
   const totalCount = tasks.length;
 
@@ -157,7 +183,10 @@ export function DayDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
       <div
         className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
@@ -165,13 +194,24 @@ export function DayDetailModal({
         {/* ヘッダー */}
         <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className={`text-base font-black ${isWeekendOrHoliday ? "text-rose-500 dark:text-rose-400" : isSaturday ? "text-sky-500 dark:text-sky-400" : "text-slate-800 dark:text-slate-100"}`}>
+            <h3
+              className={`text-base font-black ${isWeekendOrHoliday ? "text-rose-500 dark:text-rose-400" : isSaturday ? "text-sky-500 dark:text-sky-400" : "text-slate-800 dark:text-slate-100"}`}
+            >
               <i className="fa-regular fa-calendar-check mr-2 text-indigo-500"></i>
               {formatted}
             </h3>
-            {holidayName && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">{holidayName}</span>}
+            {holidayName && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                {holidayName}
+              </span>
+            )}
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer transition" aria-label="閉じる">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer transition"
+            aria-label="閉じる"
+          >
             <i className="fa-solid fa-xmark text-lg"></i>
           </button>
         </div>
@@ -185,7 +225,9 @@ export function DayDetailModal({
             </h4>
 
             {events.length === 0 && breaks.length === 0 ? (
-              <p className="text-[11px] text-slate-400 dark:text-slate-500 py-1">予定されているイベントや休みはありません</p>
+              <p className="text-[11px] text-slate-400 dark:text-slate-500 py-1">
+                予定されているイベントや休みはありません
+              </p>
             ) : (
               <div className="space-y-1.5">
                 {breaks.map((brk) => (
@@ -195,7 +237,9 @@ export function DayDetailModal({
                     className="p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition hover:brightness-105 bg-cyan-500/10 dark:bg-cyan-950/30 border-cyan-500/30 text-cyan-700 dark:text-cyan-300"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 shrink-0">{brk.kind === "long_break" ? "長期休暇" : "学校休み"}</span>
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 shrink-0">
+                        {brk.kind === "long_break" ? "長期休暇" : "学校休み"}
+                      </span>
                       <span className="font-bold truncate">{brk.title}</span>
                       {brk.endDate && brk.endDate !== brk.startDate && (
                         <span className="text-[10px] text-slate-400 shrink-0">
@@ -216,10 +260,22 @@ export function DayDetailModal({
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-black text-xs">{e.title}</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">{EVENT_TYPE_LABELS[e.type]}</span>
-                        {e.manualPriority && <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}>優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}</span>}
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                          {EVENT_TYPE_LABELS[e.type]}
+                        </span>
+                        {e.manualPriority && (
+                          <span
+                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
+                          >
+                            優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
+                          </span>
+                        )}
                       </div>
-                      {e.reflectionMemo && <p className="text-[10px] opacity-80 line-clamp-1">{e.reflectionMemo}</p>}
+                      {e.reflectionMemo && (
+                        <p className="text-[10px] opacity-80 line-clamp-1">
+                          {e.reflectionMemo}
+                        </p>
+                      )}
                     </div>
                     <i className="fa-solid fa-pen-to-square text-[10px] text-slate-400 shrink-0"></i>
                   </div>
@@ -270,19 +326,27 @@ export function DayDetailModal({
                             evt.stopPropagation();
                             onToggleTaskCompleted(t.id);
                           }}
-                          aria-label={t.isCompleted ? `${info.label}を未完了に戻す` : `${info.label}を完了にする`}
+                          aria-label={
+                            t.isCompleted
+                              ? `${info.label}を未完了に戻す`
+                              : `${info.label}を完了にする`
+                          }
                           className="shrink-0 flex items-center justify-center cursor-pointer p-0.5"
                         >
                           <i
                             className={
-                              t.isCompleted ? "fa-solid fa-circle-check text-emerald-500 text-base" : "fa-regular fa-circle text-slate-300 dark:text-slate-600 hover:text-emerald-500 text-base"
+                              t.isCompleted
+                                ? "fa-solid fa-circle-check text-emerald-500 text-base"
+                                : "fa-regular fa-circle text-slate-300 dark:text-slate-600 hover:text-emerald-500 text-base"
                             }
                             aria-hidden="true"
                           ></i>
                         </button>
                         <span
                           className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                            t.isCompleted ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500" : SUBJECT_BADGE_STYLE[t.subject]
+                            t.isCompleted
+                              ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
+                              : SUBJECT_BADGE_STYLE[t.subject]
                           }`}
                         >
                           {info.subjectLabel}
@@ -290,15 +354,23 @@ export function DayDetailModal({
                         {info.isHomework && (
                           <span
                             className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                              t.isCompleted ? "bg-amber-500/10 text-amber-500/50" : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                              t.isCompleted
+                                ? "bg-amber-500/10 text-amber-500/50"
+                                : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
                             }`}
                           >
                             宿題
                           </span>
                         )}
-                        <span className={`truncate ${t.isCompleted ? "line-through opacity-70" : ""}`}>{info.label}</span>
+                        <span
+                          className={`truncate ${t.isCompleted ? "line-through opacity-70" : ""}`}
+                        >
+                          {info.label}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-slate-400 shrink-0 font-normal">{t.estimatedMinutes}分</span>
+                      <span className="text-[10px] text-slate-400 shrink-0 font-normal">
+                        {t.estimatedMinutes}分
+                      </span>
                     </div>
                   );
                 })}

@@ -7,7 +7,12 @@ import { AiConsultView } from "./components/AiConsultView";
 import { SettingsView } from "./components/SettingsView";
 import { AuthModal, type SyncStatus } from "./components/AuthModal";
 import { HelpModal } from "./components/HelpModal";
-import { fetchStateFromCloud, subscribeAuthState, syncStateToCloud, type FirebaseUser } from "./utils/firebaseClient";
+import {
+  fetchStateFromCloud,
+  subscribeAuthState,
+  syncStateToCloud,
+  type FirebaseUser,
+} from "./utils/firebaseClient";
 
 type TabKey = "home" | "calendar" | "materials" | "ai" | "settings";
 
@@ -20,7 +25,21 @@ const NAV_TABS: { key: TabKey; label: string; icon: string }[] = [
 ];
 
 export default function App() {
-  const { materials, events, breaks, homeworks, tasks, logs, activeProfile, capacityProfiles, planMode, theme, showMajorGoalCountdown, toggleTheme, importBackupData } = useStudyStore();
+  const {
+    materials,
+    events,
+    breaks,
+    homeworks,
+    tasks,
+    logs,
+    activeProfile,
+    capacityProfiles,
+    planMode,
+    theme,
+    showMajorGoalCountdown,
+    toggleTheme,
+    importBackupData,
+  } = useStudyStore();
   const [activeTab, setActiveTab] = useState<TabKey>("home");
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
@@ -60,10 +79,17 @@ export default function App() {
   useEffect(() => {
     if (!currentUser || !isCloudLoaded) return;
     // 主要データがすべて空の初期状態ではクラウドデータを上書きしない
-    if (materials.length === 0 && events.length === 0 && homeworks.length === 0 && tasks.length === 0 && logs.length === 0) {
+    if (
+      materials.length === 0 &&
+      events.length === 0 &&
+      homeworks.length === 0 &&
+      tasks.length === 0 &&
+      logs.length === 0
+    ) {
       return;
     }
-    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    if (syncTimerRef.current !== null)
+      window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(async () => {
       setSyncStatus("syncing");
       try {
@@ -91,9 +117,24 @@ export default function App() {
       }
     }, 2000);
     return () => {
-      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+      if (syncTimerRef.current !== null)
+        window.clearTimeout(syncTimerRef.current);
     };
-  }, [currentUser, isCloudLoaded, materials, events, breaks, homeworks, tasks, logs, activeProfile, capacityProfiles, planMode, theme, showMajorGoalCountdown]);
+  }, [
+    currentUser,
+    isCloudLoaded,
+    materials,
+    events,
+    breaks,
+    homeworks,
+    tasks,
+    logs,
+    activeProfile,
+    capacityProfiles,
+    planMode,
+    theme,
+    showMajorGoalCountdown,
+  ]);
 
   const syncLabel = !currentUser
     ? null
@@ -112,7 +153,9 @@ export default function App() {
   const renderContent = () => {
     switch (activeTab) {
       case "home":
-        return <HomeView onNavigateToMaterials={() => setActiveTab("materials")} />;
+        return (
+          <HomeView onNavigateToMaterials={() => setActiveTab("materials")} />
+        );
       case "calendar":
         return <CalendarView />;
       case "materials":
@@ -133,8 +176,12 @@ export default function App() {
               <i className="fa-solid fa-route text-sm"></i>
             </div>
             <div className="leading-tight">
-              <h1 className="text-sm font-black text-slate-900 dark:text-white">StudyRoute</h1>
-              <p className="text-[10px] font-bold text-indigo-500">学習計画・記録・目標管理</p>
+              <h1 className="text-sm font-black text-slate-900 dark:text-white">
+                StudyRoute
+              </h1>
+              <p className="text-[10px] font-bold text-indigo-500">
+                学習計画・記録・目標管理
+              </p>
             </div>
           </div>
 
@@ -145,7 +192,9 @@ export default function App() {
               className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 cursor-pointer"
             >
               <i className="fa-solid fa-user text-xs"></i>
-              <span className="hidden sm:inline">{syncLabel ?? "アカウント"}</span>
+              <span className="hidden sm:inline">
+                {syncLabel ?? "アカウント"}
+              </span>
             </button>
             <button
               type="button"
@@ -162,13 +211,17 @@ export default function App() {
               className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
               title="テーマ切替"
             >
-              <i className={`fa-solid ${theme === "dark" ? "fa-sun text-amber-400" : "fa-moon text-indigo-500"} text-xs`}></i>
+              <i
+                className={`fa-solid ${theme === "dark" ? "fa-sun text-amber-400" : "fa-moon text-indigo-500"} text-xs`}
+              ></i>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="w-full max-w-3xl mx-auto px-3 sm:px-4 py-4 pb-24 flex-1">{renderContent()}</main>
+      <main className="w-full max-w-3xl mx-auto px-3 sm:px-4 py-4 pb-24 flex-1">
+        {renderContent()}
+      </main>
 
       <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#10131e]/95 border-t border-slate-200 dark:border-slate-800 backdrop-blur-md">
         <div className="max-w-3xl mx-auto grid grid-cols-5 h-16">
@@ -180,7 +233,9 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
                 className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer ${
-                  isActive ? "text-indigo-600 dark:text-indigo-400" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  isActive
+                    ? "text-indigo-600 dark:text-indigo-400"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 }`}
               >
                 <i className={`fa-solid ${tab.icon} text-base`}></i>
@@ -202,7 +257,10 @@ export default function App() {
           setSyncStatus("synced");
         }}
       />
-      <HelpModal isOpen={showHelpModal} onClose={() => setShowHelpModal(false)} />
+      <HelpModal
+        isOpen={showHelpModal}
+        onClose={() => setShowHelpModal(false)}
+      />
     </div>
   );
 }

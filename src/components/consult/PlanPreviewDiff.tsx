@@ -157,7 +157,8 @@ export function PlanPreviewDiff({
                               変更
                             </span>
                             <span>
-                              {entry.after.title}（{entry.after.estimatedMinutes}
+                              {entry.after.title}（
+                              {entry.after.estimatedMinutes}
                               分）
                             </span>
                           </div>
@@ -193,7 +194,8 @@ export function PlanPreviewDiff({
                           追加
                         </span>
                         <span>
-                          + {entry.task.title}（{entry.task.estimatedMinutes}分）
+                          + {entry.task.title}（{entry.task.estimatedMinutes}
+                          分）
                         </span>
                       </li>
                     );

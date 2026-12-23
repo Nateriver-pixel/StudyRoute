@@ -46,7 +46,8 @@ export function ConsultFilterBar({
   subjectOptions,
 }: ConsultFilterBarProps) {
   const currentSubjectLabel =
-    subjectOptions.find((opt) => opt.value === filterSubject)?.label ?? "全教科";
+    subjectOptions.find((opt) => opt.value === filterSubject)?.label ??
+    "全教科";
 
   const baseDate = filterStartDate || todayKey;
   const end7 = addDaysKey(baseDate, 7);
@@ -67,10 +68,7 @@ export function ConsultFilterBar({
     .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
     .slice(0, 5);
 
-  const handleSelectFromDropdown = (
-    value: string,
-    target: "start" | "end",
-  ) => {
+  const handleSelectFromDropdown = (value: string, target: "start" | "end") => {
     if (!value) return;
     const [kind, id] = value.split(":", 2);
     if (kind === "break_range") {
@@ -161,15 +159,22 @@ export function ConsultFilterBar({
                 {upcomingBreaks.length > 0 && (
                   <optgroup label="期間全体（開始〜終了）">
                     {upcomingBreaks.map((b) => (
-                      <option key={`range-${b.id}`} value={`break_range:${b.id}`}>
-                        {b.title} ({formatMmDd(b.startDate)}〜{formatMmDd(b.endDate)})
+                      <option
+                        key={`range-${b.id}`}
+                        value={`break_range:${b.id}`}
+                      >
+                        {b.title} ({formatMmDd(b.startDate)}〜
+                        {formatMmDd(b.endDate)})
                       </option>
                     ))}
                   </optgroup>
                 )}
                 <optgroup label="この日から（開始日のみセット）">
                   {upcomingBreaks.map((b) => (
-                    <option key={`bstart-${b.id}`} value={`break_start:${b.id}`}>
+                    <option
+                      key={`bstart-${b.id}`}
+                      value={`break_start:${b.id}`}
+                    >
                       {b.title}（{formatMmDd(b.startDate)}〜）
                     </option>
                   ))}
@@ -208,8 +213,12 @@ export function ConsultFilterBar({
                 {upcomingBreaks.length > 0 && (
                   <optgroup label="期間全体（開始〜終了）">
                     {upcomingBreaks.map((b) => (
-                      <option key={`erange-${b.id}`} value={`break_range:${b.id}`}>
-                        {b.title} ({formatMmDd(b.startDate)}〜{formatMmDd(b.endDate)})
+                      <option
+                        key={`erange-${b.id}`}
+                        value={`break_range:${b.id}`}
+                      >
+                        {b.title} ({formatMmDd(b.startDate)}〜
+                        {formatMmDd(b.endDate)})
                       </option>
                     ))}
                   </optgroup>

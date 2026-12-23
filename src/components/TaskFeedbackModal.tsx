@@ -31,32 +31,41 @@ const RATING_OPTIONS: {
     symbol: "◎",
     label: "スラスラ・完璧",
     desc: "復習優先度を下げて係数へ反映",
-    activeClass: "bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500",
+    activeClass:
+      "bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500",
   },
   {
     value: "circle",
     symbol: "○",
     label: "普通にできた",
     desc: "標準。実測/予測を係数へ反映",
-    activeClass: "bg-indigo-500/15 border-indigo-500 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-500",
+    activeClass:
+      "bg-indigo-500/15 border-indigo-500 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-500",
   },
   {
     value: "triangle",
     symbol: "△",
     label: "詰まった・要復習",
     desc: "任意間隔でT0復習枠へ自動投入",
-    activeClass: "bg-amber-500/15 border-amber-500 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500",
+    activeClass:
+      "bg-amber-500/15 border-amber-500 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500",
   },
   {
     value: "square",
     symbol: "□",
     label: "未着手・スキップ",
     desc: "係数計算から除外し再配分対象へ",
-    activeClass: "bg-slate-500/15 border-slate-500 text-slate-700 dark:text-slate-300 ring-1 ring-slate-500",
+    activeClass:
+      "bg-slate-500/15 border-slate-500 text-slate-700 dark:text-slate-300 ring-1 ring-slate-500",
   },
 ];
 
-const COMMENT_CHIPS = ["思ったより難しかった", "簡単だった", "計算ミス多い", "集中切れた"];
+const COMMENT_CHIPS = [
+  "思ったより難しかった",
+  "簡単だった",
+  "計算ミス多い",
+  "集中切れた",
+];
 
 const REVIEW_INTERVAL_PRESETS = [
   { days: 1, label: "明日" },
@@ -65,7 +74,14 @@ const REVIEW_INTERVAL_PRESETS = [
   { days: 7, label: "1週間後" },
 ];
 
-export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initialFeedback, onClose, onSubmit }: TaskFeedbackModalProps) {
+export function TaskFeedbackModal({
+  isOpen,
+  taskTitle,
+  estimatedMinutes,
+  initialFeedback,
+  onClose,
+  onSubmit,
+}: TaskFeedbackModalProps) {
   const [rating, setRating] = useState<TaskRating>("circle");
   const [actualMinutesInput, setActualMinutesInput] = useState<string>("");
   const [selectedChips, setSelectedChips] = useState<string[]>([]);
@@ -75,7 +91,11 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
   useEffect(() => {
     if (!isOpen) return;
     setRating(initialFeedback?.rating ?? "circle");
-    setActualMinutesInput(initialFeedback?.actualMinutes !== undefined ? String(initialFeedback.actualMinutes) : String(estimatedMinutes));
+    setActualMinutesInput(
+      initialFeedback?.actualMinutes !== undefined
+        ? String(initialFeedback.actualMinutes)
+        : String(estimatedMinutes),
+    );
     setSelectedChips(initialFeedback?.commentChips ?? []);
     setFreeComment(initialFeedback?.freeComment ?? "");
     setReviewIntervalDays(initialFeedback?.reviewIntervalDays ?? 3);
@@ -87,14 +107,22 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
   const needsReview = rating === "triangle";
 
   const toggleChip = (chip: string) => {
-    setSelectedChips((prev) => (prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip]));
+    setSelectedChips((prev) =>
+      prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip],
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     const parsedMinutes = Number(actualMinutesInput);
-    const validActualMinutes = !isSkipped && actualMinutesInput.trim() !== "" && Number.isFinite(parsedMinutes) && parsedMinutes > 0 ? Math.round(parsedMinutes) : undefined;
+    const validActualMinutes =
+      !isSkipped &&
+      actualMinutesInput.trim() !== "" &&
+      Number.isFinite(parsedMinutes) &&
+      parsedMinutes > 0
+        ? Math.round(parsedMinutes)
+        : undefined;
 
     let legacyPaceFeedback: "too_fast" | "just" | "too_slow" | undefined;
     if (validActualMinutes !== undefined && estimatedMinutes > 0) {
@@ -116,7 +144,10 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in"
+      onClick={onClose}
+    >
       <div
         className="w-full max-w-md bg-white dark:bg-[#151926] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 relative max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
@@ -144,7 +175,9 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* 1. タスク評価（◎・○・△・□） */}
           <div className="space-y-1.5">
-            <label className="text-xs font-black text-slate-700 dark:text-slate-200">手応え・評価</label>
+            <label className="text-xs font-black text-slate-700 dark:text-slate-200">
+              手応え・評価
+            </label>
             <div className="grid grid-cols-2 gap-2">
               {RATING_OPTIONS.map((opt) => {
                 const isSelected = rating === opt.value;
@@ -163,7 +196,9 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
                       <span className="text-sm font-black">{opt.symbol}</span>
                       <span className="text-xs font-black">{opt.label}</span>
                     </div>
-                    <p className="text-[10px] opacity-80 mt-0.5 leading-tight">{opt.desc}</p>
+                    <p className="text-[10px] opacity-80 mt-0.5 leading-tight">
+                      {opt.desc}
+                    </p>
                   </button>
                 );
               })}
@@ -186,7 +221,9 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
                       type="button"
                       onClick={() => setReviewIntervalDays(preset.days)}
                       className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                        active ? "bg-amber-500 text-white shadow-sm" : "bg-white dark:bg-[#151926] border border-amber-500/30 text-amber-700 dark:text-amber-300"
+                        active
+                          ? "bg-amber-500 text-white shadow-sm"
+                          : "bg-white dark:bg-[#151926] border border-amber-500/30 text-amber-700 dark:text-amber-300"
                       }`}
                     >
                       {preset.label}
@@ -202,7 +239,9 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
             <div className="space-y-1.5">
               <label className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center justify-between">
                 <span>実測時間（任意・補正係数に反映）</span>
-                <span className="text-[10px] font-bold text-slate-400">予定: {estimatedMinutes}分</span>
+                <span className="text-[10px] font-bold text-slate-400">
+                  予定: {estimatedMinutes}分
+                </span>
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -215,14 +254,18 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
                   placeholder={`${estimatedMinutes}`}
                   className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#1a2030] border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
                 />
-                <span className="text-xs font-bold text-slate-500 shrink-0">分</span>
+                <span className="text-xs font-bold text-slate-500 shrink-0">
+                  分
+                </span>
               </div>
             </div>
           )}
 
           {/* 4. ワンタップ定型チップ */}
           <div className="space-y-1.5">
-            <label className="text-xs font-black text-slate-700 dark:text-slate-200">ショートコメント（AI再相談の文脈に活用）</label>
+            <label className="text-xs font-black text-slate-700 dark:text-slate-200">
+              ショートコメント（AI再相談の文脈に活用）
+            </label>
             <div className="flex flex-wrap gap-1.5">
               {COMMENT_CHIPS.map((chip) => {
                 const active = selectedChips.includes(chip);
@@ -252,10 +295,17 @@ export function TaskFeedbackModal({ isOpen, taskTitle, estimatedMinutes, initial
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer"
+            >
               キャンセル
             </button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shadow-sm">
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shadow-sm"
+            >
               記録して完了
             </button>
           </div>

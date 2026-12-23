@@ -38,7 +38,4 @@ export {
   consumeCapacity,
 } from "./priorityAndCapacity";
 
-export {
-  allocateSchedule,
-  type AllocateScheduleInput,
-} from "./planAllocator";
+export { allocateSchedule, type AllocateScheduleInput } from "./planAllocator";

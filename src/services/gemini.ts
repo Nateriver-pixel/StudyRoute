@@ -10,4 +10,11 @@ export {
   type ExtractedSectionItem,
 } from "./prompts/homeworkPrompt";
 
-export { AiConsultResultSchema, consultAiPlan, consultStudyFramework, type AiConsultResult, type ConsultAiPlanInput, type ConsultStudyFrameworkInput } from "./prompts/consultPrompt";
+export {
+  AiConsultResultSchema,
+  consultAiPlan,
+  consultStudyFramework,
+  type AiConsultResult,
+  type ConsultAiPlanInput,
+  type ConsultStudyFrameworkInput,
+} from "./prompts/consultPrompt";

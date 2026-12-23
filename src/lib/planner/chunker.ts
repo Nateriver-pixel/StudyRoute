@@ -1,11 +1,21 @@
 // src/lib/planner/chunker.ts
 import { formatUnitsToRange, parseSectionRange } from "../../utils/rangeParser";
-import { CATEGORY_TIER, PLANNER_DEFAULTS, SUBJECT_WEIGHT, type PlanChunk, type PlannerInputItem, type TierValue } from "./types";
+import {
+  CATEGORY_TIER,
+  PLANNER_DEFAULTS,
+  SUBJECT_WEIGHT,
+  type PlanChunk,
+  type PlannerInputItem,
+  type TierValue,
+} from "./types";
 
 /**
  * 端数時間を5分単位に切り上げる（最低5分）
  */
-export function ceilToStepMinutes(minutes: number, step: number = PLANNER_DEFAULTS.roundStepMinutes): number {
+export function ceilToStepMinutes(
+  minutes: number,
+  step: number = PLANNER_DEFAULTS.roundStepMinutes,
+): number {
   if (!Number.isFinite(minutes) || minutes <= 0) {
     return PLANNER_DEFAULTS.minTaskMinutes;
   }
@@ -28,15 +38,29 @@ export function sanitizeTitle(rawTitle: string): string {
  * rawRatio = actual / estimated -> [0.5, 2.0] にクランプ
  * next = old * 0.7 + clamped * 0.3 -> [0.6, 1.8] にクランプ
  */
-export function updatePaceFactor(oldPaceFactor: number, estimatedMinutes: number, actualMinutes: number): number {
+export function updatePaceFactor(
+  oldPaceFactor: number,
+  estimatedMinutes: number,
+  actualMinutes: number,
+): number {
   if (estimatedMinutes <= 0 || actualMinutes <= 0) {
     return oldPaceFactor;
   }
   const rawRatio = actualMinutes / estimatedMinutes;
-  const clampedRatio = Math.min(PLANNER_DEFAULTS.clampedRatioMax, Math.max(PLANNER_DEFAULTS.clampedRatioMin, rawRatio));
-  const nextPaceFactor = oldPaceFactor * (1 - PLANNER_DEFAULTS.emaAlpha) + clampedRatio * PLANNER_DEFAULTS.emaAlpha;
+  const clampedRatio = Math.min(
+    PLANNER_DEFAULTS.clampedRatioMax,
+    Math.max(PLANNER_DEFAULTS.clampedRatioMin, rawRatio),
+  );
+  const nextPaceFactor =
+    oldPaceFactor * (1 - PLANNER_DEFAULTS.emaAlpha) +
+    clampedRatio * PLANNER_DEFAULTS.emaAlpha;
 
-  return Number(Math.min(PLANNER_DEFAULTS.paceFactorMax, Math.max(PLANNER_DEFAULTS.paceFactorMin, nextPaceFactor)).toFixed(3));
+  return Number(
+    Math.min(
+      PLANNER_DEFAULTS.paceFactorMax,
+      Math.max(PLANNER_DEFAULTS.paceFactorMin, nextPaceFactor),
+    ).toFixed(3),
+  );
 }
 
 /**
@@ -70,11 +94,17 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
     const paceFactor = item.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
 
     // 1. 範囲を整数区間に展開
-    const parsedRange = parseSectionRange(item.rangeText, item.startUnit, item.endUnit);
+    const parsedRange = parseSectionRange(
+      item.rangeText,
+      item.startUnit,
+      item.endUnit,
+    );
 
     // 2. 完了済み区間を差し引く
     const completedSet = new Set(item.completedUnits ?? []);
-    const remainingUnits = parsedRange ? parsedRange.units.filter((u) => !completedSet.has(u)) : [];
+    const remainingUnits = parsedRange
+      ? parsedRange.units.filter((u) => !completedSet.has(u))
+      : [];
 
     // 範囲情報がない単発タスクの場合
     if (remainingUnits.length === 0) {
@@ -82,7 +112,10 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
       if (parsedRange && parsedRange.units.length > 0) {
         continue;
       }
-      const rawMinutes = item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal * paceFactor : PLANNER_DEFAULTS.defaultChartMinutesPerPage * paceFactor;
+      const rawMinutes =
+        item.estimatedMinutesTotal !== undefined
+          ? item.estimatedMinutesTotal * paceFactor
+          : PLANNER_DEFAULTS.defaultChartMinutesPerPage * paceFactor;
       const totalRounded = ceilToStepMinutes(rawMinutes);
       const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
       const numChunks = Math.max(1, Math.ceil(totalRounded / maxMinutes));
@@ -113,8 +146,17 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
         for (let i = 0; i < numChunks; i++) {
           const isLast = i === numChunks - 1;
           const chunkMinutes = isLast
-            ? Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / step) * step)
-            : Math.min(maxMinutes, Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / (numChunks - i) / step) * step));
+            ? Math.max(
+                PLANNER_DEFAULTS.minTaskMinutes,
+                Math.ceil(remaining / step) * step,
+              )
+            : Math.min(
+                maxMinutes,
+                Math.max(
+                  PLANNER_DEFAULTS.minTaskMinutes,
+                  Math.ceil(remaining / (numChunks - i) / step) * step,
+                ),
+              );
           remaining = Math.max(0, remaining - chunkMinutes);
           chunks.push({
             chunkId: `${item.id}_c${i}`,
@@ -146,17 +188,24 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
     const prefix = parsedRange?.prefix || "p.";
 
     const minutesPerUnit =
-      item.minutesPerUnit ?? (item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal / Math.max(1, remainingUnits.length) : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
+      item.minutesPerUnit ??
+      (item.estimatedMinutesTotal !== undefined
+        ? item.estimatedMinutesTotal / Math.max(1, remainingUnits.length)
+        : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
 
     const totalRawMinutes = remainingUnits.length * minutesPerUnit * paceFactor;
     const chunksByPages = Math.ceil(remainingUnits.length / maxPages);
     const chunksByMinutes = Math.ceil(totalRawMinutes / maxMinutes);
     const numChunks = Math.max(1, chunksByPages, chunksByMinutes);
-    const unitsPerChunk = Math.ceil(remainingUnits.length / numChunks);
+    const baseUnitsPerChunk = Math.floor(remainingUnits.length / numChunks);
+    const remainderUnits = remainingUnits.length % numChunks;
 
+    let startIdx = 0;
     for (let i = 0; i < numChunks; i++) {
-      const startIdx = i * unitsPerChunk;
-      const slice = remainingUnits.slice(startIdx, startIdx + unitsPerChunk);
+      // 余りを先頭側のチャンクに1ページずつ均等配分して端数チャンクを防ぐ
+      const size = baseUnitsPerChunk + (i < remainderUnits ? 1 : 0);
+      const slice = remainingUnits.slice(startIdx, startIdx + size);
+      startIdx += size;
       if (slice.length === 0) continue;
       const startUnit = slice[0];
       const endUnit = slice[slice.length - 1];
@@ -165,7 +214,9 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
       const rangeLabel = formatUnitsToRange(slice, prefix);
 
       // タイトル内に既に同じ範囲が含まれていなければ付与
-      const title = cleanBaseTitle.includes(rangeLabel) ? cleanBaseTitle : `${cleanBaseTitle} (${rangeLabel})`;
+      const title = cleanBaseTitle.includes(rangeLabel)
+        ? cleanBaseTitle
+        : `${cleanBaseTitle} (${rangeLabel})`;
 
       chunks.push({
         chunkId: `${item.id}_c${i}`,

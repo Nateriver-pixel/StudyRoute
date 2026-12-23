@@ -7,12 +7,14 @@ import type {
   Subject,
 } from "../../types/schemas";
 import { SubjectSchema } from "../../types/schemas";
-import { addDays, diffDays, getRawDayCapacity } from "../../utils/planAllocator";
-import type {
-  GenerateStudyPlanInput,
-  GenerateStudyPlanOutput,
-  UnallocatedItem,
-} from "../../utils/planner";
+import {
+  addDays,
+  diffDays,
+  getRawDayCapacity,
+  type GenerateStudyPlanInput,
+  type GenerateStudyPlanOutput,
+  type UnallocatedItem,
+} from "./dateAndTypes";
 import { allocateSchedule } from "./planAllocator";
 import { PLANNER_DEFAULTS, type PlannerInputItem } from "./types";
 

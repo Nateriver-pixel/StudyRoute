@@ -35,7 +35,10 @@ describe("planAllocator deterministic tests", () => {
     expect(slot.bufferMinutes).toBe(60);
     expect(slot.usableMinutes).toBe(330);
 
-    const totalAssigned = result.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+    const totalAssigned = result.tasks.reduce(
+      (sum, t) => sum + t.estimatedMinutes,
+      0,
+    );
     expect(totalAssigned).toBeLessThanOrEqual(330);
     expect(slot.assignedMinutes).toBe(totalAssigned);
   });
@@ -108,8 +111,12 @@ describe("planAllocator deterministic tests", () => {
     expect(hwTask).toBeDefined();
     expect(hwTask!.date >= inputTask!.date).toBe(true);
     expect(hwTask!.isRelaxedPairing).toBeUndefined();
-    expect(okResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED")).toBe(false);
-    expect(okResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED")).toBe(false);
+    expect(
+      okResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED"),
+    ).toBe(false);
+    expect(okResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED")).toBe(
+      false,
+    );
 
     // 2. 締切に間に合わない場合のみ解除弁が発動するケース
     const relaxedResult = allocateSchedule({
@@ -142,8 +149,12 @@ describe("planAllocator deterministic tests", () => {
     expect(relaxedHw).toBeDefined();
     expect(relaxedHw!.date).toBe("2026-12-24");
     expect(relaxedHw!.isRelaxedPairing).toBe(true);
-    expect(relaxedResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED")).toBe(true);
-    expect(relaxedResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED")).toBe(true);
+    expect(
+      relaxedResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED"),
+    ).toBe(true);
+    expect(
+      relaxedResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED"),
+    ).toBe(true);
   });
 
   it("容量を超えるタスクが黙って捨てられず unscheduled と diagnostics (CAPACITY_EXCEEDED) に返ること", () => {
@@ -167,7 +178,11 @@ describe("planAllocator deterministic tests", () => {
     expect(result.unscheduled).toHaveLength(1);
     expect(result.unscheduled[0].chunk.itemId).toBe("too-big");
     expect(result.unscheduled[0].reason).toBe("CAPACITY_EXCEEDED");
-    expect(result.diagnostics.some((d) => d.code === "CAPACITY_EXCEEDED" && d.itemId === "too-big")).toBe(true);
+    expect(
+      result.diagnostics.some(
+        (d) => d.code === "CAPACITY_EXCEEDED" && d.itemId === "too-big",
+      ),
+    ).toBe(true);
   });
 
   it("updatePaceFactor のEMA計算が [0.6, 1.8] の範囲にクランプされること", () => {

@@ -1,16 +1,36 @@
 import { useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
 import { consultAiPlan, consultStudyFramework } from "../services/gemini";
-import { buildUnallocatedPool, generateStudyPlan, normalizeAndEnforcePlan, type GenerateStudyPlanOutput } from "../utils/planner";
-import { SubjectSchema, type StudyEvent, type StudyFrameworkResult, type Subject } from "../types/schemas";
+import {
+  buildUnallocatedPool,
+  generateStudyPlan,
+  normalizeAndEnforcePlan,
+  type GenerateStudyPlanOutput,
+} from "../utils/planner";
+import {
+  SubjectSchema,
+  type StudyEvent,
+  type StudyFrameworkResult,
+  type Subject,
+} from "../types/schemas";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 import { ConsultFilterBar } from "./consult/ConsultFilterBar";
 import { DiagnosticsBadgeList } from "./consult/DiagnosticsBadgeList";
-import { PlanPreviewDiff, type ProposalWithMeta } from "./consult/PlanPreviewDiff";
+import {
+  PlanPreviewDiff,
+  type ProposalWithMeta,
+} from "./consult/PlanPreviewDiff";
 
 type ConsultTab = "reroute" | "framework";
 
-const EVENT_TYPES: StudyEvent["type"][] = ["exam", "mock", "eiken", "vacation_end", "admission", "other"];
+const EVENT_TYPES: StudyEvent["type"][] = [
+  "exam",
+  "mock",
+  "eiken",
+  "vacation_end",
+  "admission",
+  "other",
+];
 
 const QUICK_CONSULT_ITEMS = [
   {
@@ -107,10 +127,13 @@ export function AiConsultView() {
   const [proposal, setProposal] = useState<ProposalWithMeta | null>(null);
   const [refinementHistory, setRefinementHistory] = useState<string[]>([]);
   const [refinementInput, setRefinementInput] = useState("");
-  const [planPreview, setPlanPreview] = useState<GenerateStudyPlanOutput | null>(null);
+  const [planPreview, setPlanPreview] =
+    useState<GenerateStudyPlanOutput | null>(null);
   const [startDateKey, setStartDateKey] = useState("");
   const [filterStartDate, setFilterStartDate] = useState(() => getTodayKey());
-  const [filterEndDate, setFilterEndDate] = useState(() => addDaysKey(getTodayKey(), 14));
+  const [filterEndDate, setFilterEndDate] = useState(() =>
+    addDaysKey(getTodayKey(), 14),
+  );
   const [filterSubject, setFilterSubject] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
 
@@ -124,13 +147,21 @@ export function AiConsultView() {
   const [selectedEvents, setSelectedEvents] = useState<boolean[]>([]);
   const [selectedHomeworks, setSelectedHomeworks] = useState<boolean[]>([]);
   const [selectedMiniGoals, setSelectedMiniGoals] = useState<boolean[]>([]);
-  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<
+    Record<string, boolean>
+  >({});
 
   const todayKey = getTodayKey();
   const capacity = capacityProfiles[activeProfile];
 
-  const existingEventTitles = useMemo(() => new Set(events.map((e) => normalizeTitle(e.title))), [events]);
-  const existingHomeworkTitles = useMemo(() => new Set(homeworks.map((h) => normalizeTitle(h.title))), [homeworks]);
+  const existingEventTitles = useMemo(
+    () => new Set(events.map((e) => normalizeTitle(e.title))),
+    [events],
+  );
+  const existingHomeworkTitles = useMemo(
+    () => new Set(homeworks.map((h) => normalizeTitle(h.title))),
+    [homeworks],
+  );
   const existingMiniGoalTitles = useMemo(() => {
     const titles = new Set<string>();
     for (const m of materials) {
@@ -165,11 +196,17 @@ export function AiConsultView() {
   const handleApplyRegenerate = () => {
     if (!planPreview) return;
     replaceTasks(planPreview.tasks, todayKey);
-    setNotice(`計画を再生成しました（${planPreview.tasks.length}件・今日以降の未完了タスクを差し替え）`);
+    setNotice(
+      `計画を再生成しました（${planPreview.tasks.length}件・今日以降の未完了タスクを差し替え）`,
+    );
     setPlanPreview(null);
   };
 
-  const handleConsult = async (promptText: string, customEndDate?: string, isRefinement: boolean = false) => {
+  const handleConsult = async (
+    promptText: string,
+    customEndDate?: string,
+    isRefinement: boolean = false,
+  ) => {
     const trimmed = isRefinement ? refinementInput.trim() : promptText.trim();
     if (!trimmed || loading) return;
     const effectiveEndDate = customEndDate ?? filterEndDate;
@@ -206,14 +243,24 @@ export function AiConsultView() {
         if (effectiveEndDate && date > effectiveEndDate) return false;
         return true;
       };
-      const isInScopeSubject = (subject: string) => !filterSubject || subject === filterSubject;
-      const filteredTasksToAdd = res.tasksToAdd.filter((t) => isInScopeDate(t.date) && isInScopeSubject(t.subject));
+      const isInScopeSubject = (subject: string) =>
+        !filterSubject || subject === filterSubject;
+      const filteredTasksToAdd = res.tasksToAdd.filter(
+        (t) => isInScopeDate(t.date) && isInScopeSubject(t.subject),
+      );
       const filteredTaskIdsToRemove = res.taskIdsToRemove.filter((id) => {
         const target = taskById.get(id);
         if (!target) return false;
-        return !target.isCompleted && isInScopeDate(target.date) && isInScopeSubject(target.subject);
+        return (
+          !target.isCompleted &&
+          isInScopeDate(target.date) &&
+          isInScopeSubject(target.subject)
+        );
       });
-      const excludedScopeCount = res.tasksToAdd.length - filteredTasksToAdd.length + (res.taskIdsToRemove.length - filteredTaskIdsToRemove.length);
+      const excludedScopeCount =
+        res.tasksToAdd.length -
+        filteredTasksToAdd.length +
+        (res.taskIdsToRemove.length - filteredTaskIdsToRemove.length);
       const unallocatedPool = buildUnallocatedPool({
         homeworks,
         materials,
@@ -221,7 +268,11 @@ export function AiConsultView() {
         todayKey,
         excludeTasks: filteredTasksToAdd,
       });
-      const correctedTasksToAdd = normalizeAndEnforcePlan(filteredTasksToAdd, capacity, unallocatedPool);
+      const correctedTasksToAdd = normalizeAndEnforcePlan(
+        filteredTasksToAdd,
+        capacity,
+        unallocatedPool,
+      );
       setProposal({
         ...res,
         tasksToAdd: correctedTasksToAdd,
@@ -252,8 +303,14 @@ export function AiConsultView() {
     if (!planPreview || planPreview.unallocated.length === 0) return;
 
     // 最も遠い締切日を算出
-    const furthestDeadline = planPreview.unallocated.reduce((max, item) => (item.deadlineKey > max ? item.deadlineKey : max), "");
-    const newEndDate = furthestDeadline && furthestDeadline > filterEndDate ? furthestDeadline : filterEndDate;
+    const furthestDeadline = planPreview.unallocated.reduce(
+      (max, item) => (item.deadlineKey > max ? item.deadlineKey : max),
+      "",
+    );
+    const newEndDate =
+      furthestDeadline && furthestDeadline > filterEndDate
+        ? furthestDeadline
+        : filterEndDate;
     if (newEndDate !== filterEndDate) {
       setFilterEndDate(newEndDate);
     }
@@ -265,9 +322,15 @@ export function AiConsultView() {
           ? homeworks.find((h) => h.id === item.homeworkId)?.subject
           : item.materialId
             ? materials.find((m) => m.id === item.materialId)?.subject
-            : (homeworks.find((h) => h.id === item.id)?.subject ?? materials.find((m) => m.id === item.id)?.subject);
-        const subjectLabel = SUBJECT_OPTIONS.find((o) => o.value === subjectKey)?.label ?? subjectKey ?? "教科指定なし";
-        const rangeText = item.unallocatedRangeText ? `、残り範囲: ${item.unallocatedRangeText}` : "";
+            : (homeworks.find((h) => h.id === item.id)?.subject ??
+              materials.find((m) => m.id === item.id)?.subject);
+        const subjectLabel =
+          SUBJECT_OPTIONS.find((o) => o.value === subjectKey)?.label ??
+          subjectKey ??
+          "教科指定なし";
+        const rangeText = item.unallocatedRangeText
+          ? `、残り範囲: ${item.unallocatedRangeText}`
+          : "";
         return `${idx + 1}. タイトル: ${item.title}（教科: ${subjectLabel}、残り時間: 約${item.unallocatedMinutes}分${rangeText}、締切: ${item.deadlineKey}）`;
       })
       .join("\n");
@@ -288,7 +351,10 @@ ${itemsSummary}`;
       taskIdsToRemove: proposal.taskIdsToRemove,
       capacityOverrides: proposal.capacityOverrides,
     });
-    if (proposal.startDateKey && /^\d{4}-\d{2}-\d{2}$/.test(proposal.startDateKey)) {
+    if (
+      proposal.startDateKey &&
+      /^\d{4}-\d{2}-\d{2}$/.test(proposal.startDateKey)
+    ) {
       setStartDateKey(proposal.startDateKey);
     }
     setNotice("AI提案の変更を反映しました。");
@@ -325,11 +391,25 @@ ${itemsSummary}`;
         suggestedHomeworksCount: res.suggestedHomeworks.length,
         suggestedMiniGoalsCount: res.suggestedMiniGoals.length,
       });
-      setSelectedEvents(res.suggestedEvents.map((e) => !existingEventTitles.has(normalizeTitle(e.title))));
-      setSelectedHomeworks(res.suggestedHomeworks.map((h) => !existingHomeworkTitles.has(normalizeTitle(h.title))));
-      setSelectedMiniGoals(res.suggestedMiniGoals.map((g) => !existingMiniGoalTitles.has(normalizeTitle(g.title))));
+      setSelectedEvents(
+        res.suggestedEvents.map(
+          (e) => !existingEventTitles.has(normalizeTitle(e.title)),
+        ),
+      );
+      setSelectedHomeworks(
+        res.suggestedHomeworks.map(
+          (h) => !existingHomeworkTitles.has(normalizeTitle(h.title)),
+        ),
+      );
+      setSelectedMiniGoals(
+        res.suggestedMiniGoals.map(
+          (g) => !existingMiniGoalTitles.has(normalizeTitle(g.title)),
+        ),
+      );
     } catch (e) {
-      setFwError(e instanceof Error ? e.message : "骨組み作成の相談に失敗しました。");
+      setFwError(
+        e instanceof Error ? e.message : "骨組み作成の相談に失敗しました。",
+      );
     } finally {
       setFwLoading(false);
     }
@@ -383,11 +463,19 @@ ${itemsSummary}`;
       if (registeredTitlesInBatch.has(normTitle)) return;
 
       const currentMaterials = useStudyStore.getState().materials;
-      const alreadyExists = currentMaterials.some((m) => normalizeTitle(m.name) === normTitle || m.sections.some((s) => s.isMiniGoal && normalizeTitle(s.title) === normTitle));
+      const alreadyExists = currentMaterials.some(
+        (m) =>
+          normalizeTitle(m.name) === normTitle ||
+          m.sections.some(
+            (s) => s.isMiniGoal && normalizeTitle(s.title) === normTitle,
+          ),
+      );
       if (alreadyExists) return;
 
       const goalSubject = goal.subject ? toSafeSubject(goal.subject) : "other";
-      const linkedEventId = goal.eventTitle ? eventIdByTitle.get(normalizeTitle(goal.eventTitle)) : undefined;
+      const linkedEventId = goal.eventTitle
+        ? eventIdByTitle.get(normalizeTitle(goal.eventTitle))
+        : undefined;
 
       const materialId = addMaterial({
         name: trimmedTitle,
@@ -419,7 +507,9 @@ ${itemsSummary}`;
 
     setFwRegistered(true);
     setFwPlanApplied(false);
-    setFwNotice(`一括登録しました（イベント: ${addedEvents}件 / 宿題: ${addedHomeworks}件 / ミニ目標: ${addedMiniGoals}件）`);
+    setFwNotice(
+      `一括登録しました（イベント: ${addedEvents}件 / 宿題: ${addedHomeworks}件 / ミニ目標: ${addedMiniGoals}件）`,
+    );
   };
 
   const handleApplyFrameworkPlan = () => {
@@ -436,14 +526,29 @@ ${itemsSummary}`;
     });
     latest.replaceTasks(generated.tasks, todayKey);
     setFwPlanApplied(true);
-    const warningSuffix = generated.warnings.length > 0 ? ` / 注意: ${generated.warnings.length}件` : "";
-    setFwNotice(`計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`);
+    const warningSuffix =
+      generated.warnings.length > 0
+        ? ` / 注意: ${generated.warnings.length}件`
+        : "";
+    setFwNotice(
+      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`,
+    );
   };
 
-  const selectedTotalCount = selectedEvents.filter(Boolean).length + selectedHomeworks.filter(Boolean).length + selectedMiniGoals.filter(Boolean).length;
-  const hasAnySuggestions = Boolean(fwResult && (fwResult.suggestedEvents.length > 0 || fwResult.suggestedHomeworks.length > 0 || fwResult.suggestedMiniGoals.length > 0));
+  const selectedTotalCount =
+    selectedEvents.filter(Boolean).length +
+    selectedHomeworks.filter(Boolean).length +
+    selectedMiniGoals.filter(Boolean).length;
+  const hasAnySuggestions = Boolean(
+    fwResult &&
+    (fwResult.suggestedEvents.length > 0 ||
+      fwResult.suggestedHomeworks.length > 0 ||
+      fwResult.suggestedMiniGoals.length > 0),
+  );
 
-  const previewTotalMinutes = planPreview ? planPreview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0) : 0;
+  const previewTotalMinutes = planPreview
+    ? planPreview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0)
+    : 0;
 
   const [showPreviewTasks, setShowPreviewTasks] = useState(false);
 
@@ -466,7 +571,8 @@ ${itemsSummary}`;
               自動計画の生成 / 再生成
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              ※ 登録済みの宿題・単元・イベント・曜日別キャパから今日以降の未完了タスクを組み直します（教材を登録しただけでは対象になりません）
+              ※
+              登録済みの宿題・単元・イベント・曜日別キャパから今日以降の未完了タスクを組み直します（教材を登録しただけでは対象になりません）
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -496,7 +602,9 @@ ${itemsSummary}`;
           type="button"
           onClick={() => setTab("reroute")}
           className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-            tab === "reroute" ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            tab === "reroute"
+              ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm"
+              : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
           }`}
         >
           AIで調整・リスケ
@@ -505,7 +613,9 @@ ${itemsSummary}`;
           type="button"
           onClick={() => setTab("framework")}
           className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-            tab === "framework" ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            tab === "framework"
+              ? "bg-white dark:bg-[#23293d] text-indigo-600 dark:text-indigo-300 shadow-sm"
+              : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
           }`}
         >
           目標・宿題をまとめて作成
@@ -527,8 +637,16 @@ ${itemsSummary}`;
               )}
             </div>
           )}
-          {error && <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">{error}</div>}
-          {loading && <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">AIがリスケ案を作成しています...</div>}
+          {error && (
+            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">
+              {error}
+            </div>
+          )}
+          {loading && (
+            <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">
+              AIがリスケ案を作成しています...
+            </div>
+          )}
           {planPreview && (
             <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-emerald-500/30 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -540,13 +658,20 @@ ${itemsSummary}`;
                   {planPreview.tasks.length}件 / 合計 {previewTotalMinutes}分
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">過去の日付や完了済みのタスクは残し、今日以降の未完了タスクのみ差し替えます。</p>
-              <DiagnosticsBadgeList warnings={planPreview.warnings} unallocated={planPreview.unallocated} />
+              <p className="text-[11px] text-slate-500">
+                過去の日付や完了済みのタスクは残し、今日以降の未完了タスクのみ差し替えます。
+              </p>
+              <DiagnosticsBadgeList
+                warnings={planPreview.warnings}
+                unallocated={planPreview.unallocated}
+              />
 
               {/* 2. 生成されるタスクの日付別プレビュー（折りたたみ式） */}
               {planPreview.tasks.length > 0 &&
                 (() => {
-                  const groupedTasks = planPreview.tasks.reduce<Record<string, typeof planPreview.tasks>>((acc, task) => {
+                  const groupedTasks = planPreview.tasks.reduce<
+                    Record<string, typeof planPreview.tasks>
+                  >((acc, task) => {
                     if (!acc[task.date]) {
                       acc[task.date] = [];
                     }
@@ -566,18 +691,25 @@ ${itemsSummary}`;
                         className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
                       >
                         <span className="flex items-center gap-1.5">
-                          <i className={`fa-solid fa-chevron-${showPreviewTasks ? "down" : "right"} text-[10px] text-slate-400`}></i>
+                          <i
+                            className={`fa-solid fa-chevron-${showPreviewTasks ? "down" : "right"} text-[10px] text-slate-400`}
+                          ></i>
                           内容を確認する（{totalDateCount}日分・{totalTaskCount}
                           件）
                         </span>
-                        <span className="text-[10px] text-slate-400 font-normal">{showPreviewTasks ? "閉じる" : "展開する"}</span>
+                        <span className="text-[10px] text-slate-400 font-normal">
+                          {showPreviewTasks ? "閉じる" : "展開する"}
+                        </span>
                       </button>
 
                       {showPreviewTasks && (
                         <div className="p-2.5 border-t border-slate-200 dark:border-slate-700/60 max-h-72 overflow-y-auto space-y-3 text-[11px]">
                           {sortedDates.map((dateKey) => {
                             const dayTasks = groupedTasks[dateKey];
-                            const dayMinutes = dayTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+                            const dayMinutes = dayTasks.reduce(
+                              (sum, t) => sum + t.estimatedMinutes,
+                              0,
+                            );
                             return (
                               <div key={dateKey} className="space-y-1">
                                 <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-700 pb-0.5">
@@ -592,8 +724,12 @@ ${itemsSummary}`;
                                       key={t.id ?? tidx}
                                       className="flex items-center justify-between gap-2 py-0.5 px-1.5 rounded bg-slate-100/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300"
                                     >
-                                      <span className="truncate flex-1 font-medium">{t.title}</span>
-                                      <span className="shrink-0 text-slate-500 dark:text-slate-400 text-[10px]">{t.estimatedMinutes}分</span>
+                                      <span className="truncate flex-1 font-medium">
+                                        {t.title}
+                                      </span>
+                                      <span className="shrink-0 text-slate-500 dark:text-slate-400 text-[10px]">
+                                        {t.estimatedMinutes}分
+                                      </span>
                                     </div>
                                   ))}
                                 </div>
@@ -606,21 +742,30 @@ ${itemsSummary}`;
                   );
                 })()}
               <div className="flex gap-2 justify-end pt-1 flex-wrap">
-                <button type="button" onClick={() => setPlanPreview(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setPlanPreview(null)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold cursor-pointer"
+                >
                   キャンセル
                 </button>
-                {planPreview.unallocated && planPreview.unallocated.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={handleReallocateUnallocated}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
-                  >
-                    <i className="fa-solid fa-sparkles text-[10px]"></i>
-                    溢れ分をAIで再配置する
-                  </button>
-                )}
-                <button type="button" onClick={handleApplyRegenerate} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                {planPreview.unallocated &&
+                  planPreview.unallocated.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleReallocateUnallocated}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                    >
+                      <i className="fa-solid fa-sparkles text-[10px]"></i>
+                      溢れ分をAIで再配置する
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={handleApplyRegenerate}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                >
                   この計画を反映する
                 </button>
               </div>
@@ -646,8 +791,12 @@ ${itemsSummary}`;
           {!loading && !proposal && !planPreview && (
             <div className="flex-1 flex flex-col items-center justify-center py-6 gap-3.5">
               <div className="text-center space-y-0.5">
-                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">よくある相談から選ぶか、下の入力欄から自由に相談できます</p>
-                <p className="text-[11px] text-slate-400">相談すると、Before / After の差分確認カードが表示されます</p>
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  よくある相談から選ぶか、下の入力欄から自由に相談できます
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  相談すると、Before / After の差分確認カードが表示されます
+                </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-xl">
                 {QUICK_CONSULT_ITEMS.map((item) => (
@@ -666,8 +815,12 @@ ${itemsSummary}`;
                         <i className={`fa-solid ${item.icon} text-sm`}></i>
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="text-xs font-black text-slate-700 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">{item.title}</div>
-                        <div className="text-[11px] text-slate-400">{item.desc}</div>
+                        <div className="text-xs font-black text-slate-700 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {item.desc}
+                        </div>
                       </div>
                     </div>
                     <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 w-full flex items-center justify-between text-[10px] text-indigo-500 dark:text-indigo-400 font-bold">
@@ -675,7 +828,9 @@ ${itemsSummary}`;
                         <i className="fa-solid fa-arrow-turn-down mr-1"></i>
                         入力欄にセット
                       </span>
-                      <span className="text-slate-400 font-normal">編集して送信</span>
+                      <span className="text-slate-400 font-normal">
+                        編集して送信
+                      </span>
                     </div>
                   </button>
                 ))}
@@ -724,7 +879,9 @@ ${itemsSummary}`;
                 </button>
               </div>
               <p className="text-[10px] text-slate-400 dark:text-slate-500 px-1">
-                💡 日程移動・時間調整・タスクの削除や分割などを自由に指示できます。送信後、反映前に Before / After プレビューで内容を確認してから適用できます。
+                💡
+                日程移動・時間調整・タスクの削除や分割などを自由に指示できます。送信後、反映前に
+                Before / After プレビューで内容を確認してから適用できます。
               </p>
             </form>
           </div>
@@ -756,27 +913,47 @@ ${itemsSummary}`;
             </div>
           </form>
 
-          {fwNotice && <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold">{fwNotice}</div>}
-          {fwError && <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">{fwError}</div>}
-          {fwLoading && <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">AIが学習計画の骨組みを作成しています...</div>}
+          {fwNotice && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold">
+              {fwNotice}
+            </div>
+          )}
+          {fwError && (
+            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-bold">
+              {fwError}
+            </div>
+          )}
+          {fwLoading && (
+            <div className="flex-1 flex items-center justify-center py-8 text-xs font-bold text-indigo-500">
+              AIが学習計画の骨組みを作成しています...
+            </div>
+          )}
 
           {fwResult && (
             <div className="space-y-3">
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3.5">
-                <div className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 mb-2">AIアドバイス</div>
+                <div className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 mb-2">
+                  AIアドバイス
+                </div>
                 <SimpleMarkdown content={fwResult.adviceMarkdown} />
               </div>
 
               {hasAnySuggestions && (
                 <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-500/30 p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">新規追加の候補</span>
-                    <span className="text-[11px] font-bold text-slate-500">選択中: {selectedTotalCount}件</span>
+                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
+                      新規追加の候補
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      選択中: {selectedTotalCount}件
+                    </span>
                   </div>
 
                   {fwResult.suggestedEvents.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">イベント（{fwResult.suggestedEvents.length}件）</div>
+                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+                        イベント（{fwResult.suggestedEvents.length}件）
+                      </div>
                       {fwResult.suggestedEvents.map((ev, idx) => (
                         <label
                           key={`ev_${idx}`}
@@ -786,14 +963,24 @@ ${itemsSummary}`;
                             type="checkbox"
                             checked={Boolean(selectedEvents[idx])}
                             disabled={fwRegistered}
-                            onChange={(e) => setSelectedEvents((p) => p.map((v, i) => (i === idx ? e.target.checked : v)))}
+                            onChange={(e) =>
+                              setSelectedEvents((p) =>
+                                p.map((v, i) =>
+                                  i === idx ? e.target.checked : v,
+                                ),
+                              )
+                            }
                             className="mt-0.5"
                           />
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold">{ev.title}</span>
-                              {existingEventTitles.has(normalizeTitle(ev.title)) && (
-                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">登録済み</span>
+                              {existingEventTitles.has(
+                                normalizeTitle(ev.title),
+                              ) && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                  登録済み
+                                </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
@@ -808,7 +995,9 @@ ${itemsSummary}`;
 
                   {fwResult.suggestedHomeworks.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">宿題（{fwResult.suggestedHomeworks.length}件）</div>
+                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+                        宿題（{fwResult.suggestedHomeworks.length}件）
+                      </div>
                       {fwResult.suggestedHomeworks.map((hw, idx) => (
                         <label
                           key={`hw_${idx}`}
@@ -818,19 +1007,31 @@ ${itemsSummary}`;
                             type="checkbox"
                             checked={Boolean(selectedHomeworks[idx])}
                             disabled={fwRegistered}
-                            onChange={(e) => setSelectedHomeworks((p) => p.map((v, i) => (i === idx ? e.target.checked : v)))}
+                            onChange={(e) =>
+                              setSelectedHomeworks((p) =>
+                                p.map((v, i) =>
+                                  i === idx ? e.target.checked : v,
+                                ),
+                              )
+                            }
                             className="mt-0.5"
                           />
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold">{hw.title}</span>
-                              {existingHomeworkTitles.has(normalizeTitle(hw.title)) && (
-                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">登録済み</span>
+                              {existingHomeworkTitles.has(
+                                normalizeTitle(hw.title),
+                              ) && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                  登録済み
+                                </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
                               締切: {hw.dueDate} / 教科: {hw.subject}
-                              {hw.estimatedMinutes ? ` / 目安: ${toSafeEstimatedMinutes(hw.estimatedMinutes)}分` : ""}
+                              {hw.estimatedMinutes
+                                ? ` / 目安: ${toSafeEstimatedMinutes(hw.estimatedMinutes)}分`
+                                : ""}
                               {hw.rangeText ? ` / 範囲: ${hw.rangeText}` : ""}
                             </div>
                           </div>
@@ -841,7 +1042,9 @@ ${itemsSummary}`;
 
                   {fwResult.suggestedMiniGoals.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">ミニ目標（{fwResult.suggestedMiniGoals.length}件）</div>
+                      <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+                        ミニ目標（{fwResult.suggestedMiniGoals.length}件）
+                      </div>
                       {fwResult.suggestedMiniGoals.map((goal, idx) => (
                         <label
                           key={`mg_${idx}`}
@@ -851,20 +1054,34 @@ ${itemsSummary}`;
                             type="checkbox"
                             checked={Boolean(selectedMiniGoals[idx])}
                             disabled={fwRegistered}
-                            onChange={(e) => setSelectedMiniGoals((p) => p.map((v, i) => (i === idx ? e.target.checked : v)))}
+                            onChange={(e) =>
+                              setSelectedMiniGoals((p) =>
+                                p.map((v, i) =>
+                                  i === idx ? e.target.checked : v,
+                                ),
+                              )
+                            }
                             className="mt-0.5"
                           />
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold">{goal.title}</span>
-                              {existingMiniGoalTitles.has(normalizeTitle(goal.title)) && (
-                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">登録済み</span>
+                              {existingMiniGoalTitles.has(
+                                normalizeTitle(goal.title),
+                              ) && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                  登録済み
+                                </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
                               {goal.subject ? `教科: ${goal.subject} / ` : ""}
-                              {goal.targetDate ? `目標日: ${goal.targetDate} / ` : ""}
-                              {goal.eventTitle ? `紐付け予定: ${goal.eventTitle}` : ""}
+                              {goal.targetDate
+                                ? `目標日: ${goal.targetDate} / `
+                                : ""}
+                              {goal.eventTitle
+                                ? `紐付け予定: ${goal.eventTitle}`
+                                : ""}
                               {goal.note ? `（${goal.note}）` : ""}
                             </div>
                           </div>
@@ -880,12 +1097,16 @@ ${itemsSummary}`;
                       onClick={handleBulkRegister}
                       className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                     >
-                      {fwRegistered ? "登録済み" : `選択した項目をまとめて登録（${selectedTotalCount}件）`}
+                      {fwRegistered
+                        ? "登録済み"
+                        : `選択した項目をまとめて登録（${selectedTotalCount}件）`}
                     </button>
                   </div>
                   {fwRegistered && (
                     <div className="pt-2 border-t border-indigo-500/20 flex flex-col gap-2">
-                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">登録完了！下のボタンでカレンダーにタスクを割り振れます</p>
+                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        登録完了！下のボタンでカレンダーにタスクを割り振れます
+                      </p>
                       <div className="flex justify-end">
                         <button
                           type="button"
@@ -893,7 +1114,9 @@ ${itemsSummary}`;
                           onClick={handleApplyFrameworkPlan}
                           className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                         >
-                          {fwPlanApplied ? "カレンダーに反映済み" : "計画を生成してカレンダーに反映"}
+                          {fwPlanApplied
+                            ? "カレンダーに反映済み"
+                            : "計画を生成してカレンダーに反映"}
                         </button>
                       </div>
                     </div>
@@ -912,8 +1135,12 @@ ${itemsSummary}`;
           {frameworkHistory.length > 0 && (
             <div className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black text-slate-700 dark:text-slate-200">過去の相談履歴（{frameworkHistory.length}件）</h3>
-                <span className="text-[10px] font-bold text-slate-400">最新10件まで保存</span>
+                <h3 className="text-xs font-black text-slate-700 dark:text-slate-200">
+                  過去の相談履歴（{frameworkHistory.length}件）
+                </h3>
+                <span className="text-[10px] font-bold text-slate-400">
+                  最新10件まで保存
+                </span>
               </div>
               <div className="space-y-2">
                 {frameworkHistory.map((entry) => {
@@ -923,9 +1150,15 @@ ${itemsSummary}`;
                       .split(/\r?\n/)
                       .map((line) => line.trim())
                       .find(Boolean) ?? "";
-                  const hasCounts = (entry.suggestedEventsCount ?? 0) > 0 || (entry.suggestedHomeworksCount ?? 0) > 0 || (entry.suggestedMiniGoalsCount ?? 0) > 0;
+                  const hasCounts =
+                    (entry.suggestedEventsCount ?? 0) > 0 ||
+                    (entry.suggestedHomeworksCount ?? 0) > 0 ||
+                    (entry.suggestedMiniGoalsCount ?? 0) > 0;
                   return (
-                    <div key={entry.id} className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <div
+                      key={entry.id}
+                      className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 overflow-hidden"
+                    >
                       <div className="flex items-center gap-2 px-3 py-2">
                         <button
                           type="button"
@@ -938,9 +1171,15 @@ ${itemsSummary}`;
                           aria-expanded={isOpen}
                           className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
                         >
-                          <i className={`fa-solid fa-chevron-${isOpen ? "down" : "right"} text-[10px] text-slate-400 shrink-0`}></i>
-                          <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">{entry.createdAt}</span>
-                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{firstLine}</span>
+                          <i
+                            className={`fa-solid fa-chevron-${isOpen ? "down" : "right"} text-[10px] text-slate-400 shrink-0`}
+                          ></i>
+                          <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
+                            {entry.createdAt}
+                          </span>
+                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                            {firstLine}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -953,18 +1192,25 @@ ${itemsSummary}`;
                       {isOpen && (
                         <div className="px-3 pb-3 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                           <div className="space-y-1">
-                            <div className="text-[10px] font-black text-slate-500">相談内容</div>
+                            <div className="text-[10px] font-black text-slate-500">
+                              相談内容
+                            </div>
                             <p className="text-xs whitespace-pre-wrap text-slate-700 dark:text-slate-200 bg-white dark:bg-[#121622] rounded-lg px-2.5 py-2 border border-slate-200 dark:border-slate-800">
                               {entry.userPrompt}
                             </p>
                           </div>
                           {hasCounts && (
                             <div className="text-[10px] font-bold text-slate-500">
-                              登録候補: イベント {entry.suggestedEventsCount ?? 0}件 / 宿題 {entry.suggestedHomeworksCount ?? 0}件 / ミニ目標 {entry.suggestedMiniGoalsCount ?? 0}件
+                              登録候補: イベント{" "}
+                              {entry.suggestedEventsCount ?? 0}件 / 宿題{" "}
+                              {entry.suggestedHomeworksCount ?? 0}件 / ミニ目標{" "}
+                              {entry.suggestedMiniGoalsCount ?? 0}件
                             </div>
                           )}
                           <div className="space-y-1">
-                            <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">AIアドバイス</div>
+                            <div className="text-[10px] font-black text-indigo-600 dark:text-indigo-400">
+                              AIアドバイス
+                            </div>
                             <div className="bg-white dark:bg-[#121622] rounded-lg px-3 py-2.5 border border-slate-200 dark:border-slate-800">
                               <SimpleMarkdown content={entry.adviceMarkdown} />
                             </div>

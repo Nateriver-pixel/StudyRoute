@@ -112,7 +112,9 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
               type="button"
               onClick={() => setActiveTab(tab.key)}
               className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${
-                activeTab === tab.key ? "bg-indigo-600 text-white" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                activeTab === tab.key
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               }`}
             >
               <i className={`fa-solid ${tab.icon} text-[10px]`}></i>
@@ -124,13 +126,24 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
         <div className="overflow-y-auto space-y-2.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
           {activeTab === "basic" && (
             <>
-              <p className="font-bold text-slate-900 dark:text-white">最短3ステップで学習計画をスタートできます。</p>
+              <p className="font-bold text-slate-900 dark:text-white">
+                最短3ステップで学習計画をスタートできます。
+              </p>
               {BASIC_STEPS.map((s) => (
-                <div key={s.step} className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 flex items-start gap-3">
-                  <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center shrink-0">{s.step}</span>
+                <div
+                  key={s.step}
+                  className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 flex items-start gap-3"
+                >
+                  <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center shrink-0">
+                    {s.step}
+                  </span>
                   <div>
-                    <p className="font-bold text-slate-900 dark:text-white">{s.title}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{s.desc}</p>
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      {s.title}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {s.desc}
+                    </p>
                   </div>
                 </div>
               ))}
@@ -161,40 +174,74 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                   <i className="fa-solid fa-camera text-indigo-500 mr-1.5 text-[11px]"></i>
                   宿題・考査範囲表の画像抽出
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">「画像から追加」→ 確認・修正画面でチェックしてから本登録します。</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  「画像から追加」→
+                  確認・修正画面でチェックしてから本登録します。
+                </p>
               </div>
             </>
           )}
           {activeTab === "priority" && (
             <>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1 text-[11px]">
-                <p className="text-xs font-bold text-slate-900 dark:text-white">競合時の並び順ルール</p>
-                <p className="text-slate-500 dark:text-slate-400">
-                  1. <b className="text-slate-900 dark:text-slate-100">宿題 ＞ 模試 ＞ 定期考査 ＞ 共通テスト</b>
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  競合時の並び順ルール
                 </p>
                 <p className="text-slate-500 dark:text-slate-400">
-                  2. <b className="text-slate-900 dark:text-slate-100">期限の近さ</b>
+                  1.{" "}
+                  <b className="text-slate-900 dark:text-slate-100">
+                    宿題 ＞ 模試 ＞ 定期考査 ＞ 共通テスト
+                  </b>
                 </p>
                 <p className="text-slate-500 dark:text-slate-400">
-                  3. <b className="text-slate-900 dark:text-slate-100">考査先行度（Phase 1〜5）</b>
+                  2.{" "}
+                  <b className="text-slate-900 dark:text-slate-100">
+                    期限の近さ
+                  </b>
                 </p>
                 <p className="text-slate-500 dark:text-slate-400">
-                  4. 理解度（<b className="text-slate-900 dark:text-slate-100">× ＞ △ ＞ 〇 ＞ ◎</b>）
+                  3.{" "}
+                  <b className="text-slate-900 dark:text-slate-100">
+                    考査先行度（Phase 1〜5）
+                  </b>
+                </p>
+                <p className="text-slate-500 dark:text-slate-400">
+                  4. 理解度（
+                  <b className="text-slate-900 dark:text-slate-100">
+                    × ＞ △ ＞ 〇 ＞ ◎
+                  </b>
+                  ）
                 </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
-                <p className="font-bold text-slate-900 dark:text-white">自動配置・警告バッジの意味</p>
+                <p className="font-bold text-slate-900 dark:text-white">
+                  自動配置・警告バッジの意味
+                </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  各日のキャパから<b>15%のバッファ枠</b>を残して配分します。入りきらない分がある場合は赤字・アンバーの警告バッジ（<code className="text-[10px]">CAPACITY_EXCEEDED</code> /{" "}
-                  <code className="text-[10px]">DEADLINE_MISSED</code> 等）が表示されるので、「溢れ分をAIで再配置する」かキャパ・締切を調整してください。
+                  各日のキャパから<b>15%のバッファ枠</b>
+                  を残して配分します。入りきらない分がある場合は赤字・アンバーの警告バッジ（
+                  <code className="text-[10px]">CAPACITY_EXCEEDED</code> /{" "}
+                  <code className="text-[10px]">DEADLINE_MISSED</code>{" "}
+                  等）が表示されるので、「溢れ分をAIで再配置する」かキャパ・締切を調整してください。
                 </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
-                <p className="font-bold text-slate-900 dark:text-white">考査先行度（全教科高得点前提の着手順）</p>
+                <p className="font-bold text-slate-900 dark:text-white">
+                  考査先行度（全教科高得点前提の着手順）
+                </p>
                 {EXAM_PHASES.map((p) => (
-                  <div key={p.phase} className="flex items-center gap-2 text-[11px]">
-                    <span className={`px-2 py-0.5 rounded-md border font-bold shrink-0 ${p.cls}`}>{p.phase}</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-200">{p.subjects}</span>
+                  <div
+                    key={p.phase}
+                    className="flex items-center gap-2 text-[11px]"
+                  >
+                    <span
+                      className={`px-2 py-0.5 rounded-md border font-bold shrink-0 ${p.cls}`}
+                    >
+                      {p.phase}
+                    </span>
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      {p.subjects}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -214,7 +261,8 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                   完了フィードバック（◎・○・△・□）
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  <b>◎</b> 完璧 / <b>○</b> 普通 / <b>△</b> 要復習（1・2・3・7日後を選んで復習枠へ投入） / <b>□</b>{" "}
+                  <b>◎</b> 完璧 / <b>○</b> 普通 / <b>△</b>{" "}
+                  要復習（1・2・3・7日後を選んで復習枠へ投入） / <b>□</b>{" "}
                   スキップ（係数計算から除外）。実測時間・ショートコメント・自由メモを記録すると、AI再相談やペース補正に活用されます。
                 </p>
               </div>
@@ -233,7 +281,10 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                   AI相談・骨組み作成・差分確認
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  期間フィルターは「今日〜7日/14日」に加え、<b>イベントの開始日〜終了日</b>や長期休暇期間でも絞り込めます。AI提案は <code>taskId</code> ベースの Before / After
+                  期間フィルターは「今日〜7日/14日」に加え、
+                  <b>イベントの開始日〜終了日</b>
+                  や長期休暇期間でも絞り込めます。AI提案は <code>taskId</code>{" "}
+                  ベースの Before / After
                   差分プレビューで確認でき、反映後の「直前の状態に戻す（Undo）」にも対応しています。
                 </p>
               </div>
@@ -251,13 +302,19 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                   <i className="fa-solid fa-arrows-rotate text-indigo-500 mr-1.5 text-[11px]"></i>
                   タゲ友ログ取り込み
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">「設定」タブから『タゲ友』の学習ログを取り込み、まとめて管理できます。</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  「設定」タブから『タゲ友』の学習ログを取り込み、まとめて管理できます。
+                </p>
               </div>
             </>
           )}
         </div>
 
-        <button type="button" onClick={onClose} className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 cursor-pointer">
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+        >
           閉じる
         </button>
       </div>
