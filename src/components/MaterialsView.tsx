@@ -1,26 +1,12 @@
 import { useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
-import type {
-  Homework,
-  Material,
-  MaterialSection,
-  MaterialUnit,
-  Subject,
-} from "../types/schemas";
-import {
-  getDisplaySubjectName,
-  MASTER_SUBJECTS,
-  toSubjectCategory,
-  type MasterSubject,
-} from "../utils/subjects";
+import type { Homework, Material, MaterialSection, MaterialUnit, Subject } from "../types/schemas";
+import { getDisplaySubjectName, MASTER_SUBJECTS, toSubjectCategory, type MasterSubject } from "../utils/subjects";
 import { HomeworkImageModal } from "./HomeworkImageModal";
 import { TocImageModal } from "./TocImageModal";
 import { ExamScopeImageModal } from "./ExamScopeImageModal";
 import { DeadlineInput } from "./DeadlineInput";
-import {
-  EstimatedMinutesInput,
-  type EstimatedMinutesValue,
-} from "./EstimatedMinutesInput";
+import { EstimatedMinutesInput, type EstimatedMinutesValue } from "./EstimatedMinutesInput";
 import { UnderstandingButtons } from "./UnderstandingButtons";
 
 const SUBJECTS: Record<Subject, string> = {
@@ -32,15 +18,7 @@ const SUBJECTS: Record<Subject, string> = {
   info: "情報",
   other: "その他",
 };
-const SUBJECT_ORDER: Subject[] = [
-  "english",
-  "math",
-  "japanese",
-  "science",
-  "social",
-  "info",
-  "other",
-];
+const SUBJECT_ORDER: Subject[] = ["english", "math", "japanese", "science", "social", "info", "other"];
 const HW_EXPANDED_SUBJECTS_KEY = "studyroute:hw-expanded-subjects";
 const UNITS: Record<MaterialUnit, string> = {
   page: "ページ",
@@ -54,29 +32,21 @@ const getTodayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const fmtDate = (ts?: number) =>
-  ts ? `${new Date(ts).getMonth() + 1}/${new Date(ts).getDate()}` : null;
-const fmtSectionRange = (s: MaterialSection) =>
-  s.rangeText?.trim() ||
-  (s.startUnit > 0 || s.endUnit > 0 ? `${s.startUnit}〜${s.endUnit}` : "");
+const fmtDate = (ts?: number) => (ts ? `${new Date(ts).getMonth() + 1}/${new Date(ts).getDate()}` : null);
+const fmtSectionRange = (s: MaterialSection) => s.rangeText?.trim() || (s.startUnit > 0 || s.endUnit > 0 ? `${s.startUnit}〜${s.endUnit}` : "");
 function getMaterialProgress(m: Material): {
   pct: number | null;
   label: string;
 } {
   if (m.totalAmount > 0) {
-    const pct = Math.min(
-      100,
-      Math.round((m.completedAmount / m.totalAmount) * 100),
-    );
+    const pct = Math.min(100, Math.round((m.completedAmount / m.totalAmount) * 100));
     return {
       pct,
       label: `${m.completedAmount} / ${m.totalAmount} ${UNITS[m.unit]}`,
     };
   }
   if (m.sections.length > 0) {
-    const done = m.sections.filter(
-      (s) => s.understanding === "perfect" || s.understanding === "ok",
-    ).length;
+    const done = m.sections.filter((s) => s.understanding === "perfect" || s.understanding === "ok").length;
     const pct = Math.min(100, Math.round((done / m.sections.length) * 100));
     return { pct, label: `単元 ${done} / ${m.sections.length}` };
   }
@@ -100,9 +70,7 @@ export function MaterialsView() {
     toggleHomeworkDone,
     deleteHomework,
   } = useStudyStore();
-  const activeEvents = events
-    .filter((e) => !e.isArchived)
-    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  const activeEvents = events.filter((e) => !e.isArchived).sort((a, b) => a.targetDate.localeCompare(b.targetDate));
   const eventMap = new Map(events.map((e) => [e.id, e]));
   const [name, setName] = useState("");
   const [subjectName, setSubjectName] = useState<MasterSubject>("数IIB探求");
@@ -111,8 +79,7 @@ export function MaterialsView() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingMatId, setEditingMatId] = useState<string | null>(null);
   const [editMatName, setEditMatName] = useState("");
-  const [editMatSubjectName, setEditMatSubjectName] =
-    useState<MasterSubject>("数IIB探求");
+  const [editMatSubjectName, setEditMatSubjectName] = useState<MasterSubject>("数IIB探求");
   const [secTitle, setSecTitle] = useState("");
   const [secRange, setSecRange] = useState("");
   const [secMemo, setSecMemo] = useState("");
@@ -124,17 +91,13 @@ export function MaterialsView() {
   const [secEst, setSecEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: 30,
   });
-  const [manualDateSecIds, setManualDateSecIds] = useState<
-    Record<string, boolean>
-  >({});
+  const [manualDateSecIds, setManualDateSecIds] = useState<Record<string, boolean>>({});
   const [hwModalOpen, setHwModalOpen] = useState(false);
   const [hwManualOpen, setHwManualOpen] = useState(false);
   const [hwTitle, setHwTitle] = useState("");
   const [hwSubjectName, setHwSubjectName] = useState<MasterSubject | "">("");
   const [hwDueDate, setHwDueDate] = useState("");
-  const [hwLinkedEventId, setHwLinkedEventId] = useState<string | undefined>(
-    undefined,
-  );
+  const [hwLinkedEventId, setHwLinkedEventId] = useState<string | undefined>(undefined);
   const [hwEventIds, setHwEventIds] = useState<string[]>([]);
   const [hwMemo, setHwMemo] = useState("");
   const [hwEst, setHwEst] = useState<EstimatedMinutesValue>({
@@ -145,18 +108,14 @@ export function MaterialsView() {
   const [editHwTitle, setEditHwTitle] = useState("");
   const [editHwRange, setEditHwRange] = useState("");
   const [editHwDueDate, setEditHwDueDate] = useState("");
-  const [editHwLinkedEventId, setEditHwLinkedEventId] = useState<
-    string | undefined
-  >(undefined);
+  const [editHwLinkedEventId, setEditHwLinkedEventId] = useState<string | undefined>(undefined);
   const [editHwEventIds, setEditHwEventIds] = useState<string[]>([]);
   const [editHwEst, setEditHwEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: undefined,
   });
   const [tocMaterialId, setTocMaterialId] = useState<string | null>(null);
   const [examModalOpen, setExamModalOpen] = useState(false);
-  const [expandedHwSubjects, setExpandedHwSubjects] = useState<
-    Record<string, boolean>
-  >(() => {
+  const [expandedHwSubjects, setExpandedHwSubjects] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem(HW_EXPANDED_SUBJECTS_KEY);
       if (!raw) return {};
@@ -215,9 +174,7 @@ export function MaterialsView() {
     });
   }, [homeworks]);
 
-  const allHwExpanded =
-    homeworkGroups.length > 0 &&
-    homeworkGroups.every((g) => Boolean(expandedHwSubjects[g.key]));
+  const allHwExpanded = homeworkGroups.length > 0 && homeworkGroups.every((g) => Boolean(expandedHwSubjects[g.key]));
 
   const toggleAllHwSubjects = () => {
     const next: Record<string, boolean> = {};
@@ -248,11 +205,7 @@ export function MaterialsView() {
 
   const toggleHwEventId = (eventId: string, isEdit: boolean) => {
     const setter = isEdit ? setEditHwEventIds : setHwEventIds;
-    setter((prev) =>
-      prev.includes(eventId)
-        ? prev.filter((id) => id !== eventId)
-        : [...prev, eventId],
-    );
+    setter((prev) => (prev.includes(eventId) ? prev.filter((id) => id !== eventId) : [...prev, eventId]));
   };
 
   const resetManualHw = () => {
@@ -292,11 +245,7 @@ export function MaterialsView() {
       dueDate: editHwDueDate.trim(),
       linkedEventId: editHwLinkedEventId,
       eventIds: editHwEventIds.length > 0 ? editHwEventIds : undefined,
-      estimatedMinutes:
-        typeof editHwEst.estimatedMinutes === "number" &&
-        editHwEst.estimatedMinutes > 0
-          ? Math.round(editHwEst.estimatedMinutes)
-          : undefined,
+      estimatedMinutes: typeof editHwEst.estimatedMinutes === "number" && editHwEst.estimatedMinutes > 0 ? Math.round(editHwEst.estimatedMinutes) : undefined,
       unitCount: editHwEst.unitCount,
       unitLabel: editHwEst.unitLabel,
       minutesPerUnit: editHwEst.minutesPerUnit,
@@ -323,10 +272,7 @@ export function MaterialsView() {
       dueDate,
       linkedEventId: hwLinkedEventId,
       eventIds: hwEventIds.length > 0 ? hwEventIds : undefined,
-      estimatedMinutes:
-        typeof hwEst.estimatedMinutes === "number" && hwEst.estimatedMinutes > 0
-          ? Math.round(hwEst.estimatedMinutes)
-          : undefined,
+      estimatedMinutes: typeof hwEst.estimatedMinutes === "number" && hwEst.estimatedMinutes > 0 ? Math.round(hwEst.estimatedMinutes) : undefined,
       unitCount: hwEst.unitCount,
       unitLabel: hwEst.unitLabel,
       minutesPerUnit: hwEst.minutesPerUnit,
@@ -339,8 +285,7 @@ export function MaterialsView() {
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const parsedTotal =
-      totalAmount.trim() === "" ? 0 : Math.max(0, Number(totalAmount) || 0);
+    const parsedTotal = totalAmount.trim() === "" ? 0 : Math.max(0, Number(totalAmount) || 0);
     addMaterial({
       name: name.trim(),
       subject: toSubjectCategory(subjectName),
@@ -372,9 +317,7 @@ export function MaterialsView() {
                 onClick={toggleAllHwSubjects}
                 className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold cursor-pointer flex items-center gap-1 hover:bg-slate-200 dark:hover:bg-slate-700"
               >
-                <i
-                  className={`fa-solid ${allHwExpanded ? "fa-chevron-up" : "fa-chevron-down"} text-[9px]`}
-                ></i>
+                <i className={`fa-solid ${allHwExpanded ? "fa-chevron-up" : "fa-chevron-down"} text-[9px]`}></i>
                 {allHwExpanded ? "すべて折りたたむ" : "すべて展開"}
               </button>
             )}
@@ -385,20 +328,13 @@ export function MaterialsView() {
             >
               ＋ 手入力で追加
             </button>
-            <button
-              type="button"
-              onClick={() => setHwModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1"
-            >
+            <button type="button" onClick={() => setHwModalOpen(true)} className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1">
               <i className="fa-solid fa-camera"></i>画像から追加
             </button>
           </div>
         </div>
         {hwManualOpen && (
-          <form
-            onSubmit={handleAddHomeworkManual}
-            className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-2"
-          >
+          <form onSubmit={handleAddHomeworkManual} className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="text-[10px] font-bold text-slate-500">
@@ -417,14 +353,10 @@ export function MaterialsView() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-bold text-slate-500">
-                  教科（任意）
-                </span>
+                <span className="text-[10px] font-bold text-slate-500">教科（任意）</span>
                 <select
                   value={hwSubjectName}
-                  onChange={(e) =>
-                    setHwSubjectName(e.target.value as MasterSubject | "")
-                  }
+                  onChange={(e) => setHwSubjectName(e.target.value as MasterSubject | "")}
                   className="w-full px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                 >
                   <option value="">未選択（その他）</option>
@@ -455,9 +387,7 @@ export function MaterialsView() {
                 />
               </div>
               <label className="space-y-1">
-                <span className="text-[10px] font-bold text-slate-500">
-                  メモ（任意）
-                </span>
+                <span className="text-[10px] font-bold text-slate-500">メモ（任意）</span>
                 <input
                   type="text"
                   value={hwMemo}
@@ -469,9 +399,7 @@ export function MaterialsView() {
             </div>
             {activeEvents.length > 0 && (
               <div className="space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 block">
-                  関連イベント（任意・締切日とは独立）
-                </span>
+                <span className="text-[10px] font-bold text-slate-500 block">関連イベント（任意・締切日とは独立）</span>
                 <div className="flex flex-wrap gap-1.5">
                   {activeEvents.map((ev) => {
                     const selected = hwEventIds.includes(ev.id);
@@ -494,40 +422,26 @@ export function MaterialsView() {
               </div>
             )}
             <EstimatedMinutesInput value={hwEst} onChange={setHwEst} />
-            {hwError && (
-              <p className="text-[11px] font-bold text-rose-500">{hwError}</p>
-            )}
+            {hwError && <p className="text-[11px] font-bold text-rose-500">{hwError}</p>}
             <div className="flex justify-end gap-1.5 pt-1">
-              <button
-                type="button"
-                onClick={resetManualHw}
-                className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer"
-              >
+              <button type="button" onClick={resetManualHw} className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer">
                 キャンセル
               </button>
-              <button
-                type="submit"
-                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
-              >
+              <button type="submit" className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer">
                 追加
               </button>
             </div>
           </form>
         )}
         {homeworks.length === 0 ? (
-          <p className="text-xs text-slate-500 text-center py-2">
-            登録されている宿題はありません
-          </p>
+          <p className="text-xs text-slate-500 text-center py-2">登録されている宿題はありません</p>
         ) : (
           <div className="space-y-2">
             {homeworkGroups.map((group) => {
               const isOpen = Boolean(expandedHwSubjects[group.key]);
               const allDone = group.doneCount === group.items.length;
               return (
-                <div
-                  key={group.key}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
-                >
+                <div key={group.key} className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => toggleHwSubject(group.key)}
@@ -535,9 +449,7 @@ export function MaterialsView() {
                     className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 dark:bg-[#181d2c] hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-black truncate">
-                        {group.label}
-                      </span>
+                      <span className="text-xs font-black truncate">{group.label}</span>
                       <span
                         className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${allDone ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"}`}
                       >
@@ -546,44 +458,30 @@ export function MaterialsView() {
                     </div>
                     <div className="flex items-center gap-2 shrink-0 text-[10px] font-bold text-slate-500">
                       <span>計 {group.totalMinutes}分</span>
-                      <i
-                        className={`fa-solid ${isOpen ? "fa-chevron-up" : "fa-chevron-down"} text-[10px]`}
-                      ></i>
+                      <i className={`fa-solid ${isOpen ? "fa-chevron-up" : "fa-chevron-down"} text-[10px]`}></i>
                     </div>
                   </button>
                   {isOpen && (
                     <ul className="p-2 space-y-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121622]">
                       {group.items.map((h) => {
-                        const linkedEv = h.linkedEventId
-                          ? eventMap.get(h.linkedEventId)
-                          : null;
+                        const linkedEv = h.linkedEventId ? eventMap.get(h.linkedEventId) : null;
                         if (editingHwId === h.id) {
                           return (
-                            <li
-                              key={h.id}
-                              className="p-3 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-400/50"
-                            >
-                              <form
-                                onSubmit={(e) => saveEditHomework(e, h.id)}
-                                className="space-y-2"
-                              >
+                            <li key={h.id} className="p-3 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-400/50">
+                              <form onSubmit={(e) => saveEditHomework(e, h.id)} className="space-y-2">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                   <input
                                     type="text"
                                     required
                                     value={editHwTitle}
-                                    onChange={(e) =>
-                                      setEditHwTitle(e.target.value)
-                                    }
+                                    onChange={(e) => setEditHwTitle(e.target.value)}
                                     placeholder="タイトル"
                                     className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                                   />
                                   <input
                                     type="text"
                                     value={editHwRange}
-                                    onChange={(e) =>
-                                      setEditHwRange(e.target.value)
-                                    }
+                                    onChange={(e) => setEditHwRange(e.target.value)}
                                     placeholder="範囲・メモ"
                                     className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                                   />
@@ -602,20 +500,15 @@ export function MaterialsView() {
                                 />
                                 {activeEvents.length > 0 && (
                                   <div className="space-y-1">
-                                    <span className="text-[10px] font-bold text-slate-500 block">
-                                      関連イベント（任意・締切日とは独立）
-                                    </span>
+                                    <span className="text-[10px] font-bold text-slate-500 block">関連イベント（任意・締切日とは独立）</span>
                                     <div className="flex flex-wrap gap-1">
                                       {activeEvents.map((ev) => {
-                                        const selected =
-                                          editHwEventIds.includes(ev.id);
+                                        const selected = editHwEventIds.includes(ev.id);
                                         return (
                                           <button
                                             key={ev.id}
                                             type="button"
-                                            onClick={() =>
-                                              toggleHwEventId(ev.id, true)
-                                            }
+                                            onClick={() => toggleHwEventId(ev.id, true)}
                                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
                                               selected
                                                 ? "bg-indigo-600 text-white border-indigo-600"
@@ -630,23 +523,12 @@ export function MaterialsView() {
                                   </div>
                                 )}
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <EstimatedMinutesInput
-                                    value={editHwEst}
-                                    onChange={setEditHwEst}
-                                    compact
-                                  />
+                                  <EstimatedMinutesInput value={editHwEst} onChange={setEditHwEst} compact />
                                   <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingHwId(null)}
-                                      className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer"
-                                    >
+                                    <button type="button" onClick={() => setEditingHwId(null)} className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer">
                                       キャンセル
                                     </button>
-                                    <button
-                                      type="submit"
-                                      className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
-                                    >
+                                    <button type="submit" className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold cursor-pointer">
                                       保存
                                     </button>
                                   </div>
@@ -656,31 +538,15 @@ export function MaterialsView() {
                           );
                         }
                         return (
-                          <li
-                            key={h.id}
-                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => toggleHomeworkDone(h.id)}
-                              className="flex items-start gap-2 flex-1 min-w-0 text-left cursor-pointer"
-                            >
-                              <i
-                                className={`fa-solid mt-0.5 ${h.isDone ? "fa-circle-check text-emerald-500" : "fa-regular fa-circle text-slate-400"}`}
-                              ></i>
+                          <li key={h.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800">
+                            <button type="button" onClick={() => toggleHomeworkDone(h.id)} className="flex items-start gap-2 flex-1 min-w-0 text-left cursor-pointer">
+                              <i className={`fa-solid mt-0.5 ${h.isDone ? "fa-circle-check text-emerald-500" : "fa-regular fa-circle text-slate-400"}`}></i>
                               <div className="min-w-0">
-                                <div
-                                  className={`text-xs font-bold truncate ${h.isDone ? "line-through text-slate-400" : ""}`}
-                                >
-                                  {h.title}
-                                </div>
+                                <div className={`text-xs font-bold truncate ${h.isDone ? "line-through text-slate-400" : ""}`}>{h.title}</div>
                                 <div className="text-[10px] text-slate-500 truncate">
                                   {SUBJECTS[h.subject]}
-                                  {h.rangeText
-                                    ? `・${h.rangeText}`
-                                    : ""}・締切 {h.dueDate}
-                                  {linkedEv ? `（${linkedEv.title}）` : ""}・
-                                  {h.estimatedMinutes}分
+                                  {h.rangeText ? `・${h.rangeText}` : ""}・締切 {h.dueDate}
+                                  {linkedEv ? `（${linkedEv.title}）` : ""}・{h.estimatedMinutes}分
                                 </div>
                                 {h.eventIds && h.eventIds.length > 0 && (
                                   <div className="flex flex-wrap gap-1 mt-1">
@@ -688,10 +554,7 @@ export function MaterialsView() {
                                       const ev = eventMap.get(eid);
                                       if (!ev) return null;
                                       return (
-                                        <span
-                                          key={eid}
-                                          className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"
-                                        >
+                                        <span key={eid} className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
                                           {ev.title}
                                         </span>
                                       );
@@ -701,20 +564,10 @@ export function MaterialsView() {
                               </div>
                             </button>
                             <div className="flex items-center gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => startEditHomework(h)}
-                                className="p-1 text-slate-400 hover:text-indigo-500 cursor-pointer"
-                                aria-label="宿題を編集"
-                              >
+                              <button type="button" onClick={() => startEditHomework(h)} className="p-1 text-slate-400 hover:text-indigo-500 cursor-pointer" aria-label="宿題を編集">
                                 <i className="fa-solid fa-pen text-xs"></i>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteHomework(h.id)}
-                                className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
-                                aria-label="宿題を削除"
-                              >
+                              <button type="button" onClick={() => deleteHomework(h.id)} className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer" aria-label="宿題を削除">
                                 <i className="fa-solid fa-trash text-xs"></i>
                               </button>
                             </div>
@@ -736,11 +589,7 @@ export function MaterialsView() {
             <i className="fa-solid fa-book-medical text-indigo-500"></i>
             教材を登録
           </h2>
-          <button
-            type="button"
-            onClick={() => setExamModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-black cursor-pointer flex items-center gap-1"
-          >
+          <button type="button" onClick={() => setExamModalOpen(true)} className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-black cursor-pointer flex items-center gap-1">
             <i className="fa-solid fa-table-list"></i>考査範囲表から追加
           </button>
         </div>
@@ -765,9 +614,7 @@ export function MaterialsView() {
               </span>
               <select
                 value={subjectName}
-                onChange={(e) =>
-                  setSubjectName(e.target.value as MasterSubject)
-                }
+                onChange={(e) => setSubjectName(e.target.value as MasterSubject)}
                 className="w-full px-2 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
               >
                 {MASTER_SUBJECTS.map((s) => (
@@ -780,9 +627,7 @@ export function MaterialsView() {
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500">
-                総量（任意）
-              </span>
+              <span className="text-[10px] font-bold text-slate-500">総量（任意）</span>
               <input
                 type="number"
                 min={0}
@@ -793,9 +638,7 @@ export function MaterialsView() {
               />
             </label>
             <label className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500">
-                単位（任意）
-              </span>
+              <span className="text-[10px] font-bold text-slate-500">単位（任意）</span>
               <select
                 value={unit}
                 onChange={(e) => setUnit(e.target.value as MaterialUnit)}
@@ -809,19 +652,14 @@ export function MaterialsView() {
               </select>
             </label>
           </div>
-          <button
-            type="submit"
-            className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
-          >
+          <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
             追加
           </button>
         </form>
       </section>
 
       {materials.length === 0 ? (
-        <div className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500">
-          登録されている教材はまだありません
-        </div>
+        <div className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500">登録されている教材はまだありません</div>
       ) : (
         materials.map((m) => {
           const { pct, label: progressLabel } = getMaterialProgress(m);
@@ -829,19 +667,14 @@ export function MaterialsView() {
           const miniGoalCount = m.sections.filter((s) => s.isMiniGoal).length;
           const open = expandedId === m.id;
           return (
-            <div
-              key={m.id}
-              className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-2"
-            >
+            <div key={m.id} className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-2">
               <div className="flex justify-between items-start gap-2">
                 <div className="min-w-0 flex-1">
                   {editingMatId === m.id ? (
                     <div className="space-y-2 bg-slate-50 dark:bg-[#181d2c] p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <label className="space-y-1">
-                          <span className="text-[10px] font-bold text-slate-500">
-                            教材名
-                          </span>
+                          <span className="text-[10px] font-bold text-slate-500">教材名</span>
                           <input
                             type="text"
                             value={editMatName}
@@ -850,16 +683,10 @@ export function MaterialsView() {
                           />
                         </label>
                         <label className="space-y-1">
-                          <span className="text-[10px] font-bold text-slate-500">
-                            教科
-                          </span>
+                          <span className="text-[10px] font-bold text-slate-500">教科</span>
                           <select
                             value={editMatSubjectName}
-                            onChange={(e) =>
-                              setEditMatSubjectName(
-                                e.target.value as MasterSubject,
-                              )
-                            }
+                            onChange={(e) => setEditMatSubjectName(e.target.value as MasterSubject)}
                             className="w-full px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                           >
                             {MASTER_SUBJECTS.map((s) => (
@@ -871,11 +698,7 @@ export function MaterialsView() {
                         </label>
                       </div>
                       <div className="flex justify-end gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditingMatId(null)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer"
-                        >
+                        <button type="button" onClick={() => setEditingMatId(null)} className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[11px] font-bold cursor-pointer">
                           キャンセル
                         </button>
                         <button
@@ -899,23 +722,11 @@ export function MaterialsView() {
                   ) : (
                     <>
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500">
-                          {getDisplaySubjectName(m.subject, m.subjectName)}
-                        </span>
-                        {examCount > 0 && (
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                            考査範囲 {examCount}
-                          </span>
-                        )}
-                        {miniGoalCount > 0 && (
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400">
-                            ミニ目標 {miniGoalCount}
-                          </span>
-                        )}
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500">{getDisplaySubjectName(m.subject, m.subjectName)}</span>
+                        {examCount > 0 && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">考査範囲 {examCount}</span>}
+                        {miniGoalCount > 0 && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400">ミニ目標 {miniGoalCount}</span>}
                       </div>
-                      <h3 className="text-sm font-black mt-1 truncate">
-                        {m.name}
-                      </h3>
+                      <h3 className="text-sm font-black mt-1 truncate">{m.name}</h3>
                     </>
                   )}
                 </div>
@@ -926,10 +737,7 @@ export function MaterialsView() {
                       onClick={() => {
                         setEditingMatId(m.id);
                         setEditMatName(m.name);
-                        setEditMatSubjectName(
-                          (m.subjectName as MasterSubject) ||
-                            MASTER_SUBJECTS[0],
-                        );
+                        setEditMatSubjectName((m.subjectName as MasterSubject) || MASTER_SUBJECTS[0]);
                       }}
                       className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold cursor-pointer text-slate-700 dark:text-slate-200"
                       title="教材名や教科を編集"
@@ -937,18 +745,10 @@ export function MaterialsView() {
                       編集
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setExpandedId(open ? null : m.id)}
-                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold cursor-pointer"
-                  >
+                  <button type="button" onClick={() => setExpandedId(open ? null : m.id)} className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold cursor-pointer">
                     {open ? "閉じる" : `単元(${m.sections.length})`}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteMaterial(m.id)}
-                    className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
-                  >
+                  <button type="button" onClick={() => deleteMaterial(m.id)} className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer">
                     <i className="fa-solid fa-trash text-xs"></i>
                   </button>
                 </div>
@@ -959,10 +759,7 @@ export function MaterialsView() {
               </div>
               {pct !== null && (
                 <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-indigo-500"
-                    style={{ width: `${pct}%` }}
-                  />
+                  <div className="h-full bg-indigo-500" style={{ width: `${pct}%` }} />
                 </div>
               )}
               {open && (
@@ -1006,21 +803,11 @@ export function MaterialsView() {
                         className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                       />
                       <label className="flex items-center gap-1 text-[11px] font-bold cursor-pointer shrink-0">
-                        <input
-                          type="checkbox"
-                          checked={secExam}
-                          onChange={(e) => setSecExam(e.target.checked)}
-                          className="accent-amber-500 cursor-pointer"
-                        />
+                        <input type="checkbox" checked={secExam} onChange={(e) => setSecExam(e.target.checked)} className="accent-amber-500 cursor-pointer" />
                         考査範囲
                       </label>
                       <label className="flex items-center gap-1 text-[11px] font-bold cursor-pointer shrink-0">
-                        <input
-                          type="checkbox"
-                          checked={secMiniGoal}
-                          onChange={(e) => setSecMiniGoal(e.target.checked)}
-                          className="accent-teal-500 cursor-pointer"
-                        />
+                        <input type="checkbox" checked={secMiniGoal} onChange={(e) => setSecMiniGoal(e.target.checked)} className="accent-teal-500 cursor-pointer" />
                         ミニ目標
                       </label>
                       {secMiniGoal && (
@@ -1035,9 +822,7 @@ export function MaterialsView() {
                             title="ミニ目標の期限"
                             className="px-2 py-1 text-[11px] rounded-lg bg-white dark:bg-[#121622] border border-teal-400/60"
                           >
-                            <option value="">
-                              未指定（直近イベントに自動追従）
-                            </option>
+                            <option value="">未指定（直近イベントに自動追従）</option>
                             {activeEvents.map((ev) => (
                               <option key={ev.id} value={ev.id}>
                                 {ev.title} ({ev.targetDate})
@@ -1049,9 +834,7 @@ export function MaterialsView() {
                             <input
                               type="date"
                               value={secMiniGoalDate}
-                              onChange={(e) =>
-                                setSecMiniGoalDate(e.target.value)
-                              }
+                              onChange={(e) => setSecMiniGoalDate(e.target.value)}
                               title="ミニ目標の目標日（任意）"
                               className="px-2 py-1 text-[11px] rounded-lg bg-white dark:bg-[#121622] border border-teal-400/60"
                             />
@@ -1069,24 +852,13 @@ export function MaterialsView() {
                             endUnit: 0,
                             rangeText: secRange.trim() || undefined,
                             memo: secMemo.trim() || undefined,
-                            category: secLinkedHomeworkId
-                              ? "paired_input"
-                              : undefined,
+                            category: secLinkedHomeworkId ? "paired_input" : undefined,
                             linkedHomeworkId: secLinkedHomeworkId || undefined,
                             isExamScope: secExam,
                             isMiniGoal: secMiniGoal,
-                            miniGoalEventId:
-                              secMiniGoal && !isManual && secMiniGoalMode
-                                ? secMiniGoalMode
-                                : undefined,
-                            miniGoalTargetDate:
-                              secMiniGoal && isManual && secMiniGoalDate.trim()
-                                ? secMiniGoalDate.trim()
-                                : undefined,
-                            estimatedMinutes: Math.max(
-                              1,
-                              Number(secEst.estimatedMinutes) || 30,
-                            ),
+                            miniGoalEventId: secMiniGoal && !isManual && secMiniGoalMode ? secMiniGoalMode : undefined,
+                            miniGoalTargetDate: secMiniGoal && isManual && secMiniGoalDate.trim() ? secMiniGoalDate.trim() : undefined,
+                            estimatedMinutes: Math.max(1, Number(secEst.estimatedMinutes) || 30),
                             unitCount: secEst.unitCount,
                             unitLabel: secEst.unitLabel,
                             minutesPerUnit: secEst.minutesPerUnit,
@@ -1107,11 +879,7 @@ export function MaterialsView() {
                         追加
                       </button>
                     </div>
-                    <EstimatedMinutesInput
-                      value={secEst}
-                      onChange={setSecEst}
-                      compact
-                    />
+                    <EstimatedMinutesInput value={secEst} onChange={setSecEst} compact />
                   </div>
                   <button
                     type="button"
@@ -1122,20 +890,11 @@ export function MaterialsView() {
                     目次画像から単元を読み込む
                   </button>
                   {m.sections.map((s) => {
-                    const updatedLabel = fmtDate(
-                      s.updatedAt ?? s.lastStudiedAt,
-                    );
+                    const updatedLabel = fmtDate(s.updatedAt ?? s.lastStudiedAt);
                     const rangeLabel = fmtSectionRange(s);
-                    const linkedMiniGoalEvent = s.miniGoalEventId
-                      ? eventMap.get(s.miniGoalEventId)
-                      : undefined;
-                    const miniGoalSelectValue = linkedMiniGoalEvent
-                      ? linkedMiniGoalEvent.id
-                      : manualDateSecIds[s.id] || s.miniGoalTargetDate
-                        ? "__manual__"
-                        : "";
-                    const miniGoalBadgeLabel =
-                      linkedMiniGoalEvent?.title || s.miniGoalTargetDate || "";
+                    const linkedMiniGoalEvent = s.miniGoalEventId ? eventMap.get(s.miniGoalEventId) : undefined;
+                    const miniGoalSelectValue = linkedMiniGoalEvent ? linkedMiniGoalEvent.id : manualDateSecIds[s.id] || s.miniGoalTargetDate ? "__manual__" : "";
+                    const miniGoalBadgeLabel = linkedMiniGoalEvent?.title || s.miniGoalTargetDate || "";
                     return (
                       <div
                         key={s.id}
@@ -1143,25 +902,13 @@ export function MaterialsView() {
                       >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-bold truncate">
-                              {s.title}
-                            </span>
-                            {rangeLabel && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 shrink-0">
-                                {rangeLabel}
-                              </span>
-                            )}
-                            {s.isExamScope && (
-                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
-                                考査範囲
-                              </span>
-                            )}
+                            <span className="text-xs font-bold truncate">{s.title}</span>
+                            {rangeLabel && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 shrink-0">{rangeLabel}</span>}
+                            {s.isExamScope && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">考査範囲</span>}
                             {s.isMiniGoal && (
                               <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-600 dark:text-teal-400 shrink-0">
                                 ミニ目標
-                                {miniGoalBadgeLabel
-                                  ? ` ${miniGoalBadgeLabel}`
-                                  : ""}
+                                {miniGoalBadgeLabel ? ` ${miniGoalBadgeLabel}` : ""}
                               </span>
                             )}
                           </div>
@@ -1238,17 +985,13 @@ export function MaterialsView() {
                                   title="ミニ目標の期限"
                                   className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
                                 >
-                                  <option value="">
-                                    未指定（直近イベントに自動追従）
-                                  </option>
+                                  <option value="">未指定（直近イベントに自動追従）</option>
                                   {activeEvents.map((ev) => (
                                     <option key={ev.id} value={ev.id}>
                                       {ev.title} ({ev.targetDate})
                                     </option>
                                   ))}
-                                  <option value="__manual__">
-                                    日付を手入力
-                                  </option>
+                                  <option value="__manual__">日付を手入力</option>
                                 </select>
                                 {miniGoalSelectValue === "__manual__" && (
                                   <input
@@ -1256,8 +999,7 @@ export function MaterialsView() {
                                     value={s.miniGoalTargetDate ?? ""}
                                     onChange={(e) =>
                                       updateMaterialSection(m.id, s.id, {
-                                        miniGoalTargetDate:
-                                          e.target.value.trim() || undefined,
+                                        miniGoalTargetDate: e.target.value.trim() || undefined,
                                         updatedAt: Date.now(),
                                       })
                                     }
@@ -1301,12 +1043,7 @@ export function MaterialsView() {
                               })
                             }
                           />
-                          <button
-                            type="button"
-                            onClick={() => deleteMaterialSection(m.id, s.id)}
-                            className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
-                            title="単元を削除"
-                          >
+                          <button type="button" onClick={() => deleteMaterialSection(m.id, s.id)} className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer" title="単元を削除">
                             <i className="fa-solid fa-trash text-[11px]"></i>
                           </button>
                         </div>
@@ -1319,18 +1056,9 @@ export function MaterialsView() {
           );
         })
       )}
-      <HomeworkImageModal
-        open={hwModalOpen}
-        onClose={() => setHwModalOpen(false)}
-      />
-      <TocImageModal
-        materialId={tocMaterialId}
-        onClose={() => setTocMaterialId(null)}
-      />
-      <ExamScopeImageModal
-        open={examModalOpen}
-        onClose={() => setExamModalOpen(false)}
-      />
+      <HomeworkImageModal open={hwModalOpen} onClose={() => setHwModalOpen(false)} />
+      <TocImageModal materialId={tocMaterialId} onClose={() => setTocMaterialId(null)} />
+      <ExamScopeImageModal open={examModalOpen} onClose={() => setExamModalOpen(false)} />
     </div>
   );
 }

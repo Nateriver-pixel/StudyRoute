@@ -1,15 +1,8 @@
-import {
-  allocateSchedule,
-  type PlannerInputItem,
-  type AllocateScheduleOutput,
-} from "../src/lib/planner";
+import { allocateSchedule, type PlannerInputItem, type AllocateScheduleOutput } from "../src/lib/planner";
 
 function runCaseA() {
   console.log("=== ケースA: 冬休み・国語ペア2組 ===");
-  const dates = Array.from(
-    { length: 14 },
-    (_, i) => `2026-12-${String(i + 25).padStart(2, "0")} `,
-  )
+  const dates = Array.from({ length: 14 }, (_, i) => `2026-12-${String(i + 25).padStart(2, "0")} `)
     .map((s) => s.trim())
     .filter((d) => d <= "2027-01-07");
   // simpler date array:
@@ -91,22 +84,12 @@ function runCaseA() {
       deadlineDate: "2027-01-07",
     },
   ];
-  verifyAndReport(
-    "ケースA",
-    allocateSchedule({ items, dates: datesA, getRawMaxMinutes: () => 390 }),
-    datesA,
-  );
+  verifyAndReport("ケースA", allocateSchedule({ items, dates: datesA, getRawMaxMinutes: () => 390 }), datesA);
 }
 
 function runCaseB() {
   console.log("\n=== ケースB: 通常平日・キャパ少なめ ===");
-  const dates = [
-    "2027-01-10",
-    "2027-01-11",
-    "2027-01-12",
-    "2027-01-13",
-    "2027-01-14",
-  ];
+  const dates = ["2027-01-10", "2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"];
   const items: PlannerInputItem[] = [
     {
       id: "m_in",
@@ -129,24 +112,12 @@ function runCaseB() {
       deadlineDate: "2027-01-13",
     },
   ];
-  verifyAndReport(
-    "ケースB",
-    allocateSchedule({ items, dates, getRawMaxMinutes: () => 145 }),
-    dates,
-  );
+  verifyAndReport("ケースB", allocateSchedule({ items, dates, getRawMaxMinutes: () => 145 }), dates);
 }
 
 function runCaseC() {
   console.log("\n=== ケースC: 締切が近い同一教科の複数教材 ===");
-  const dates = [
-    "2027-02-01",
-    "2027-02-02",
-    "2027-02-03",
-    "2027-02-04",
-    "2027-02-05",
-    "2027-02-06",
-    "2027-02-07",
-  ];
+  const dates = ["2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06", "2027-02-07"];
   const items: PlannerInputItem[] = [
     {
       id: "e1",
@@ -179,22 +150,12 @@ function runCaseC() {
       deadlineDate: "2027-02-04",
     },
   ];
-  verifyAndReport(
-    "ケースC",
-    allocateSchedule({ items, dates, getRawMaxMinutes: () => 200 }),
-    dates,
-  );
+  verifyAndReport("ケースC", allocateSchedule({ items, dates, getRawMaxMinutes: () => 200 }), dates);
 }
 
-function verifyAndReport(
-  name: string,
-  output: AllocateScheduleOutput,
-  dates: string[],
-) {
+function verifyAndReport(name: string, output: AllocateScheduleOutput, dates: string[]) {
   console.log(`--- [${name}] 検証結果 ---`);
-  const pairingDiags = output.diagnostics.filter(
-    (d) => d.code === "PAIRING_RELAXED",
-  );
+  const pairingDiags = output.diagnostics.filter((d) => d.code === "PAIRING_RELAXED");
   console.log(`1. ペア破壊 (PAIRING_RELAXED): ${pairingDiags.length}件`);
   pairingDiags.forEach((d) => console.log(`   - ${d.message}`));
 
@@ -207,18 +168,14 @@ function verifyAndReport(
   matCounts.forEach((c) => {
     if (c > 1) dups++;
   });
-  console.log(
-    `2. 同一教材重複: ${dups === 0 ? "OK (0件)" : `${dups}件の違反`}`,
-  );
+  console.log(`2. 同一教材重複: ${dups === 0 ? "OK (0件)" : `${dups}件の違反`}`);
 
   let capOver = 0;
   dates.forEach((d) => {
     const s = output.capacitySummary[d];
     if (s && s.assignedMinutes > s.usableMinutes) capOver++;
   });
-  console.log(
-    `4. 日別上限オーバー: ${capOver === 0 ? "OK (0件)" : `${capOver}件の違反`}`,
-  );
+  console.log(`4. 日別上限オーバー: ${capOver === 0 ? "OK (0件)" : `${capOver}件の違反`}`);
 
   const totalDays = dates.length;
   const fEnd = Math.ceil(totalDays / 3);
@@ -236,9 +193,7 @@ function verifyAndReport(
   const fP = tot > 0 ? ((fM / tot) * 100).toFixed(1) : "0";
   const mP = tot > 0 ? ((mM / tot) * 100).toFixed(1) : "0";
   const bP = tot > 0 ? ((bM / tot) * 100).toFixed(1) : "0";
-  console.log(
-    `5. 5:3:2 カーブ比率: 前半=${fM}分(${fP}%), 中盤=${mM}分(${mP}%), 後半=${bM}分(${bP}%) (合計:${tot}分)\n`,
-  );
+  console.log(`5. 5:3:2 カーブ比率: 前半=${fM}分(${fP}%), 中盤=${mM}分(${mP}%), 後半=${bM}分(${bP}%) (合計:${tot}分)\n`);
 }
 
 runCaseA();

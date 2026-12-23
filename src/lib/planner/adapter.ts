@@ -1,31 +1,14 @@
 // src/lib/planner/adapter.ts
-import type {
-  Material,
-  PlanCategory,
-  StudyEvent,
-  StudyTask,
-  Subject,
-} from "../../types/schemas";
+import type { Material, PlanCategory, StudyEvent, StudyTask, Subject } from "../../types/schemas";
 import { SubjectSchema } from "../../types/schemas";
-import {
-  addDays,
-  diffDays,
-  getRawDayCapacity,
-  type GenerateStudyPlanInput,
-  type GenerateStudyPlanOutput,
-  type UnallocatedItem,
-} from "./dateAndTypes";
+import { addDays, diffDays, getRawDayCapacity, type GenerateStudyPlanInput, type GenerateStudyPlanOutput, type UnallocatedItem } from "./dateAndTypes";
 import { allocateSchedule } from "./planAllocator";
 import { PLANNER_DEFAULTS, type PlannerInputItem } from "./types";
 
 /**
  * イベント種別や教材名・セクション名から PlanCategory を推測する
  */
-function inferCategory(
-  event?: StudyEvent | null,
-  matName = "",
-  secTitle = "",
-): PlanCategory {
+function inferCategory(event?: StudyEvent | null, matName = "", secTitle = ""): PlanCategory {
   if (event) {
     if (event.type === "eiken") return "eiken";
     if (event.type === "mock") return "mock_exam";
@@ -62,29 +45,15 @@ function buildDateRange(startKey: string, endKey: string): string[] {
 /**
  * 既存の generateStudyPlan(input) を新決定論的エンジン (allocateSchedule) で実行するアダプター
  */
-export function generateStudyPlanWithEngine(
-  input: GenerateStudyPlanInput,
-): GenerateStudyPlanOutput {
-  const {
-    materials,
-    events,
-    homeworks,
-    capacity,
-    planMode,
-    todayKey,
-    startDateKey,
-  } = input;
+export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): GenerateStudyPlanOutput {
+  const { materials, events, homeworks, capacity, planMode, todayKey, startDateKey } = input;
 
-  const effectiveStartKey =
-    startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
+  const effectiveStartKey = startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
   const isMin = planMode === "minimum";
 
-  const activeEvents = events
-    .filter((e) => !e.isArchived && e.targetDate >= effectiveStartKey)
-    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  const activeEvents = events.filter((e) => !e.isArchived && e.targetDate >= effectiveStartKey).sort((a, b) => a.targetDate.localeCompare(b.targetDate));
   const eventMap = new Map(activeEvents.map((e) => [e.id, e]));
-  const defaultDeadline =
-    activeEvents[0]?.targetDate ?? addDays(effectiveStartKey, isMin ? 14 : 21);
+  const defaultDeadline = activeEvents[0]?.targetDate ?? addDays(effectiveStartKey, isMin ? 14 : 21);
 
   const items: PlannerInputItem[] = [];
   const deadlineCandidates: string[] = [defaultDeadline];
@@ -94,17 +63,12 @@ export function generateStudyPlanWithEngine(
     if (hw.isDone) continue;
     if (isMin && hw.priority !== "high") continue;
 
-    const deadlineDate =
-      hw.dueDate >= effectiveStartKey ? hw.dueDate : effectiveStartKey;
+    const deadlineDate = hw.dueDate >= effectiveStartKey ? hw.dueDate : effectiveStartKey;
     deadlineCandidates.push(deadlineDate);
 
-    const linkedMat = hw.materialId
-      ? materials.find((m) => m.id === hw.materialId)
-      : undefined;
+    const linkedMat = hw.materialId ? materials.find((m) => m.id === hw.materialId) : undefined;
 
-    const title = hw.title.trim().startsWith("宿題:")
-      ? hw.title.trim()
-      : `宿題: ${hw.title.trim()}`;
+    const title = hw.title.trim().startsWith("宿題:") ? hw.title.trim() : `宿題: ${hw.title.trim()}`;
 
     items.push({
       id: `hw_${hw.id}`,
@@ -125,50 +89,30 @@ export function generateStudyPlanWithEngine(
 
   // --- 2. 教材セクション / 教材本体 (Material) ---
   for (const mat of materials) {
-    const examSections = mat.sections.filter(
-      (s) => s.isExamScope || s.isMiniGoal,
-    );
+    const examSections = mat.sections.filter((s) => s.isExamScope || s.isMiniGoal);
 
     if (examSections.length > 0) {
       for (const sec of examSections) {
-        if (
-          isMin &&
-          mat.priority !== "high" &&
-          sec.understanding !== "ng" &&
-          sec.understanding !== "shaky"
-        ) {
+        if (isMin && mat.priority !== "high" && sec.understanding !== "ng" && sec.understanding !== "shaky") {
           continue;
         }
 
         const isMiniGoalOnly = !sec.isExamScope && Boolean(sec.isMiniGoal);
-        const secEventIds =
-          sec.eventIds.length > 0 ? sec.eventIds : mat.eventIds;
+        const secEventIds = sec.eventIds.length > 0 ? sec.eventIds : mat.eventIds;
         const nearestEvent = secEventIds
           .map((id) => eventMap.get(id))
           .filter((e): e is StudyEvent => Boolean(e))
           .sort((a, b) => a.targetDate.localeCompare(b.targetDate))[0];
 
-        const miniGoalEventDate = sec.miniGoalEventId
-          ? eventMap.get(sec.miniGoalEventId)?.targetDate
-          : undefined;
+        const miniGoalEventDate = sec.miniGoalEventId ? eventMap.get(sec.miniGoalEventId)?.targetDate : undefined;
 
-        const deadlineDate = isMiniGoalOnly
-          ? miniGoalEventDate ||
-            sec.miniGoalTargetDate?.trim() ||
-            nearestEvent?.targetDate ||
-            defaultDeadline
-          : (nearestEvent?.targetDate ?? defaultDeadline);
+        const deadlineDate = isMiniGoalOnly ? miniGoalEventDate || sec.miniGoalTargetDate?.trim() || nearestEvent?.targetDate || defaultDeadline : (nearestEvent?.targetDate ?? defaultDeadline);
         deadlineCandidates.push(deadlineDate);
 
         const rawTitle = sec.title?.trim() ?? "";
-        const title =
-          rawTitle && !rawTitle.includes(mat.name)
-            ? `${mat.name}: ${rawTitle}`
-            : rawTitle || mat.name;
+        const title = rawTitle && !rawTitle.includes(mat.name) ? `${mat.name}: ${rawTitle}` : rawTitle || mat.name;
 
-        const hasRange =
-          Boolean(sec.rangeText?.trim()) ||
-          (sec.startUnit > 0 && sec.endUnit >= sec.startUnit);
+        const hasRange = Boolean(sec.rangeText?.trim()) || (sec.startUnit > 0 && sec.endUnit >= sec.startUnit);
 
         items.push({
           id: `sec_${mat.id}_${sec.id}`,
@@ -176,8 +120,7 @@ export function generateStudyPlanWithEngine(
           sectionId: sec.id,
           title,
           subject: mat.subject,
-          category:
-            sec.category ?? inferCategory(nearestEvent, mat.name, rawTitle),
+          category: sec.category ?? inferCategory(nearestEvent, mat.name, rawTitle),
           deadlineDate,
           rangeText: sec.rangeText?.trim() || undefined,
           startUnit: hasRange && sec.startUnit > 0 ? sec.startUnit : undefined,
@@ -255,20 +198,13 @@ export function generateStudyPlanWithEngine(
     }
   }
   for (const item of items) {
-    if (
-      item.category === "paired_input" &&
-      item.linkedHomeworkId &&
-      !validHomeworkIds.has(item.linkedHomeworkId)
-    ) {
+    if (item.category === "paired_input" && item.linkedHomeworkId && !validHomeworkIds.has(item.linkedHomeworkId)) {
       item.linkedHomeworkId = undefined;
     }
   }
 
   // --- 3. 対象期間の生成 ---
-  const maxDeadline = deadlineCandidates.reduce(
-    (max, cur) => (cur > max ? cur : max),
-    addDays(effectiveStartKey, isMin ? 14 : 21),
-  );
+  const maxDeadline = deadlineCandidates.reduce((max, cur) => (cur > max ? cur : max), addDays(effectiveStartKey, isMin ? 14 : 21));
   const dates = buildDateRange(effectiveStartKey, maxDeadline);
 
   // --- 4. 新エンジン実行 ---
@@ -280,9 +216,7 @@ export function generateStudyPlanWithEngine(
   });
 
   // --- 5. 出力型の変換 ---
-  const materialMap = new Map<string, Material>(
-    materials.map((m) => [m.id, m]),
-  );
+  const materialMap = new Map<string, Material>(materials.map((m) => [m.id, m]));
 
   const tasks: StudyTask[] = output.tasks.map((t) => {
     const mat = materialMap.get(t.materialId);
@@ -304,11 +238,7 @@ export function generateStudyPlanWithEngine(
 
   const unallocated: UnallocatedItem[] = output.unscheduled.map((u) => {
     const { chunk } = u;
-    const kind: UnallocatedItem["kind"] = chunk.homeworkId
-      ? "homework"
-      : chunk.sectionId
-        ? "section"
-        : "material";
+    const kind: UnallocatedItem["kind"] = chunk.homeworkId ? "homework" : chunk.sectionId ? "section" : "material";
     return {
       kind,
       id: chunk.homeworkId ?? chunk.sectionId ?? chunk.materialId,
