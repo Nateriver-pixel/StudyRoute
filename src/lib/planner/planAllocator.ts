@@ -38,6 +38,10 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
 
   const sortedDates = [...dates].sort((a, b) => a.localeCompare(b));
   const rawChunks = buildPlanChunks(items);
+  console.log(
+    "富井チャンク:",
+    rawChunks.filter((c) => c.title.includes("富井")).map((c) => ({ id: c.chunkId, itemId: c.itemId, matId: c.materialId, cat: c.category, start: c.startUnit, min: c.estimatedMinutes })),
+  );
 
   const capacityMap: Record<string, DayCapacitySlot> = buildCapacityMap({
     dates: sortedDates,
