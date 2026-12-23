@@ -217,6 +217,24 @@ export function generateStudyPlanWithEngine(
     });
   }
 
+  // --- 2.5. minimum モード等で参照先 homework が除外された孤立 paired_input を単体扱い(T2)に正規化 ---
+  const validHomeworkIds = new Set<string>();
+  for (const item of items) {
+    if (item.category === "homework") {
+      if (item.homeworkId) validHomeworkIds.add(item.homeworkId);
+      validHomeworkIds.add(item.id);
+    }
+  }
+  for (const item of items) {
+    if (
+      item.category === "paired_input" &&
+      item.linkedHomeworkId &&
+      !validHomeworkIds.has(item.linkedHomeworkId)
+    ) {
+      item.linkedHomeworkId = undefined;
+    }
+  }
+
   // --- 3. 対象期間の生成 ---
   const maxDeadline = deadlineCandidates.reduce(
     (max, cur) => (cur > max ? cur : max),

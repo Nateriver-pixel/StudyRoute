@@ -109,19 +109,16 @@ export function buildCapacityMap(params: {
 
 /**
  * 科目分散キャップ判定
- * 同日・同教科の上限は日別通常容量の50%まで（ただし T1・T2 は例外解除）
+ * 同日・同教科の上限は日別通常容量の50%まで（T0 固定枠のみ例外解除）
+ * 第1パスでは T1・T2 も基本制約として適用し、締切内に他に入れる日がない第2パスで ignoreSubjectCap: true により緩和する
  */
 export function canFitSubjectCap(
   slot: DayCapacitySlot,
   chunk: PlanChunk,
   subjectCapRatio: number = PLANNER_DEFAULTS.subjectDailyCapRatio,
 ): boolean {
-  // T0(fixed), T1(homework), T2(paired_input) は例外解除
-  if (
-    chunk.effectiveTier <= CATEGORY_TIER.paired_input ||
-    chunk.category === "homework" ||
-    chunk.category === "paired_input"
-  ) {
+  // T0(fixed) のみ例外解除
+  if (chunk.effectiveTier === CATEGORY_TIER.fixed) {
     return true;
   }
 

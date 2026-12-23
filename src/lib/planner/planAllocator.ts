@@ -106,13 +106,18 @@ export function allocateSchedule(
 
   /**
    * 対象日の paired_input 割り当て上限（分）を返す（5分単位切り捨て）
+   * 平日など usableMinutes が少ない日でも最低1チャンク分（maxChunkMinutes、ただし usableMinutes 以内）は許可する
    */
   const getDailyPairedInputCap = (slot: DayCapacitySlot): number => {
-    const rawCap = Math.min(
+    const baseCap = Math.min(
       Math.floor(
         slot.usableMinutes * PLANNER_DEFAULTS.maxPairedInputRatioPerDay,
       ),
       PLANNER_DEFAULTS.maxPairedInputMinutesPerDay,
+    );
+    const rawCap = Math.min(
+      slot.usableMinutes,
+      Math.max(baseCap, PLANNER_DEFAULTS.maxChunkMinutes),
     );
     const step = PLANNER_DEFAULTS.roundStepMinutes;
     return Math.floor(rawCap / step) * step;
@@ -470,7 +475,11 @@ export function allocateSchedule(
       if (linkedHwId) {
         const firstPaired = findFirstUnplacedPairedInput(linkedHwId);
         if (!firstPaired || placedChunkIds.has(firstPaired.chunkId)) continue;
-        chunk = firstPaired;
+        // 紐づく homework がすでに配置済みなら本来の T2 ティアとして扱う
+        const hasRemainingHw = findPairedHomeworkChunk(firstPaired) !== null;
+        chunk = hasRemainingHw
+          ? firstPaired
+          : { ...firstPaired, effectiveTier: CATEGORY_TIER.paired_input };
       }
     }
     if (placedChunkIds.has(chunk.chunkId)) continue;
