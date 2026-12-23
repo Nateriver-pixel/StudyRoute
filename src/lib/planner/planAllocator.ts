@@ -299,12 +299,19 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   };
 
   const deferredForRetry: PlanChunk[] = [];
+  const blockedMaterialIds = new Set<string>(); // ← ★追加：先頭が弾かれた教材は、後ろのページも絶対に先に置かない
 
   // 第1パス：常に materialId ごとの一番若い未配置チャンクから配置
   for (const rawChunk of sortedChunks) {
     if (placedChunkIds.has(rawChunk.chunkId)) continue;
 
-    const chunk = findFirstUnplacedChunkForMaterial(rawChunk.materialId ?? rawChunk.itemId) ?? rawChunk;
+    const matId = rawChunk.materialId ?? rawChunk.itemId;
+    if (blockedMaterialIds.has(matId)) {
+      deferredForRetry.push(rawChunk);
+      continue;
+    }
+
+    const chunk = findFirstUnplacedChunkForMaterial(matId) ?? rawChunk;
     if (placedChunkIds.has(chunk.chunkId)) continue;
 
     if (chunk.category === "paired_input") {
@@ -322,6 +329,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
           placeChunk(chunk, pairDate, false);
           placeChunk(linkedHw, pairDate, false);
         } else {
+          blockedMaterialIds.add(matId);
           deferredForRetry.push(chunk);
         }
         continue;
@@ -343,6 +351,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     if (chosenDate) {
       placeChunk(chunk, chosenDate, false);
     } else {
+      blockedMaterialIds.add(matId);
       deferredForRetry.push(chunk);
     }
   }
@@ -524,10 +533,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     }
     task.orderInDay = currentOrder++;
   }
-  console.log(
-    "富井配置結果:",
-    tasks.filter((t) => t.title.includes("富井")).map((t) => ({ date: t.date, title: t.title, min: t.estimatedMinutes, cat: t.category })),
-  );
+
   return {
     tasks,
     unscheduled,
