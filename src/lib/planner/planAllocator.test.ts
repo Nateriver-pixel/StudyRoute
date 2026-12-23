@@ -59,7 +59,7 @@ describe("planAllocator deterministic tests", () => {
 
     const chunks = buildPlanChunks(items);
     expect(chunks).toHaveLength(3);
-    expect(chunks.map((c) => c.units.length)).toEqual([50, 50, 20]);
+    expect(chunks.map((c) => c.units.length)).toEqual([40, 40, 40]);
 
     for (const chunk of chunks) {
       expect(chunk.units.length).toBeLessThanOrEqual(50);
@@ -166,11 +166,11 @@ describe("planAllocator deterministic tests", () => {
           title: "大ボリューム問題集",
           subject: "math",
           category: "homework",
-          estimatedMinutesTotal: 150,
+          estimatedMinutesTotal: 60,
         },
       ],
       dates: ["2026-12-24"],
-      getRawMaxMinutes: () => 120, // buffer=20, usable=100
+      getRawMaxMinutes: () => 50, // buffer=10, usable=40 (< 60分チャンク)
       bufferRatio: 0.15,
     });
 

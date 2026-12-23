@@ -283,7 +283,9 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   期間フィルターは「今日〜7日/14日」に加え、
                   <b>イベントの開始日〜終了日</b>
-                  や長期休暇期間でも絞り込めます。AI提案は <code>taskId</code>{" "}
+                  や長期休暇期間でも絞り込めます。AI提案は <code>
+                    taskId
+                  </code>{" "}
                   ベースの Before / After
                   差分プレビューで確認でき、反映後の「直前の状態に戻す（Undo）」にも対応しています。
                 </p>

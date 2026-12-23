@@ -1069,7 +1069,9 @@ export function MaterialsView() {
                             endUnit: 0,
                             rangeText: secRange.trim() || undefined,
                             memo: secMemo.trim() || undefined,
-                            category: secLinkedHomeworkId ? "paired_input" : undefined,
+                            category: secLinkedHomeworkId
+                              ? "paired_input"
+                              : undefined,
                             linkedHomeworkId: secLinkedHomeworkId || undefined,
                             isExamScope: secExam,
                             isMiniGoal: secMiniGoal,
