@@ -17,12 +17,7 @@ export default async function handler(req, res) {
     const parts = [{ text: prompt }];
     if (Array.isArray(images)) {
       for (const img of images) {
-        if (
-          img &&
-          typeof img.mimeType === "string" &&
-          typeof img.data === "string" &&
-          img.data.length > 0
-        ) {
+        if (img && typeof img.mimeType === "string" && typeof img.data === "string" && img.data.length > 0) {
           parts.push({
             inlineData: {
               mimeType: img.mimeType,

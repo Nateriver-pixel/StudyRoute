@@ -97,6 +97,7 @@ export function MaterialsView() {
   const [hwSubjectName, setHwSubjectName] = useState<MasterSubject | "">("");
   const [hwDueDate, setHwDueDate] = useState("");
   const [hwLinkedEventId, setHwLinkedEventId] = useState<string | undefined>(undefined);
+  const [hwEventIds, setHwEventIds] = useState<string[]>([]);
   const [hwMemo, setHwMemo] = useState("");
   const [hwEst, setHwEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: undefined,
@@ -107,6 +108,7 @@ export function MaterialsView() {
   const [editHwRange, setEditHwRange] = useState("");
   const [editHwDueDate, setEditHwDueDate] = useState("");
   const [editHwLinkedEventId, setEditHwLinkedEventId] = useState<string | undefined>(undefined);
+  const [editHwEventIds, setEditHwEventIds] = useState<string[]>([]);
   const [editHwEst, setEditHwEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: undefined,
   });
@@ -200,11 +202,17 @@ export function MaterialsView() {
     setHwManualOpen(true);
   };
 
+  const toggleHwEventId = (eventId: string, isEdit: boolean) => {
+    const setter = isEdit ? setEditHwEventIds : setHwEventIds;
+    setter((prev) => (prev.includes(eventId) ? prev.filter((id) => id !== eventId) : [...prev, eventId]));
+  };
+
   const resetManualHw = () => {
     setHwTitle("");
     setHwSubjectName("");
     setHwDueDate(activeEvents[0]?.targetDate ?? getTodayKey());
     setHwLinkedEventId(activeEvents[0]?.id);
+    setHwEventIds([]);
     setHwMemo("");
     setHwEst({ estimatedMinutes: undefined });
     setHwError(null);
@@ -217,6 +225,7 @@ export function MaterialsView() {
     setEditHwRange(h.rangeText);
     setEditHwDueDate(h.dueDate);
     setEditHwLinkedEventId(h.linkedEventId);
+    setEditHwEventIds(h.eventIds ?? []);
     setEditHwEst({
       estimatedMinutes: h.estimatedMinutes,
       unitCount: h.unitCount,
@@ -234,6 +243,7 @@ export function MaterialsView() {
       rangeText: editHwRange.trim(),
       dueDate: editHwDueDate.trim(),
       linkedEventId: editHwLinkedEventId,
+      eventIds: editHwEventIds.length > 0 ? editHwEventIds : undefined,
       estimatedMinutes: typeof editHwEst.estimatedMinutes === "number" && editHwEst.estimatedMinutes > 0 ? Math.round(editHwEst.estimatedMinutes) : undefined,
       unitCount: editHwEst.unitCount,
       unitLabel: editHwEst.unitLabel,
@@ -260,6 +270,7 @@ export function MaterialsView() {
       rangeText: hwMemo.trim(),
       dueDate,
       linkedEventId: hwLinkedEventId,
+      eventIds: hwEventIds.length > 0 ? hwEventIds : undefined,
       estimatedMinutes: typeof hwEst.estimatedMinutes === "number" && hwEst.estimatedMinutes > 0 ? Math.round(hwEst.estimatedMinutes) : undefined,
       unitCount: hwEst.unitCount,
       unitLabel: hwEst.unitLabel,
@@ -385,6 +396,30 @@ export function MaterialsView() {
                 />
               </label>
             </div>
+            {activeEvents.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500 block">関連イベント（任意・締切日とは独立）</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeEvents.map((ev) => {
+                    const selected = hwEventIds.includes(ev.id);
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => toggleHwEventId(ev.id, false)}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                          selected
+                            ? "bg-indigo-600 text-white border-indigo-600"
+                            : "bg-white dark:bg-[#121622] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                        }`}
+                      >
+                        {ev.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <EstimatedMinutesInput value={hwEst} onChange={setHwEst} />
             {hwError && <p className="text-[11px] font-bold text-rose-500">{hwError}</p>}
             <div className="flex justify-end gap-1.5 pt-1">
@@ -462,6 +497,30 @@ export function MaterialsView() {
                                     setEditHwLinkedEventId(next.linkedEventId);
                                   }}
                                 />
+                                {activeEvents.length > 0 && (
+                                  <div className="space-y-1">
+                                    <span className="text-[10px] font-bold text-slate-500 block">関連イベント（任意・締切日とは独立）</span>
+                                    <div className="flex flex-wrap gap-1">
+                                      {activeEvents.map((ev) => {
+                                        const selected = editHwEventIds.includes(ev.id);
+                                        return (
+                                          <button
+                                            key={ev.id}
+                                            type="button"
+                                            onClick={() => toggleHwEventId(ev.id, true)}
+                                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                                              selected
+                                                ? "bg-indigo-600 text-white border-indigo-600"
+                                                : "bg-white dark:bg-[#121622] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                                            }`}
+                                          >
+                                            {ev.title}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <EstimatedMinutesInput value={editHwEst} onChange={setEditHwEst} compact />
                                   <div className="flex items-center gap-1.5">
@@ -488,6 +547,22 @@ export function MaterialsView() {
                                   {h.rangeText ? `・${h.rangeText}` : ""}・締切 {h.dueDate}
                                   {linkedEv ? `（${linkedEv.title}）` : ""}・{h.estimatedMinutes}分
                                 </div>
+                                {h.eventIds && h.eventIds.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {h.eventIds.map((eid) => {
+                                      const ev = eventMap.get(eid);
+                                      if (!ev) return null;
+                                      return (
+                                        <span
+                                          key={eid}
+                                          className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"
+                                        >
+                                          {ev.title}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
                               </div>
                             </button>
                             <div className="flex items-center gap-0.5 shrink-0">

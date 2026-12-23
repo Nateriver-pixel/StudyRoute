@@ -255,7 +255,11 @@ export const useStudyStore = create<StudyStoreState>()(
         set((s) => ({
           events: s.events.filter((e) => e.id !== id),
           breaks: s.breaks.map((b) => (b.linkedEventId === id ? { ...b, linkedEventId: undefined } : b)),
-          homeworks: s.homeworks.map((h) => (h.linkedEventId === id ? { ...h, linkedEventId: undefined } : h)),
+          homeworks: s.homeworks.map((h) => ({
+            ...h,
+            linkedEventId: h.linkedEventId === id ? undefined : h.linkedEventId,
+            eventIds: h.eventIds?.filter((eid) => eid !== id),
+          })),
         })),
 
       addBreak: (input) => {
