@@ -12,6 +12,7 @@ import { EVENT_TYPE_LABELS, EventFormModal } from "./EventFormModal";
 import { LogModal } from "./LogModal";
 import { WeeklyReviewCard } from "./WeeklyReviewCard";
 import { UnderstandingButtons } from "./UnderstandingButtons";
+import { NumberInput } from "./NumberInput";
 
 const WEEKDAY_KEYS: WeekdayKey[] = [
   "sun",
@@ -671,11 +672,10 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
           <div className="flex items-center justify-end gap-2">
             <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
               <span>目安</span>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 value={minutes}
-                onChange={(e) => setMinutes(Number(e.target.value))}
+                onChange={setMinutes}
                 className="w-16 px-2 py-2 text-xs text-center rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100"
               />
               <span>分</span>

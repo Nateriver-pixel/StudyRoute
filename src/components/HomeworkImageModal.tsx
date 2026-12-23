@@ -12,6 +12,7 @@ import {
   type CompressedImage,
 } from "../utils/imageUtils";
 import { DeadlineInput } from "./DeadlineInput";
+import { NumberInput } from "./NumberInput";
 
 type AttachedHomeworkFile = CompressedImage & {
   fileName?: string;
@@ -415,16 +416,11 @@ export function HomeworkImageModal({
                         compact
                       />
                       <div className="flex items-center gap-1 max-w-[120px]">
-                        <input
-                          type="number"
+                        <NumberInput
                           min={1}
-                          value={d.estimatedMinutes}
-                          onChange={(e) =>
-                            updateDraft(
-                              i,
-                              "estimatedMinutes",
-                              Number(e.target.value),
-                            )
+                          value={d.estimatedMinutes ?? 0}
+                          onChange={(val) =>
+                            updateDraft(i, "estimatedMinutes", val)
                           }
                           className="w-full px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                         />

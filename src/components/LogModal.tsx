@@ -6,6 +6,7 @@ import type {
   StudyTask,
   Subject,
 } from "../types/schemas";
+import { NumberInput } from "./NumberInput";
 
 const SUBJECTS: Record<Subject, string> = {
   english: "英語",
@@ -226,11 +227,10 @@ export function LogModal({
               </div>
             </div>
           ) : (
-            <input
-              type="number"
+            <NumberInput
               min={0}
               value={manualMinutes}
-              onChange={(e) => setManualMinutes(Number(e.target.value))}
+              onChange={setManualMinutes}
               placeholder="学習時間（分）"
               className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
             />

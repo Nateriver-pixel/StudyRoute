@@ -9,6 +9,7 @@ import {
   extractImageFromClipboard,
   type CompressedImage,
 } from "../utils/imageUtils";
+import { NumberInput } from "./NumberInput";
 
 export function TocImageModal({
   materialId,
@@ -213,16 +214,13 @@ export function TocImageModal({
                     placeholder="単元名"
                     className="flex-1 min-w-0 px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                   />
-                  <input
-                    type="number"
+                  <NumberInput
                     value={d.startUnit}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setDrafts((p) =>
                         p
                           ? p.map((it, idx) =>
-                              idx === i
-                                ? { ...it, startUnit: Number(e.target.value) }
-                                : it,
+                              idx === i ? { ...it, startUnit: val } : it,
                             )
                           : p,
                       )
@@ -230,16 +228,13 @@ export function TocImageModal({
                     className="w-12 px-1 py-1 text-xs text-center rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                   />
                   <span className="text-[10px] text-slate-400">〜</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     value={d.endUnit}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setDrafts((p) =>
                         p
                           ? p.map((it, idx) =>
-                              idx === i
-                                ? { ...it, endUnit: Number(e.target.value) }
-                                : it,
+                              idx === i ? { ...it, endUnit: val } : it,
                             )
                           : p,
                       )

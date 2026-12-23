@@ -5,6 +5,7 @@ import { getTodayKey } from "../utils/analytics";
 import { convertTagetomoLogsToStudyLogs } from "../utils/externalSync";
 import { AnalyticsSection } from "./AnalyticsSection";
 import { EventResultModal } from "./EventResultModal";
+import { NumberInput } from "./NumberInput";
 
 const DAYS: { key: WeekdayKey; label: string }[] = [
   { key: "mon", label: "月" },
@@ -245,17 +246,12 @@ export function SettingsView() {
               className="flex flex-col items-center gap-1 p-2 rounded-xl bg-slate-50 dark:bg-[#181d2c]"
             >
               <span className="text-[11px] font-bold">{label}</span>
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 step={15}
                 value={cap.weekdayMinutes[key]}
-                onChange={(e) =>
-                  updateWeekdayCapacity(
-                    activeProfile,
-                    key,
-                    Number(e.target.value) || 0,
-                  )
+                onChange={(val) =>
+                  updateWeekdayCapacity(activeProfile, key, val)
                 }
                 className="w-full text-center text-xs font-bold py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
               />
