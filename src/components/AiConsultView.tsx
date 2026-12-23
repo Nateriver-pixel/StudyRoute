@@ -463,9 +463,11 @@ ${itemsSummary}`;
           <div className="space-y-0.5">
             <div className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
               <i className="fa-solid fa-arrows-rotate text-emerald-500"></i>
-              自動計画の再生成
+              自動計画の生成 / 再生成
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">宿題・教材・キャパから今日以降の未完了タスクを組み直します（溢れ分が出たら下でAI再配置できます）</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              ※ 登録済みの宿題・単元・イベント・曜日別キャパから今日以降の未完了タスクを組み直します（教材を登録しただけでは対象になりません）
+            </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
@@ -483,7 +485,7 @@ ${itemsSummary}`;
               onClick={handlePreviewRegenerate}
               className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer transition shadow-sm"
             >
-              計画を再生成する
+              計画を生成・再生成する
             </button>
           </div>
         </div>

@@ -7,6 +7,7 @@ import { UnderstandingButtons } from "./UnderstandingButtons";
 import { CalendarEventList } from "./calendar/CalendarEventList";
 import { DayDetailModal } from "./calendar/DayDetailModal";
 import { fetchJapaneseHolidays, getCachedHolidays, type HolidayMap } from "../utils/holidays";
+import { generateStudyPlan } from "../utils/planner";
 
 const toKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -74,6 +75,10 @@ export function CalendarView() {
     homeworks,
     capacityProfiles,
     activeProfile,
+    planMode,
+    previousTasks,
+    replaceTasks,
+    undoLastAiProposal,
     addEvent,
     updateEvent,
     deleteEvent,
@@ -100,6 +105,9 @@ export function CalendarView() {
   const [expandedWeekDates, setExpandedWeekDates] = useState<Record<string, boolean>>({});
   const [isEventListOpen, setIsEventListOpen] = useState(false);
   const [selectedDetailDate, setSelectedDetailDate] = useState<string | null>(null);
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [planStartDateKey, setPlanStartDateKey] = useState("");
+  const [planToast, setPlanToast] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -445,6 +453,28 @@ export function CalendarView() {
     deleteBreak(brk.id);
   };
 
+  const handleGeneratePlan = () => {
+    const capacity = capacityProfiles[activeProfile];
+    const generated = generateStudyPlan({
+      materials,
+      events,
+      homeworks,
+      capacity,
+      planMode,
+      todayKey,
+      startDateKey: planStartDateKey || undefined,
+    });
+    replaceTasks(generated.tasks, todayKey);
+    const warningSuffix = generated.warnings.length > 0 ? ` / 注意: ${generated.warnings.length}件` : "";
+    setPlanToast(`自動計画を生成しました（${generated.tasks.length}件・今日以降の未完了タスクを組み直し${warningSuffix}）`);
+    setPlanModalOpen(false);
+  };
+
+  const handleUndoPlan = () => {
+    undoLastAiProposal();
+    setPlanToast("直前の状態に戻しました。");
+  };
+
   const getWeekdayTextColor = (weekday: number, isHoliday = false) =>
     weekday === 0 || isHoliday ? "text-rose-500 dark:text-rose-400" : weekday === 6 ? "text-sky-500 dark:text-sky-400" : "text-slate-500 dark:text-slate-400";
 
@@ -495,6 +525,14 @@ export function CalendarView() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => setPlanModalOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+            >
+              <span>⚡</span>
+              <span>自動計画を生成</span>
+            </button>
+            <button
+              type="button"
               onClick={() => openAddBreakModal(todayKey)}
               className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
@@ -523,6 +561,31 @@ export function CalendarView() {
             </div>
           </div>
         </div>
+
+        {planToast && (
+          <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-between gap-2 flex-wrap">
+            <span>{planToast}</span>
+            <div className="flex items-center gap-2">
+              {previousTasks && (
+                <button
+                  type="button"
+                  onClick={handleUndoPlan}
+                  className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold hover:brightness-95 cursor-pointer"
+                >
+                  直前の状態に戻す
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPlanToast(null)}
+                aria-label="通知を閉じる"
+                className="text-emerald-700/70 dark:text-emerald-300/70 hover:text-emerald-700 dark:hover:text-emerald-200 cursor-pointer px-1"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+          </div>
+        )}
 
         {mode === "week" ? (
           <div className="space-y-2">
@@ -874,6 +937,62 @@ export function CalendarView() {
         }}
         onViewWeek={handleViewWeek}
       />
+
+      {planModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setPlanModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xl"
+            onClick={(evt) => evt.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-black flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
+                <span>⚡</span>
+                <span>自動計画の生成 / 再生成</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPlanModalOpen(false)}
+                aria-label="モーダルを閉じる"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer px-1"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              ※ 登録済みの宿題・単元・イベント・曜日別キャパから今日以降の未完了タスクを組み直します（教材を登録しただけでは対象になりません）。
+            </p>
+            <label className="flex items-center justify-between gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2">
+              <span>開始日（任意）</span>
+              <input
+                type="date"
+                value={planStartDateKey}
+                min={todayKey}
+                onChange={(e) => setPlanStartDateKey(e.target.value)}
+                className="px-2 py-1 rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200"
+              />
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPlanModalOpen(false)}
+                className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={handleGeneratePlan}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer shadow-sm"
+              >
+                計画を生成・再生成する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
