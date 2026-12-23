@@ -62,6 +62,35 @@ export function allocateSchedule(
     bufferRatio,
   });
 
+  // 2.5 前・中・後 = 5:3:2 のソフト上限マップを算出
+  const softCapByDate = new Map<string, number>();
+  const totalDays = sortedDates.length;
+  const frontEnd = Math.ceil(totalDays / 3);
+  const middleEnd = Math.ceil((totalDays * 2) / 3);
+  const roundStep = PLANNER_DEFAULTS.roundStepMinutes;
+  const roundToStep = (minutes: number): number =>
+    Math.round(minutes / roundStep) * roundStep;
+
+  for (let i = 0; i < totalDays; i++) {
+    const date = sortedDates[i];
+    const slot = capacityMap[date];
+    if (!slot) continue;
+
+    if (totalDays < 3 || i < frontEnd) {
+      softCapByDate.set(date, slot.usableMinutes * PLANNER_DEFAULTS.frontPhaseRatio);
+    } else if (i < middleEnd) {
+      softCapByDate.set(
+        date,
+        roundToStep(slot.usableMinutes * PLANNER_DEFAULTS.middlePhaseRatio),
+      );
+    } else {
+      softCapByDate.set(
+        date,
+        roundToStep(slot.usableMinutes * PLANNER_DEFAULTS.backPhaseRatio),
+      );
+    }
+  }
+
   // 3. 完全タイブレーク順でソート
   const sortedChunks = sortPlanChunks(rawChunks);
 
@@ -166,6 +195,7 @@ export function allocateSchedule(
     chunk: PlanChunk,
     candidateDates: string[],
     options: {
+      ignoreSoftCap: boolean;
       ignorePrerequisite: boolean;
       ignoreSubjectCap: boolean;
       ignorePairedInputCap: boolean;
@@ -177,6 +207,10 @@ export function allocateSchedule(
       if (!slot) continue;
 
       if (!canFitCapacity(slot, chunk.estimatedMinutes)) continue;
+      if (!options.ignoreSoftCap) {
+        const softCap = softCapByDate.get(date) ?? slot.usableMinutes;
+        if (slot.assignedMinutes + chunk.estimatedMinutes > softCap) continue;
+      }
       if (
         !options.ignorePrerequisite &&
         !isPrerequisiteSatisfied(chunk, date)
@@ -274,6 +308,7 @@ export function allocateSchedule(
     hwChunk: PlanChunk,
     candidateDates: string[],
     options: {
+      ignoreSoftCap: boolean;
       ignoreSubjectCap: boolean;
       ignorePairedInputCap: boolean;
       ignoreMaterialCap: boolean;
@@ -286,6 +321,10 @@ export function allocateSchedule(
       if (!slot) continue;
 
       if (!canFitCapacity(slot, combinedMinutes)) continue;
+      if (!options.ignoreSoftCap) {
+        const softCap = softCapByDate.get(date) ?? slot.usableMinutes;
+        if (slot.assignedMinutes + combinedMinutes > softCap) continue;
+      }
       if (!options.ignoreMaterialCap) {
         if (
           !canFitMaterialCap(date, pairedChunk) ||
@@ -391,6 +430,7 @@ export function allocateSchedule(
             linkedHw,
             deadlineDates,
             {
+              ignoreSoftCap: false,
               ignoreSubjectCap: false,
               ignorePairedInputCap: false,
               ignoreMaterialCap: false,
@@ -428,6 +468,7 @@ export function allocateSchedule(
       : sortedDates;
 
     const chosenDate = findBestDate(chunk, deadlineDates, {
+      ignoreSoftCap: false,
       ignorePrerequisite: false,
       ignoreSubjectCap: false,
       ignorePairedInputCap: false,
@@ -449,6 +490,7 @@ export function allocateSchedule(
       ? sortedDates.filter((d) => d <= chunk.deadlineDate!)
       : sortedDates;
     const chosenDate = findBestDate(chunk, deadlineDates, {
+      ignoreSoftCap: false,
       ignorePrerequisite: false,
       ignoreSubjectCap: false,
       ignorePairedInputCap: false,
@@ -498,35 +540,49 @@ export function allocateSchedule(
           ? sortedDates.filter((d) => d <= pairDeadline)
           : sortedDates;
 
-        // 同一教材キャップを維持（別の空き日を優先）→ 最後の手段で ignoreMaterialCap: true
+        // 緩和レベル0: ソフト上限だけ解除（他制約はすべて厳守）
+        // 以降: 同一教材キャップを維持（別の空き日を優先）→ 最後の手段で ignoreMaterialCap: true
         const pairRelaxAttempts: Array<{
+          ignoreSoftCap: boolean;
           ignoreMaterialCap: boolean;
           ignoreSubjectCap: boolean;
           ignorePairedInputCap: boolean;
         }> = [
+          // 緩和レベル0: 5:3:2 ソフト上限のみ解除
+          {
+            ignoreSoftCap: true,
+            ignoreMaterialCap: false,
+            ignoreSubjectCap: false,
+            ignorePairedInputCap: false,
+          },
           // まず別日に逃がす（ignoreMaterialCap: false）
           {
+            ignoreSoftCap: true,
             ignoreMaterialCap: false,
             ignoreSubjectCap: true,
             ignorePairedInputCap: false,
           },
           {
+            ignoreSoftCap: true,
             ignoreMaterialCap: false,
             ignoreSubjectCap: true,
             ignorePairedInputCap: true,
           },
           // 最後の手段（ignoreMaterialCap: true）
           {
+            ignoreSoftCap: true,
             ignoreMaterialCap: true,
             ignoreSubjectCap: false,
             ignorePairedInputCap: false,
           },
           {
+            ignoreSoftCap: true,
             ignoreMaterialCap: true,
             ignoreSubjectCap: true,
             ignorePairedInputCap: false,
           },
           {
+            ignoreSoftCap: true,
             ignoreMaterialCap: true,
             ignoreSubjectCap: true,
             ignorePairedInputCap: true,
@@ -564,13 +620,23 @@ export function allocateSchedule(
       ? sortedDates.filter((d) => d <= chunk.deadlineDate!)
       : sortedDates;
 
-    // 同一教材キャップを維持（別の空き日を優先）→ 最後の手段で ignoreMaterialCap: true
+    // 緩和レベル0: ソフト上限だけ解除（他制約はすべて厳守）
+    // 以降: 同一教材キャップを維持（別の空き日を優先）→ 最後の手段で ignoreMaterialCap: true
     const singleRelaxAttempts: Array<{
+      ignoreSoftCap: boolean;
       ignoreMaterialCap: boolean;
       ignoreSubjectCap: boolean;
       ignorePairedInputCap: boolean;
     }> = [
+      // 緩和レベル0: 5:3:2 ソフト上限のみ解除
       {
+        ignoreSoftCap: true,
+        ignoreMaterialCap: false,
+        ignoreSubjectCap: false,
+        ignorePairedInputCap: false,
+      },
+      {
+        ignoreSoftCap: true,
         ignoreMaterialCap: false,
         ignoreSubjectCap: true,
         ignorePairedInputCap: false,
@@ -578,6 +644,7 @@ export function allocateSchedule(
       ...(chunk.category === "paired_input"
         ? [
             {
+              ignoreSoftCap: true,
               ignoreMaterialCap: false,
               ignoreSubjectCap: true,
               ignorePairedInputCap: true,
@@ -585,6 +652,7 @@ export function allocateSchedule(
           ]
         : []),
       {
+        ignoreSoftCap: true,
         ignoreMaterialCap: true,
         ignoreSubjectCap: true,
         ignorePairedInputCap: false,
@@ -592,6 +660,7 @@ export function allocateSchedule(
       ...(chunk.category === "paired_input"
         ? [
             {
+              ignoreSoftCap: true,
               ignoreMaterialCap: true,
               ignoreSubjectCap: true,
               ignorePairedInputCap: true,
@@ -617,6 +686,7 @@ export function allocateSchedule(
     // ② 締切内に空きはあるが依存ゲートでブロックされている場合 → 解除弁を発動
     if (chunk.prerequisiteItemId) {
       const dateRelaxed = findBestDate(chunk, deadlineDates, {
+        ignoreSoftCap: true,
         ignorePrerequisite: true,
         ignoreSubjectCap: true,
         ignorePairedInputCap: true,
@@ -645,6 +715,7 @@ export function allocateSchedule(
     // ③ 締切を過ぎてでも期間内に空きがあれば配置（DEADLINE_MISSED を記録）
     if (chunk.deadlineDate) {
       const anyDate = findBestDate(chunk, sortedDates, {
+        ignoreSoftCap: true,
         ignorePrerequisite: true,
         ignoreSubjectCap: true,
         ignorePairedInputCap: true,

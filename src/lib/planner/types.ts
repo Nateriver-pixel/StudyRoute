@@ -46,6 +46,9 @@ export const PLANNER_DEFAULTS = {
   maxSameMaterialChunksPerDay: 1, // 同一教材の1日あたり最大チャンク数（第1パスの基本分散制約）
   maxPairedInputRatioPerDay: 0.35, // 同日の前提インプット（paired_input）上限比率（実効キャパの35%、残り65%は宿題や他教科に確保）
   maxPairedInputMinutesPerDay: 120, // 同日の前提インプット（paired_input）最大分数（120分）
+  frontPhaseRatio: 1.0, // 前半（1/3）のソフト上限比率（前・中・後 = 5:3:2）
+  middlePhaseRatio: 0.6, // 中盤（1/3）のソフト上限比率
+  backPhaseRatio: 0.4, // 後半（1/3）のソフト上限比率
   initialPaceFactor: 1.0, // 教材別補正係数の初期値
   paceFactorMin: 0.6,
   paceFactorMax: 1.8,
