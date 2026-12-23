@@ -17,6 +17,7 @@ import {
   type StudyEvent,
   type StudyLog,
   type StudyTask,
+  type TaskFeedback,
 } from "../types/schemas";
 import { roundMinutes, compareStudyTasks } from "../utils/planner";
 
@@ -71,6 +72,7 @@ const DEFAULT_REGULAR: DayCapacity = {
     sun: 240,
   },
   overrides: {},
+  bufferRatio: 0.15,
   bufferWeekdays: ["sun"],
 };
 
@@ -86,6 +88,7 @@ const DEFAULT_VACATION: DayCapacity = {
     sun: 300,
   },
   overrides: {},
+  bufferRatio: 0.15,
   bufferWeekdays: ["sun"],
 };
 
@@ -145,6 +148,7 @@ export interface StudyStoreState {
     id: string,
     actualMinutes?: number,
     paceFeedback?: "too_fast" | "just" | "too_slow",
+    feedback?: TaskFeedback,
   ) => void;
   toggleTaskCompleted: (id: string) => void;
 
@@ -209,7 +213,15 @@ export const useStudyStore = create<StudyStoreState>()(
       addMaterial: (input) => {
         const id = genId("mat");
         set((s) => ({
-          materials: [...s.materials, { ...input, id, updatedAt: Date.now() }],
+          materials: [
+            ...s.materials,
+            {
+              ...input,
+              paceFactor: input.paceFactor ?? 1.0,
+              id,
+              updatedAt: Date.now(),
+            },
+          ],
         }));
         return id;
       },
@@ -328,7 +340,7 @@ export const useStudyStore = create<StudyStoreState>()(
             t.id === id ? { ...t, isCompleted: !t.isCompleted } : t,
           ),
         })),
-      completeTaskWithFeedback: (id, actualMinutes, paceFeedback) =>
+      completeTaskWithFeedback: (id, actualMinutes, paceFeedback, feedback) =>
         set((s) => ({
           tasks: s.tasks.map((t) => {
             if (t.id !== id) return t;
@@ -341,6 +353,9 @@ export const useStudyStore = create<StudyStoreState>()(
                 : undefined,
               paceFeedback: nextCompleted
                 ? (paceFeedback ?? t.paceFeedback)
+                : undefined,
+              feedback: nextCompleted
+                ? (feedback ?? t.feedback)
                 : undefined,
             };
           }),

@@ -24,6 +24,33 @@ export type MaterialUnit = z.infer<typeof MaterialUnitSchema>;
 export const UnderstandingSchema = z.enum(["perfect", "ok", "shaky", "ng"]);
 export type Understanding = z.infer<typeof UnderstandingSchema>;
 
+export const PlanCategorySchema = z.enum([
+  "fixed",
+  "homework",
+  "paired_input",
+  "eiken",
+  "mock_exam",
+  "other",
+]);
+export type PlanCategory = z.infer<typeof PlanCategorySchema>;
+
+export const TaskRatingSchema = z.enum([
+  "double_circle",
+  "circle",
+  "triangle",
+  "square",
+]);
+export type TaskRating = z.infer<typeof TaskRatingSchema>;
+
+export const TaskFeedbackSchema = z.object({
+  rating: TaskRatingSchema,
+  actualMinutes: z.number().min(0).optional(),
+  commentChips: z.array(z.string()).optional(),
+  freeComment: z.string().optional(),
+  reviewIntervalDays: z.number().min(1).optional(),
+});
+export type TaskFeedback = z.infer<typeof TaskFeedbackSchema>;
+
 export const StudyLogSchema = z.object({
   id: z.string(),
   appId: z.enum(["tagetomo", "studyroute", "kobun", "chemistry", "other"]),
@@ -57,6 +84,9 @@ export const MaterialSectionSchema = z.object({
   minutesPerUnit: z.number().positive().optional(),
   understanding: UnderstandingSchema.optional(),
   eventIds: z.array(z.string()).default([]),
+  category: PlanCategorySchema.optional(),
+  prerequisiteItemId: z.string().optional(),
+  linkedHomeworkId: z.string().optional(),
   memo: z.string().optional(),
   lastStudiedAt: z.number().optional(),
   updatedAt: z.number().optional(),
@@ -73,6 +103,7 @@ export const MaterialSchema = z.object({
   completedAmount: z.number().min(0).default(0),
   currentLap: z.number().min(1).default(1),
   minutesPerUnit: z.number().positive(),
+  paceFactor: z.number().positive().optional(),
   priority: z.enum(["high", "medium", "low"]).default("medium"),
   reviewRule: z.string().optional(),
   sections: z.array(MaterialSectionSchema).default([]),
@@ -139,6 +170,9 @@ export const HomeworkSchema = z.object({
   minutesPerUnit: z.number().positive().optional(),
   isDone: z.boolean().default(false),
   priority: z.enum(["high", "medium"]).default("high"),
+  category: PlanCategorySchema.optional(),
+  prerequisiteItemId: z.string().optional(),
+  linkedHomeworkId: z.string().optional(),
   createdAt: z.number(),
 });
 export type Homework = z.infer<typeof HomeworkSchema>;
@@ -158,6 +192,10 @@ export const StudyTaskSchema = z.object({
   isBufferSlot: z.boolean().default(false),
   actualMinutes: z.number().min(0).optional(),
   paceFeedback: z.enum(["too_fast", "just", "too_slow"]).optional(),
+  category: PlanCategorySchema.optional(),
+  prerequisiteItemId: z.string().optional(),
+  linkedHomeworkId: z.string().optional(),
+  feedback: TaskFeedbackSchema.optional(),
 });
 export type StudyTask = z.infer<typeof StudyTaskSchema>;
 
@@ -173,6 +211,7 @@ export const DayCapacitySchema = z.object({
     sun: z.number().min(0),
   }),
   overrides: z.record(z.string(), z.number().min(0)).default({}),
+  bufferRatio: z.number().min(0).max(1).optional(),
   bufferWeekdays: z
     .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
     .default(["sun"]),

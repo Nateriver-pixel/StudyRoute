@@ -1,0 +1,175 @@
+// src/lib/planner/types.ts
+
+/**
+ * 第1層：絶対優先ティア (CATEGORY_TIER)
+ * 数値が小さいほど高優先
+ */
+export const CATEGORY_TIER = {
+  fixed: 0, // T0: 復習枠(reviewPicker.ts)・手動固定予定
+  homework: 1, // T1: 冬休みの宿題（締切厳守）
+  paired_input: 2, // T2: 宿題の前提インプット（T1と紐付く場合は実行時にT1相当へ昇格）
+  eiken: 3, // T3: 英検対策
+  mock_exam: 4, // T4: 模試対策
+  other: 5, // T5: その他（容量が余った日のみ配置）
+} as const;
+
+export type PlanCategory = keyof typeof CATEGORY_TIER;
+export type TierValue = (typeof CATEGORY_TIER)[PlanCategory];
+
+/**
+ * 第2層：教科ウェイト (SUBJECT_WEIGHT)
+ * 数値が大きいほど高優先
+ */
+export const SUBJECT_WEIGHT: Record<string, number> = {
+  english: 100,
+  math: 100,
+  physics: 70,
+  chemistry: 70,
+  biology: 50,
+  japanese: 40,
+  kobun: 40,
+  kanbun: 40,
+  other: 20,
+};
+
+/**
+ * 確定済みパラメータ・デフォルト定数（冬休み版）
+ */
+export const PLANNER_DEFAULTS = {
+  bufferRatio: 0.15, // バッファ率 15%（上限390分の場合、通常配分の上限は330分）
+  defaultChartMinutesPerPage: 10, // チャート基準時間（5〜15分の真ん中）
+  maxPagesPerChunk: 50, // 1タスクあたりの最大ページ数
+  roundStepMinutes: 5, // 5分単位切り上げ
+  minTaskMinutes: 5, // 最小タスク時間
+  subjectDailyCapRatio: 0.5, // 同日・同教科の上限（日別容量の50%、T1/T2は例外）
+  initialPaceFactor: 1.0, // 教材別補正係数の初期値
+  paceFactorMin: 0.6,
+  paceFactorMax: 1.8,
+  clampedRatioMin: 0.5,
+  clampedRatioMax: 2.0,
+  emaAlpha: 0.3, // EMA更新率 (old * 0.7 + clamped * 0.3)
+} as const;
+
+/**
+ * 診断コード
+ */
+export type DiagnosticCode = "CAPACITY_EXCEEDED" | "DEADLINE_MISSED" | "PAIRING_RELAXED" | "PREREQUISITE_BLOCKED";
+
+export interface PlanDiagnostic {
+  code: DiagnosticCode;
+  message: string;
+  date?: string;
+  itemId?: string;
+  materialId?: string;
+}
+
+/**
+ * タスク評価（◎・○・△・□）
+ */
+export type TaskRating = "double_circle" | "circle" | "triangle" | "square";
+
+export interface TaskFeedback {
+  rating: TaskRating;
+  actualMinutes?: number;
+  commentChips?: string[]; // 定型チップ（「思ったより難しかった」など）
+  freeComment?: string; // 自由入力
+  reviewIntervalDays?: number; // △のときの任意復習間隔（例: 2, 3, 7）
+}
+
+/**
+ * エンジン入力用の正規化前アイテム
+ */
+export interface PlannerInputItem {
+  id: string;
+  materialId: string;
+  sectionId?: string;
+  homeworkId?: string;
+  title: string;
+  subject: string; // english | math | physics | chemistry | biology | japanese | kobun | kanbun | other
+  category: PlanCategory;
+  deadlineDate?: string; // YYYY-MM-DD（未指定は最後）
+  rangeText?: string; // 例: "P.12-30"
+  startUnit?: number;
+  endUnit?: number;
+  completedUnits?: number[]; // 差し引く完了済み整数区間
+  minutesPerUnit?: number; // 未指定時はデフォルト基準
+  estimatedMinutesTotal?: number; // 明示的な合計見積もりがある場合
+  paceFactor?: number; // 教材別補正係数（未指定時は 1.0）
+  prerequisiteItemId?: string; // 前提となるアイテムID（例：国語宿題→富井・早覚え）
+  linkedHomeworkId?: string; // T2がどのT1宿題に紐付くか
+  isPairedInput?: boolean;
+}
+
+/**
+ * Chunker で分割された最小割り当て単位（チャンク）
+ */
+export interface PlanChunk {
+  chunkId: string;
+  itemId: string;
+  materialId: string;
+  sectionId?: string;
+  homeworkId?: string;
+  title: string; // 重複のない一意ラベル（例: "青チャート p.12-30"）
+  subject: string;
+  category: PlanCategory;
+  effectiveTier: TierValue;
+  subjectWeight: number;
+  deadlineDate?: string;
+  startUnit: number;
+  endUnit: number;
+  units: number[];
+  estimatedMinutes: number; // 5分単位切り上げ済み（最低5分）
+  prerequisiteItemId?: string;
+  chunkIndex: number;
+}
+
+/**
+ * 日別容量マップ（1日分）
+ */
+export interface DayCapacitySlot {
+  date: string; // YYYY-MM-DD
+  rawMaxMinutes: number; // 設定上の日別上限（例: 390）
+  bufferMinutes: number; // 天引きバッファ枠（例: 60）
+  fixedMinutes: number; // 天引きT0枠（復習枠・手動固定予定）
+  usableMinutes: number; // 通常配分に使える残り上限（例: 330 - fixedMinutes）
+  assignedMinutes: number; // 配分済み合計
+  subjectMinutes: Record<string, number>; // 教科別の配分済み分数
+}
+
+/**
+ * 確定割り当て済みタスク
+ */
+export interface AllocatedTask {
+  chunkId: string;
+  itemId: string;
+  materialId: string;
+  sectionId?: string;
+  homeworkId?: string;
+  date: string;
+  title: string;
+  subject: string;
+  category: PlanCategory;
+  effectiveTier: TierValue;
+  estimatedMinutes: number;
+  orderInDay: number;
+  isRelaxedPairing?: boolean; // デッドロック解除弁でロック緩和された場合 true
+}
+
+/**
+ * 溢れた未配置チャンク
+ */
+export interface UnscheduledChunk {
+  chunk: PlanChunk;
+  reason: DiagnosticCode;
+  message: string;
+}
+
+/**
+ * 決定論的配分エンジンの最終出力
+ */
+export interface AllocateScheduleOutput {
+  tasks: AllocatedTask[];
+  unscheduled: UnscheduledChunk[];
+  diagnostics: PlanDiagnostic[];
+  capacitySummary: Record<string, DayCapacitySlot>;
+}

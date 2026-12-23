@@ -1,0 +1,228 @@
+// src/lib/planner/planAllocator.ts
+import { buildPlanChunks } from "./chunker";
+import { buildCapacityMap, canFitCapacity, canFitSubjectCap, consumeCapacity, sortPlanChunks } from "./priorityAndCapacity";
+import { PLANNER_DEFAULTS, type AllocatedTask, type AllocateScheduleOutput, type DayCapacitySlot, type PlanChunk, type PlanDiagnostic, type PlannerInputItem, type UnscheduledChunk } from "./types";
+
+export interface AllocateScheduleInput {
+  items: PlannerInputItem[];
+  dates: string[]; // 対象日付リスト（昇順、例: ["2026-12-24", ..., "2027-01-07"]）
+  getRawMaxMinutes: (date: string) => number;
+  fixedMinutesByDate?: Record<string, number>;
+  bufferRatio?: number;
+  completedItemIds?: string[]; // すでに完了している前提アイテムID
+}
+
+/**
+ * 決定論的TS配分エンジン（メイン純粋関数）
+ * 1. Normalize & Chunk (buildPlanChunks)
+ * 2. Capacity Map (buildCapacityMap: 15%バッファ & T0天引き)
+ * 3. Canonical Sort (sortPlanChunks)
+ * 4. Deterministic Allocation (依存ゲート・科目分散キャップ・締切デッドロック解除弁)
+ * 5. Reconcile & Diagnostics (unscheduled / diagnostics の返却)
+ */
+export function allocateSchedule(input: AllocateScheduleInput): AllocateScheduleOutput {
+  const { items, dates, getRawMaxMinutes, fixedMinutesByDate = {}, bufferRatio = PLANNER_DEFAULTS.bufferRatio, completedItemIds = [] } = input;
+
+  // 日付を昇順に正規化
+  const sortedDates = [...dates].sort((a, b) => a.localeCompare(b));
+
+  // 1. 正規化・チャンク分割
+  const rawChunks = buildPlanChunks(items);
+
+  // 2. 容量確定（バッファ15%・T0天引き）
+  const capacityMap: Record<string, DayCapacitySlot> = buildCapacityMap({
+    dates: sortedDates,
+    getRawMaxMinutes,
+    fixedMinutesByDate,
+    bufferRatio,
+  });
+
+  // 3. 完全タイブレーク順でソート
+  const sortedChunks = sortPlanChunks(rawChunks);
+
+  // 割り当て済みチャンクの追跡用
+  const tasks: AllocatedTask[] = [];
+  const unscheduled: UnscheduledChunk[] = [];
+  const diagnostics: PlanDiagnostic[] = [];
+
+  // 前提アイテム（prerequisiteItemId）がいつ配置されたかを記録するマップ
+  // key: itemId -> 最も早い配置日 (YYYY-MM-DD)
+  const itemFirstScheduledDate = new Map<string, string>();
+  const completedItemSet = new Set(completedItemIds);
+  const dayOrderCounter = new Map<string, number>();
+
+  const nextOrder = (date: string): number => {
+    const cur = dayOrderCounter.get(date) ?? 0;
+    dayOrderCounter.set(date, cur + 1);
+    return cur;
+  };
+
+  /**
+   * 依存ゲート判定（same_day_ok）
+   * 前提アイテムが未指定、すでに完了済み、または対象日以前に配置済みなら true
+   */
+  const isPrerequisiteSatisfied = (chunk: PlanChunk, targetDate: string): boolean => {
+    const prereqId = chunk.prerequisiteItemId;
+    if (!prereqId) return true;
+    if (completedItemSet.has(prereqId)) return true;
+
+    const prereqDate = itemFirstScheduledDate.get(prereqId);
+    if (!prereqDate) return false;
+    return prereqDate <= targetDate;
+  };
+
+  /**
+   * 候補日のうち最初に配置できる日を探す
+   */
+  const findBestDate = (chunk: PlanChunk, candidateDates: string[], options: { ignorePrerequisite: boolean; ignoreSubjectCap: boolean }): string | null => {
+    for (const date of candidateDates) {
+      const slot = capacityMap[date];
+      if (!slot) continue;
+
+      if (!canFitCapacity(slot, chunk.estimatedMinutes)) continue;
+      if (!options.ignorePrerequisite && !isPrerequisiteSatisfied(chunk, date)) {
+        continue;
+      }
+      if (!options.ignoreSubjectCap && !canFitSubjectCap(slot, chunk)) {
+        continue;
+      }
+
+      return date;
+    }
+    return null;
+  };
+
+  // 4. 割り当てループ
+  const deferredForRetry: PlanChunk[] = [];
+
+  const placeChunk = (chunk: PlanChunk, date: string, isRelaxedPairing: boolean) => {
+    const slot = capacityMap[date];
+    consumeCapacity(slot, chunk);
+
+    const prevFirst = itemFirstScheduledDate.get(chunk.itemId);
+    if (!prevFirst || date < prevFirst) {
+      itemFirstScheduledDate.set(chunk.itemId, date);
+    }
+
+    tasks.push({
+      chunkId: chunk.chunkId,
+      itemId: chunk.itemId,
+      materialId: chunk.materialId,
+      sectionId: chunk.sectionId,
+      homeworkId: chunk.homeworkId,
+      date,
+      title: chunk.title,
+      subject: chunk.subject,
+      category: chunk.category,
+      effectiveTier: chunk.effectiveTier,
+      estimatedMinutes: chunk.estimatedMinutes,
+      orderInDay: nextOrder(date),
+      isRelaxedPairing: isRelaxedPairing || undefined,
+    });
+  };
+
+  // 第1パス：締切内・依存ゲート遵守・科目分散キャップ遵守で配置
+  for (const chunk of sortedChunks) {
+    const deadlineDates = chunk.deadlineDate ? sortedDates.filter((d) => d <= chunk.deadlineDate!) : sortedDates;
+
+    const chosenDate = findBestDate(chunk, deadlineDates, {
+      ignorePrerequisite: false,
+      ignoreSubjectCap: false,
+    });
+
+    if (chosenDate) {
+      placeChunk(chunk, chosenDate, false);
+    } else {
+      deferredForRetry.push(chunk);
+    }
+  }
+
+  // 第2パス：保留分を緩和して再試行
+  // 優先順: ① 科目分散キャップのみ緩和 → ② 締切デッドロック時は依存ゲートも緩和（解除弁） → ③ 締切後でも空きがあれば配置して DEADLINE_MISSED 記録
+  for (const chunk of deferredForRetry) {
+    const deadlineDates = chunk.deadlineDate ? sortedDates.filter((d) => d <= chunk.deadlineDate!) : sortedDates;
+
+    // ① 科目分散キャップのみ緩和（依存ゲートは維持）
+    const dateIgnoreCap = findBestDate(chunk, deadlineDates, {
+      ignorePrerequisite: false,
+      ignoreSubjectCap: true,
+    });
+    if (dateIgnoreCap) {
+      placeChunk(chunk, dateIgnoreCap, false);
+      continue;
+    }
+
+    // ② 締切内に空きはあるが依存ゲートでブロックされている場合 → 解除弁を発動
+    if (chunk.prerequisiteItemId) {
+      const dateRelaxed = findBestDate(chunk, deadlineDates, {
+        ignorePrerequisite: true,
+        ignoreSubjectCap: true,
+      });
+      if (dateRelaxed) {
+        placeChunk(chunk, dateRelaxed, true);
+        diagnostics.push({
+          code: "PREREQUISITE_BLOCKED",
+          message: `「${chunk.title}」は前提インプットの配置が間に合わなかったため、依存ロックを緩和して配置しました。`,
+          date: dateRelaxed,
+          itemId: chunk.itemId,
+          materialId: chunk.materialId,
+        });
+        diagnostics.push({
+          code: "PAIRING_RELAXED",
+          message: `「${chunk.title}」のペア配置ロックを締切遵守のため解除しました（${dateRelaxed}）。`,
+          date: dateRelaxed,
+          itemId: chunk.itemId,
+          materialId: chunk.materialId,
+        });
+        continue;
+      }
+    }
+
+    // ③ 締切を過ぎてでも期間内に空きがあれば配置（DEADLINE_MISSED を記録）
+    if (chunk.deadlineDate) {
+      const anyDate = findBestDate(chunk, sortedDates, {
+        ignorePrerequisite: true,
+        ignoreSubjectCap: true,
+      });
+      if (anyDate) {
+        placeChunk(chunk, anyDate, Boolean(chunk.prerequisiteItemId));
+        diagnostics.push({
+          code: "DEADLINE_MISSED",
+          message: `「${chunk.title}」は締切（${chunk.deadlineDate}）に間に合わず、${anyDate} に配置されました。`,
+          date: anyDate,
+          itemId: chunk.itemId,
+          materialId: chunk.materialId,
+        });
+        continue;
+      }
+    }
+
+    // ④ どこにも入らない場合は黙って捨てず unscheduled へ
+    const message = `「${chunk.title}」（${chunk.estimatedMinutes}分）は対象期間の容量上限を超えたため配置できませんでした。`;
+    unscheduled.push({
+      chunk,
+      reason: "CAPACITY_EXCEEDED",
+      message,
+    });
+    diagnostics.push({
+      code: "CAPACITY_EXCEEDED",
+      message,
+      itemId: chunk.itemId,
+      materialId: chunk.materialId,
+    });
+  }
+
+  // 5. 最終出力を日付昇順 → 同日オーダー順に整列
+  tasks.sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    if (dateCmp !== 0) return dateCmp;
+    return a.orderInDay - b.orderInDay;
+  });
+
+  return {
+    tasks,
+    unscheduled,
+    diagnostics,
+    capacitySummary: capacityMap,
+  };
+}
