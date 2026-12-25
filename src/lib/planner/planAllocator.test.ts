@@ -1,3 +1,4 @@
+// src/lib/planner/planAllocator.test.ts
 import { describe, expect, it } from "vitest";
 import { buildPlanChunks, sanitizeTitle, updatePaceFactor } from "./chunker";
 import { allocateSchedule } from "./planAllocator";
@@ -40,7 +41,7 @@ describe("planAllocator deterministic tests", () => {
     expect(slot.assignedMinutes).toBe(totalAssigned);
   });
 
-  it("120ページの教材が50ページ以下（50p / 50p / 20p）に分割され、各チャンクの estimatedMinutes が5の倍数かつ5分以上であること", () => {
+  it("120ページの教材が50ページ以下（40p / 40p / 40p）に均等分割され、各チャンクの estimatedMinutes が5の倍数かつ5分以上であること", () => {
     const items: PlannerInputItem[] = [
       {
         id: "mat-120",
@@ -120,7 +121,7 @@ describe("planAllocator deterministic tests", () => {
           title: "富井の古文",
           subject: "kobun",
           category: "paired_input",
-          estimatedMinutesTotal: 120, // 1日目の容量(80分)には入らない
+          estimatedMinutesTotal: 120, // 1日目の容量(85分)には入らない
         },
         {
           id: "jp-hw",
@@ -179,5 +180,62 @@ describe("planAllocator deterministic tests", () => {
 
     // 下限クランプ: old=0.6, rawRatio=0.01 -> clampedRatio=0.5 -> 0.6*0.7 + 0.5*0.3 = 0.57 -> 0.6
     expect(updatePaceFactor(0.6, 100, 1)).toBe(0.6);
+  });
+
+  it("容量に余裕があるとき、宿題が最終日（締切当日）に残らないこと", () => {
+    const dates = ["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "hw-early",
+          materialId: "hw-book",
+          title: "冬休み宿題",
+          subject: "math",
+          category: "homework",
+          estimatedMinutesTotal: 180,
+          deadlineDate: "2026-12-31",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 390,
+      bufferRatio: 0.15,
+    });
+
+    const hwTasks = result.tasks.filter((t) => t.itemId === "hw-early");
+    expect(hwTasks.length).toBeGreaterThan(0);
+    expect(hwTasks.every((t) => t.date < "2026-12-31")).toBe(true);
+  });
+
+  it("同日にある paired_input が、チャンク数超過分も含めて homework より前に並ぶこと", () => {
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "tomii",
+          materialId: "tomii-mat",
+          title: "富井の古典文法",
+          subject: "kobun",
+          category: "paired_input",
+          linkedHomeworkId: "ennsyu",
+          estimatedMinutesTotal: 120,
+          deadlineDate: "2026-12-25",
+        },
+        {
+          id: "ennsyu",
+          materialId: "ennsyu-mat",
+          title: "古典文法 演習ノート",
+          subject: "japanese",
+          category: "homework",
+          estimatedMinutesTotal: 60,
+          deadlineDate: "2026-12-25",
+        },
+      ],
+      dates: ["2026-12-25"],
+      getRawMaxMinutes: () => 390,
+      bufferRatio: 0.15,
+    });
+
+    const hw = result.tasks.find((t) => t.itemId === "ennsyu")!;
+    const inputs = result.tasks.filter((t) => t.itemId === "tomii");
+    expect(inputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
   });
 });

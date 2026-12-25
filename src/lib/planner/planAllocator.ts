@@ -1,7 +1,18 @@
 // src/lib/planner/planAllocator.ts
 import { buildPlanChunks } from "./chunker";
+import { evaluateSchedule } from "./evaluator";
 import { buildCapacityMap, canFitCapacity, canFitSubjectCap, comparePlanChunks, consumeCapacity, sortPlanChunks } from "./priorityAndCapacity";
-import { PLANNER_DEFAULTS, type AllocatedTask, type AllocateScheduleOutput, type DayCapacitySlot, type PlanChunk, type PlanDiagnostic, type PlannerInputItem, type UnscheduledChunk } from "./types";
+import {
+  CATEGORY_TIER,
+  PLANNER_DEFAULTS,
+  type AllocatedTask,
+  type AllocateScheduleOutput,
+  type DayCapacitySlot,
+  type PlanChunk,
+  type PlanDiagnostic,
+  type PlannerInputItem,
+  type UnscheduledChunk,
+} from "./types";
 
 export interface AllocateScheduleInput {
   items: PlannerInputItem[];
@@ -14,14 +25,13 @@ export interface AllocateScheduleInput {
 
 /** 締切内に収めるために許容する1日あたりの最大オーバー時間（分） */
 const MAX_DEADLINE_OVERFLOW_MINUTES = 60;
+/** 宿題の早期完了目標（締切の何日前までか） */
+const HOMEWORK_EARLY_FINISH_DAYS = 2;
+/** 局所改善ループの最大反復回数 */
+const MAX_IMPROVEMENT_ITERATIONS = 50;
 
 /**
- * 決定論的TS配分エンジン（均等配分＋日付昇順再割り当て版）
- * 1. 優先順位は priorityAndCapacity.ts の Canonical Comparator に従う
- * 2. 教材ごとに期間全体の目標コマ数/日を事前計算し、特定の日への偏りを防ぐ
- * 3. paired_input は紐づく homework チャンク数分だけ同日ペア対象とし、残りは category / effectiveTier を変えず通常配置する
- * 4. 締切ありのタスクは締切日以降へはみ出さず、収まらない場合は unscheduled ＋ 警告を返す
- * 5. 配置完了後、同一 materialId のチャンクを日付昇順で当てはめ直して逆転を防止する
+ * 決定論的TS配分エンジン（宿題前倒し＋ペア保護＋評価関数改善ループ版）
  */
 export function allocateSchedule(input: AllocateScheduleInput): AllocateScheduleOutput {
   const { items, dates, getRawMaxMinutes, fixedMinutesByDate = {}, bufferRatio = PLANNER_DEFAULTS.bufferRatio, completedItemIds = [] } = input;
@@ -56,6 +66,14 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     if (a.startUnit !== b.startUnit) return a.startUnit - b.startUnit;
     return a.chunkIndex - b.chunkIndex;
   };
+
+  // itemId -> deadlineDate
+  const deadlineByItemId = new Map<string, string>();
+  for (const item of items) {
+    if (item.deadlineDate) {
+      deadlineByItemId.set(item.id, item.deadlineDate);
+    }
+  }
 
   // paired_input の itemId -> 紐づく homeworkId (または itemId)
   const linkedHomeworkByItemId = new Map<string, string>();
@@ -117,6 +135,15 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     list.sort(compareByUnitAsc);
   }
 
+  // 宿題および紐づく paired_input の目標ウィンドウ（最大2日前倒し）
+  const getEarlyWindowDates = (deadlineDate: string | undefined, isHomeworkOrPaired: boolean): string[] => {
+    const fullWindow = deadlineDate ? sortedDates.filter((d) => d <= deadlineDate) : sortedDates;
+    if (isHomeworkOrPaired && deadlineDate && fullWindow.length > HOMEWORK_EARLY_FINISH_DAYS) {
+      return fullWindow.slice(0, fullWindow.length - HOMEWORK_EARLY_FINISH_DAYS);
+    }
+    return fullWindow;
+  };
+
   // 教材ごとの日別「目標コマ数」マップを事前計算（均等配分）
   const targetCountByMaterialDate = new Map<string, number>();
   const baseCapByMaterialId = new Map<string, number>();
@@ -125,8 +152,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       .map((c) => c.deadlineDate)
       .filter((d): d is string => Boolean(d))
       .sort();
-    const effectiveEnd = deadlines.length > 0 ? deadlines[deadlines.length - 1] : sortedDates[sortedDates.length - 1];
-    const windowDates = sortedDates.filter((d) => d <= effectiveEnd);
+    const effectiveEnd = deadlines.length > 0 ? deadlines[deadlines.length - 1] : undefined;
+    const isHomeworkOrPaired = list.some((c) => c.category === "homework" || c.category === "paired_input");
+    const windowDates = getEarlyWindowDates(effectiveEnd, isHomeworkOrPaired);
     const dayCount = windowDates.length;
     if (dayCount === 0) {
       baseCapByMaterialId.set(matId, PLANNER_DEFAULTS.maxSameMaterialChunksPerDay);
@@ -186,6 +214,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   const completedItemSet = new Set(completedItemIds);
   const dayOrderCounter = new Map<string, number>();
   const usedMaterialCountByDate = new Map<string, number>();
+  const pairedLockedChunkIds = new Set<string>();
 
   const getMaterialCountOnDate = (date: string, materialId: string): number => {
     return usedMaterialCountByDate.get(`${date}__${materialId}`) ?? 0;
@@ -215,15 +244,15 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     return prereqDate <= targetDate;
   };
 
-  const getCandidateDatesForChunk = (chunk: PlanChunk): string[] => {
+  const getCandidateDatesForChunk = (chunk: PlanChunk, preferEarlyFinish: boolean): string[] => {
+    const isHwOrPaired = chunk.category === "homework" || chunk.category === "paired_input";
+    if (preferEarlyFinish) {
+      return getEarlyWindowDates(chunk.deadlineDate, isHwOrPaired);
+    }
     return chunk.deadlineDate ? sortedDates.filter((d) => d <= chunk.deadlineDate!) : sortedDates;
   };
 
-  // 均等化優先で候補日を並べ替え：
-  // 1. 目標コマ数未満の日を優先
-  // 2. 同一教材の配置済みコマ数が少ない日を優先
-  // 3. 当日の合計負荷が軽い日を優先
-  // 4. 日付昇順
+  // 均等化優先で候補日を並べ替え
   const sortDatesBalanced = (candidateDates: string[], materialId: string): string[] => {
     return [...candidateDates].sort((a, b) => {
       const countA = getMaterialCountOnDate(a, materialId);
@@ -256,13 +285,21 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       const slot = capacityMap[date];
       if (!slot) continue;
       if (overflow > 0) {
-        if (slot.assignedMinutes + chunk.estimatedMinutes > slot.usableMinutes + overflow) continue;
+        if (slot.assignedMinutes + chunk.estimatedMinutes > slot.usableMinutes + overflow) {
+          continue;
+        }
       } else {
         if (!canFitCapacity(slot, chunk.estimatedMinutes)) continue;
       }
-      if (!options.ignoreMaterialCap && !canFitMaterialCap(date, chunk)) continue;
-      if (!options.ignorePrerequisite && !isPrerequisiteSatisfied(chunk, date)) continue;
-      if (!options.ignoreSubjectCap && !canFitSubjectCap(slot, chunk)) continue;
+      if (!options.ignoreMaterialCap && !canFitMaterialCap(date, chunk)) {
+        continue;
+      }
+      if (!options.ignorePrerequisite && !isPrerequisiteSatisfied(chunk, date)) {
+        continue;
+      }
+      if (!options.ignoreSubjectCap && !canFitSubjectCap(slot, chunk)) {
+        continue;
+      }
       return date;
     }
     return null;
@@ -283,12 +320,16 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       const slot = capacityMap[date];
       if (!slot) continue;
       if (overflow > 0) {
-        if (slot.assignedMinutes + combinedMinutes > slot.usableMinutes + overflow) continue;
+        if (slot.assignedMinutes + combinedMinutes > slot.usableMinutes + overflow) {
+          continue;
+        }
       } else {
         if (!canFitCapacity(slot, combinedMinutes)) continue;
       }
       if (!options.ignoreMaterialCap) {
-        if (!canFitMaterialCap(date, pairedChunk) || !canFitMaterialCap(date, hwChunk)) continue;
+        if (!canFitMaterialCap(date, pairedChunk) || !canFitMaterialCap(date, hwChunk)) {
+          continue;
+        }
       }
       return date;
     }
@@ -327,7 +368,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
 
   const deferredForRetry: PlanChunk[] = [];
 
-  // 第1パス：Canonical Comparator 順＆均等化優先で配置
+  // 第1パス：Canonical Comparator 順＆均等化優先で配置（宿題は締切2日前までを目標）
   for (const chunk of sortedChunks) {
     if (placedChunkIds.has(chunk.chunkId)) continue;
 
@@ -336,8 +377,8 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       if (linkedHw) {
         const pairDeadline =
           chunk.deadlineDate && linkedHw.deadlineDate ? (chunk.deadlineDate < linkedHw.deadlineDate ? chunk.deadlineDate : linkedHw.deadlineDate) : (chunk.deadlineDate ?? linkedHw.deadlineDate);
-        const deadlineDates = pairDeadline ? sortedDates.filter((d) => d <= pairDeadline) : sortedDates;
-        const orderedDates = sortDatesBalanced(deadlineDates, chunk.materialId);
+        const earlyDates = getEarlyWindowDates(pairDeadline, true);
+        const orderedDates = sortDatesBalanced(earlyDates, chunk.materialId);
 
         const pairDate = findBestPairDate(chunk, linkedHw, orderedDates, {
           ignoreMaterialCap: false,
@@ -346,6 +387,8 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
         if (pairDate) {
           placeChunk(chunk, pairDate, false);
           placeChunk(linkedHw, pairDate, false);
+          pairedLockedChunkIds.add(chunk.chunkId);
+          pairedLockedChunkIds.add(linkedHw.chunkId);
         } else {
           deferredForRetry.push(chunk);
         }
@@ -358,8 +401,8 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       continue;
     }
 
-    const deadlineDates = getCandidateDatesForChunk(chunk);
-    const orderedDates = sortDatesBalanced(deadlineDates, chunk.materialId);
+    const earlyDates = getCandidateDatesForChunk(chunk, true);
+    const orderedDates = sortDatesBalanced(earlyDates, chunk.materialId);
     const chosenDate = findBestDate(chunk, orderedDates, {
       ignorePrerequisite: false,
       ignoreSubjectCap: false,
@@ -373,8 +416,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     }
   }
 
-  // 第2パス：保留分を段階緩和して締切内に均等配置（締切日以降にはみ出さない）
+  // 第2パス：保留分を段階緩和して配置（最初は早期ウィンドウ、無理なら締切当日まで解放）
   deferredForRetry.sort(comparePlanChunks);
+  const splitPairChunkIds = new Set<string>();
 
   for (const chunk of deferredForRetry) {
     if (placedChunkIds.has(chunk.chunkId)) continue;
@@ -384,18 +428,24 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       if (linkedHw) {
         const pairDeadline =
           chunk.deadlineDate && linkedHw.deadlineDate ? (chunk.deadlineDate < linkedHw.deadlineDate ? chunk.deadlineDate : linkedHw.deadlineDate) : (chunk.deadlineDate ?? linkedHw.deadlineDate);
-        const deadlineDates = pairDeadline ? sortedDates.filter((d) => d <= pairDeadline) : sortedDates;
-        const orderedDates = sortDatesBalanced(deadlineDates, chunk.materialId);
+        const earlyDates = sortDatesBalanced(getEarlyWindowDates(pairDeadline, true), chunk.materialId);
+        const fullDates = sortDatesBalanced(pairDeadline ? sortedDates.filter((d) => d <= pairDeadline) : sortedDates, chunk.materialId);
 
         const pairDate =
-          findBestPairDate(chunk, linkedHw, orderedDates, {
+          findBestPairDate(chunk, linkedHw, earlyDates, {
             ignoreMaterialCap: false,
           }) ??
-          findBestPairDate(chunk, linkedHw, orderedDates, {
+          findBestPairDate(chunk, linkedHw, earlyDates, {
+            ignoreMaterialCap: true,
+          }) ??
+          findBestPairDate(chunk, linkedHw, fullDates, {
+            ignoreMaterialCap: false,
+          }) ??
+          findBestPairDate(chunk, linkedHw, fullDates, {
             ignoreMaterialCap: true,
           }) ??
           (pairDeadline
-            ? findBestPairDate(chunk, linkedHw, orderedDates, {
+            ? findBestPairDate(chunk, linkedHw, fullDates, {
                 ignoreMaterialCap: true,
                 overflowMinutes: MAX_DEADLINE_OVERFLOW_MINUTES,
               })
@@ -406,6 +456,8 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
           const overMinutes = slot.assignedMinutes + chunk.estimatedMinutes + linkedHw.estimatedMinutes - slot.usableMinutes;
           placeChunk(chunk, pairDate, false);
           placeChunk(linkedHw, pairDate, false);
+          pairedLockedChunkIds.add(chunk.chunkId);
+          pairedLockedChunkIds.add(linkedHw.chunkId);
           if (overMinutes > 0) {
             diagnostics.push({
               code: "CAPACITY_EXCEEDED",
@@ -418,6 +470,8 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
           continue;
         }
 
+        splitPairChunkIds.add(chunk.chunkId);
+        splitPairChunkIds.add(linkedHw.chunkId);
         diagnostics.push({
           code: "PAIRING_RELAXED",
           message: `「${chunk.title}」と「${linkedHw.title}」の同日ペア配置が容量・締切制約により困難だったため、分割配置を許可しました。`,
@@ -427,36 +481,47 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       }
     }
 
-    const deadlineDates = getCandidateDatesForChunk(chunk);
-    const orderedDates = sortDatesBalanced(deadlineDates, chunk.materialId);
+    const earlyDates = sortDatesBalanced(getCandidateDatesForChunk(chunk, true), chunk.materialId);
+    const fullDates = sortDatesBalanced(getCandidateDatesForChunk(chunk, false), chunk.materialId);
     const allowOverflow = Boolean(chunk.deadlineDate);
+    const isSplitPair = splitPairChunkIds.has(chunk.chunkId);
 
-    // 1. 通常容量（目標上限 → 科目上限緩和 → 同一教材上限緩和）
+    // 1. 通常容量（まず早期ウィンドウ、次に締切当日までのフルウィンドウ）
     const singleDate =
-      findBestDate(chunk, orderedDates, {
+      findBestDate(chunk, earlyDates, {
         ignorePrerequisite: false,
         ignoreSubjectCap: false,
         ignoreMaterialCap: false,
       }) ??
-      findBestDate(chunk, orderedDates, {
+      findBestDate(chunk, earlyDates, {
         ignorePrerequisite: false,
         ignoreSubjectCap: true,
         ignoreMaterialCap: false,
       }) ??
-      findBestDate(chunk, orderedDates, {
+      findBestDate(chunk, fullDates, {
+        ignorePrerequisite: false,
+        ignoreSubjectCap: false,
+        ignoreMaterialCap: false,
+      }) ??
+      findBestDate(chunk, fullDates, {
+        ignorePrerequisite: false,
+        ignoreSubjectCap: true,
+        ignoreMaterialCap: false,
+      }) ??
+      findBestDate(chunk, fullDates, {
         ignorePrerequisite: false,
         ignoreSubjectCap: true,
         ignoreMaterialCap: true,
       });
 
     if (singleDate) {
-      placeChunk(chunk, singleDate, false);
+      placeChunk(chunk, singleDate, isSplitPair);
       continue;
     }
 
     // 2. 締切ありのタスク限定：最も負荷の軽い日に +60分 まで緩和
     if (allowOverflow) {
-      const overflowDate = findBestDate(chunk, orderedDates, {
+      const overflowDate = findBestDate(chunk, fullDates, {
         ignorePrerequisite: false,
         ignoreSubjectCap: true,
         ignoreMaterialCap: true,
@@ -465,7 +530,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       if (overflowDate) {
         const slot = capacityMap[overflowDate];
         const overMinutes = slot.assignedMinutes + chunk.estimatedMinutes - slot.usableMinutes;
-        placeChunk(chunk, overflowDate, false);
+        placeChunk(chunk, overflowDate, isSplitPair);
         diagnostics.push({
           code: "CAPACITY_EXCEEDED",
           message: `締切遵守のため、${overflowDate} に通常容量を ${Math.max(1, overMinutes)}分 超えて配置しました（${chunk.title}）。`,
@@ -479,7 +544,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
 
     // 3. 依存ゲートでブロックされている場合のみ解除（締切日は厳守）
     if (chunk.prerequisiteItemId) {
-      const dateRelaxed = findBestDate(chunk, orderedDates, {
+      const dateRelaxed = findBestDate(chunk, fullDates, {
         ignorePrerequisite: true,
         ignoreSubjectCap: true,
         ignoreMaterialCap: true,
@@ -522,9 +587,26 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     });
   }
 
-  // 配置後、同一 materialId ごとに「日付昇順」と「startUnit 昇順」を対応付け直して日付逆転を防止
+  // capacitySummary の再集計ヘルパー
+  const recalculateCapacity = () => {
+    for (const date of sortedDates) {
+      const slot = capacityMap[date];
+      if (!slot) continue;
+      slot.assignedMinutes = 0;
+      slot.subjectMinutes = {};
+    }
+    for (const task of tasks) {
+      const slot = capacityMap[task.date];
+      if (!slot) continue;
+      slot.assignedMinutes += task.estimatedMinutes;
+      slot.subjectMinutes[task.subject] = (slot.subjectMinutes[task.subject] ?? 0) + task.estimatedMinutes;
+    }
+  };
+
+  // ペアロックされていない同一 materialId のみ「日付昇順」と「startUnit 昇順」を対応付け直して逆転を防止
   const tasksByMaterialId = new Map<string, AllocatedTask[]>();
   for (const task of tasks) {
+    if (pairedLockedChunkIds.has(task.chunkId)) continue;
     const list = tasksByMaterialId.get(task.materialId) ?? [];
     list.push(task);
     tasksByMaterialId.set(task.materialId, list);
@@ -545,24 +627,71 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     }
   }
 
-  // 再割り当て後の日付で capacitySummary を正確に再集計
-  for (const date of sortedDates) {
-    const slot = capacityMap[date];
-    if (!slot) continue;
-    slot.assignedMinutes = 0;
-    slot.subjectMinutes = {};
-  }
-  for (const task of tasks) {
-    const slot = capacityMap[task.date];
-    if (!slot) continue;
-    slot.assignedMinutes += task.estimatedMinutes;
-    slot.subjectMinutes[task.subject] = (slot.subjectMinutes[task.subject] ?? 0) + task.estimatedMinutes;
+  recalculateCapacity();
+
+  // 軽い改善ループ：ペア非ロック・非固定のタスクを1件ずつ動かして評価スコアが下がるなら採用
+  let currentScore = evaluateSchedule({
+    tasks,
+    unscheduled,
+    capacitySummary: capacityMap,
+    sortedDates,
+    linkedHomeworkByItemId,
+    deadlineByItemId,
+    homeworkEarlyFinishDays: HOMEWORK_EARLY_FINISH_DAYS,
+  }).total;
+
+  for (let iter = 0; iter < MAX_IMPROVEMENT_ITERATIONS; iter++) {
+    let bestMove: { task: AllocatedTask; toDate: string; score: number } | null = null;
+
+    for (const task of tasks) {
+      if (task.effectiveTier === CATEGORY_TIER.fixed || pairedLockedChunkIds.has(task.chunkId)) {
+        continue;
+      }
+      const chunk = chunkById.get(task.chunkId);
+      if (!chunk || chunk.prerequisiteItemId) continue;
+
+      const fromDate = task.date;
+      const deadline = chunk.deadlineDate;
+
+      for (const toDate of sortedDates) {
+        if (toDate === fromDate) continue;
+        if (deadline && toDate > deadline) continue;
+
+        const targetSlot = capacityMap[toDate];
+        if (!targetSlot || targetSlot.assignedMinutes + task.estimatedMinutes > targetSlot.usableMinutes) {
+          continue;
+        }
+
+        task.date = toDate;
+        recalculateCapacity();
+        const nextScore = evaluateSchedule({
+          tasks,
+          unscheduled,
+          capacitySummary: capacityMap,
+          sortedDates,
+          linkedHomeworkByItemId,
+          deadlineByItemId,
+          homeworkEarlyFinishDays: HOMEWORK_EARLY_FINISH_DAYS,
+        }).total;
+        task.date = fromDate;
+
+        if (nextScore < currentScore && (!bestMove || nextScore < bestMove.score)) {
+          bestMove = { task, toDate, score: nextScore };
+        }
+      }
+    }
+
+    recalculateCapacity();
+    if (!bestMove) break;
+
+    bestMove.task.date = bestMove.toDate;
+    currentScore = bestMove.score;
+    recalculateCapacity();
   }
 
-  // 最終ソート：日付昇順 → 同日内は active paired_input を homework より前 → 同一教材は startUnit 昇順
+  // 最終ソート：日付昇順 → 同日内は紐づく paired_input を homework より前 → 同一教材は startUnit 昇順
   const isPairedBeforeHomework = (a: AllocatedTask, b: AllocatedTask): boolean => {
     if (a.category !== "paired_input" || b.category !== "homework") return false;
-    if (unpairedChunkIds.has(a.chunkId)) return false;
     const linkedHwId = linkedHomeworkByItemId.get(a.itemId);
     if (!linkedHwId) return false;
     return linkedHwId === b.homeworkId || linkedHwId === b.itemId;
