@@ -131,8 +131,18 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   const sortedChunks = sortPlanChunks(rawChunks);
 
   const chunkById = new Map<string, PlanChunk>();
+  const chunksBySeqGroup = new Map<string, PlanChunk[]>();
   for (const c of sortedChunks) {
     chunkById.set(c.chunkId, c);
+    if (c.effectiveTier !== CATEGORY_TIER.fixed) {
+      const seqKey = getSequenceGroupKey(c);
+      const list = chunksBySeqGroup.get(seqKey) ?? [];
+      list.push(c);
+      chunksBySeqGroup.set(seqKey, list);
+    }
+  }
+  for (const list of chunksBySeqGroup.values()) {
+    list.sort(compareByUnitAsc);
   }
 
   // materialId ごとの全チャンク（startUnit 昇順）
@@ -282,21 +292,223 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     });
   };
 
+  // capacitySummary の再集計ヘルパー
+  const recalculateCapacity = () => {
+    for (const date of sortedDates) {
+      const slot = capacityMap[date];
+      if (!slot) continue;
+      slot.assignedMinutes = 0;
+      slot.subjectMinutes = {};
+    }
+    for (const task of tasks) {
+      const slot = capacityMap[task.date];
+      if (!slot) continue;
+      slot.assignedMinutes += task.estimatedMinutes;
+      slot.subjectMinutes[task.subject] = (slot.subjectMinutes[task.subject] ?? 0) + task.estimatedMinutes;
+    }
+  };
+
+  // itemFirstScheduledDate の再集計ヘルパー（シーケンス正規化後の整合性維持）
+  const recalculateItemFirstScheduledDates = () => {
+    itemFirstScheduledDate.clear();
+    for (const task of tasks) {
+      const prevFirst = itemFirstScheduledDate.get(task.itemId);
+      if (!prevFirst || task.date < prevFirst) {
+        itemFirstScheduledDate.set(task.itemId, task.date);
+      }
+    }
+  };
+
   // 後続の軽い端数チャンクが先行チャンクより前の日に配置される場合、
-  // 後の順序正規化で先行チャンクがその日へシフトしても容量超過しないよう必要分数を算出する
+  // 順序正規化で先行チャンクがその日へシフトしても容量超過しないよう必要分数を算出する
+  // （配置済みの先行チャンクだけでなく、未配置の先行チャンクも参照する）
   const getRequiredMinutesForSequenceOnDate = (chunk: PlanChunk, targetDate: string): number => {
     if (chunk.effectiveTier === CATEGORY_TIER.fixed) return chunk.estimatedMinutes;
     const groupKey = getSequenceGroupKey(chunk);
-    let required = chunk.estimatedMinutes;
+    const groupChunks = chunksBySeqGroup.get(groupKey);
+    if (!groupChunks || groupChunks.length <= 1) return chunk.estimatedMinutes;
+
+    const placedDateByChunkId = new Map<string, string>();
     for (const t of tasks) {
-      if (t.date <= targetDate) continue;
-      const placedChunk = chunkById.get(t.chunkId);
-      if (!placedChunk || getSequenceGroupKey(placedChunk) !== groupKey) continue;
-      if (compareByUnitAsc(placedChunk, chunk) < 0 && placedChunk.estimatedMinutes > required) {
-        required = placedChunk.estimatedMinutes;
+      const c = chunkById.get(t.chunkId);
+      if (c && getSequenceGroupKey(c) === groupKey) {
+        placedDateByChunkId.set(t.chunkId, t.date);
+      }
+    }
+
+    let required = chunk.estimatedMinutes;
+    for (const candidate of groupChunks) {
+      if (compareByUnitAsc(candidate, chunk) >= 0) break;
+      const placedDate = placedDateByChunkId.get(candidate.chunkId);
+      if (!placedDate || placedDate > targetDate) {
+        if (candidate.estimatedMinutes > required) {
+          required = candidate.estimatedMinutes;
+        }
       }
     }
     return required;
+  };
+
+  // 同一シーケンスグループ内で「日付昇順」と「startUnit / chunkIndex 昇順」を即座に対応付け直す
+  const normalizeSequenceGroup = (
+    groupKey: string,
+    extraAllowedByDate?: Map<string, number>,
+  ): void => {
+    const list: AllocatedTask[] = [];
+    for (const task of tasks) {
+      if (task.effectiveTier === CATEGORY_TIER.fixed) continue;
+      const c = chunkById.get(task.chunkId);
+      if (c && getSequenceGroupKey(c) === groupKey) {
+        list.push(task);
+      }
+    }
+    if (list.length <= 1) return;
+
+    const sortedTasksByUnit = [...list].sort((a, b) => {
+      const chunkA = chunkById.get(a.chunkId);
+      const chunkB = chunkById.get(b.chunkId);
+      if (chunkA && chunkB) {
+        return compareByUnitAsc(chunkA, chunkB);
+      }
+      return a.chunkId.localeCompare(b.chunkId);
+    });
+
+    // 既に日付昇順なら何もしない
+    let hasInversion = false;
+    for (let i = 1; i < sortedTasksByUnit.length; i++) {
+      if (sortedTasksByUnit[i - 1].date > sortedTasksByUnit[i].date) {
+        hasInversion = true;
+        break;
+      }
+    }
+    if (!hasInversion) return;
+
+    recalculateCapacity();
+    const maxAllowedByDate = new Map<string, number>();
+    for (const date of sortedDates) {
+      const slot = capacityMap[date];
+      if (!slot) continue;
+      const extra = extraAllowedByDate?.get(date) ?? 0;
+      maxAllowedByDate.set(date, Math.max(slot.usableMinutes + extra, slot.assignedMinutes));
+    }
+
+    const slots = list
+      .map((t) => ({
+        date: t.date,
+        isPairedLocked: pairedLockedChunkIds.has(t.chunkId),
+        isRelaxedPairing: t.isRelaxedPairing,
+      }))
+      .sort((a, b) => {
+        const cmp = a.date.localeCompare(b.date);
+        if (cmp !== 0) return cmp;
+        return (a.isPairedLocked ? 0 : 1) - (b.isPairedLocked ? 0 : 1);
+      });
+
+    const prevState = list.map((t) => ({
+      task: t,
+      date: t.date,
+      wasLocked: pairedLockedChunkIds.has(t.chunkId),
+      wasRelaxed: t.isRelaxedPairing,
+    }));
+
+    let valid = true;
+    for (let i = 0; i < sortedTasksByUnit.length; i++) {
+      const t = sortedTasksByUnit[i];
+      const targetSlot = slots[i];
+      const chunk = chunkById.get(t.chunkId);
+      if (chunk?.deadlineDate && targetSlot.date > chunk.deadlineDate) {
+        valid = false;
+        break;
+      }
+      if (chunk && !targetSlot.isRelaxedPairing && !isPrerequisiteSatisfied(chunk, targetSlot.date)) {
+        valid = false;
+        break;
+      }
+      t.date = targetSlot.date;
+      t.isRelaxedPairing = targetSlot.isRelaxedPairing;
+    }
+
+    if (valid) {
+      recalculateCapacity();
+      for (const date of sortedDates) {
+        const slot = capacityMap[date];
+        const allowed = maxAllowedByDate.get(date) ?? 0;
+        if (slot && slot.assignedMinutes > allowed) {
+          valid = false;
+          break;
+        }
+      }
+    }
+
+    if (valid) {
+      for (const s of prevState) {
+        if (s.wasLocked) {
+          pairedLockedChunkIds.delete(s.task.chunkId);
+        }
+      }
+      for (let i = 0; i < sortedTasksByUnit.length; i++) {
+        if (slots[i].isPairedLocked) {
+          pairedLockedChunkIds.add(sortedTasksByUnit[i].chunkId);
+        }
+      }
+      recalculateItemFirstScheduledDates();
+      return;
+    }
+
+    for (const s of prevState) {
+      s.task.date = s.date;
+      s.task.isRelaxedPairing = s.wasRelaxed;
+    }
+    recalculateCapacity();
+
+    // 特殊ケース（セクションごとに逆転した締切がある場合など）でも制約を満たす範囲で逆転を解消する
+    let swapped = false;
+    for (let i = 0; i < sortedTasksByUnit.length; i++) {
+      for (let j = i + 1; j < sortedTasksByUnit.length; j++) {
+        const earlierUnitTask = sortedTasksByUnit[i];
+        const laterUnitTask = sortedTasksByUnit[j];
+        if (earlierUnitTask.date <= laterUnitTask.date) continue;
+
+        const chunkEarlier = chunkById.get(earlierUnitTask.chunkId);
+        const chunkLater = chunkById.get(laterUnitTask.chunkId);
+        const dateEarly = laterUnitTask.date;
+        const dateLate = earlierUnitTask.date;
+
+        if (chunkEarlier?.deadlineDate && dateEarly > chunkEarlier.deadlineDate) continue;
+        if (chunkLater?.deadlineDate && dateLate > chunkLater.deadlineDate) continue;
+        if (chunkEarlier && !earlierUnitTask.isRelaxedPairing && !isPrerequisiteSatisfied(chunkEarlier, dateEarly)) continue;
+        if (chunkLater && !laterUnitTask.isRelaxedPairing && !isPrerequisiteSatisfied(chunkLater, dateLate)) continue;
+
+        const slotEarly = capacityMap[dateEarly];
+        const slotLate = capacityMap[dateLate];
+        const allowedEarly = maxAllowedByDate.get(dateEarly) ?? 0;
+        const allowedLate = maxAllowedByDate.get(dateLate) ?? 0;
+        if (!slotEarly || !slotLate) continue;
+
+        const nextEarlyMins = slotEarly.assignedMinutes - laterUnitTask.estimatedMinutes + earlierUnitTask.estimatedMinutes;
+        const nextLateMins = slotLate.assignedMinutes - earlierUnitTask.estimatedMinutes + laterUnitTask.estimatedMinutes;
+        if (nextEarlyMins > allowedEarly || nextLateMins > allowedLate) continue;
+
+        const wasEarlierLocked = pairedLockedChunkIds.has(earlierUnitTask.chunkId);
+        const wasLaterLocked = pairedLockedChunkIds.has(laterUnitTask.chunkId);
+        earlierUnitTask.date = dateEarly;
+        laterUnitTask.date = dateLate;
+        if (wasEarlierLocked !== wasLaterLocked) {
+          if (wasEarlierLocked) {
+            pairedLockedChunkIds.delete(earlierUnitTask.chunkId);
+            pairedLockedChunkIds.add(laterUnitTask.chunkId);
+          } else {
+            pairedLockedChunkIds.delete(laterUnitTask.chunkId);
+            pairedLockedChunkIds.add(earlierUnitTask.chunkId);
+          }
+        }
+        recalculateCapacity();
+        swapped = true;
+      }
+    }
+    if (swapped) {
+      recalculateItemFirstScheduledDates();
+    }
   };
 
   const findBestDate = (
@@ -344,11 +556,11 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       overflowMinutes?: number;
     },
   ): string | null => {
-    const combinedMinutes = pairedChunk.estimatedMinutes + hwChunk.estimatedMinutes;
     const overflow = options.overflowMinutes ?? 0;
     for (const date of candidateDates) {
       const slot = capacityMap[date];
       if (!slot) continue;
+      const combinedMinutes = getRequiredMinutesForSequenceOnDate(pairedChunk, date) + getRequiredMinutesForSequenceOnDate(hwChunk, date);
       if (overflow > 0) {
         if (slot.assignedMinutes + combinedMinutes > slot.usableMinutes + overflow) {
           continue;
@@ -397,10 +609,18 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
   };
 
   const deferredForRetry: PlanChunk[] = [];
+  // 先行チャンクが第1パスで配置失敗したシーケンスグループ（後続チャンクの先回り配置を防ぐ）
+  const deferredSeqGroups = new Set<string>();
 
   // 第1パス：Canonical Comparator 順＆均等化優先で配置（宿題は締切2日前までを目標）
   for (const chunk of sortedChunks) {
     if (placedChunkIds.has(chunk.chunkId)) continue;
+
+    const seqKey = chunk.effectiveTier !== CATEGORY_TIER.fixed ? getSequenceGroupKey(chunk) : null;
+    if (seqKey && deferredSeqGroups.has(seqKey)) {
+      deferredForRetry.push(chunk);
+      continue;
+    }
 
     if (isActivePairedInput(chunk)) {
       const linkedHw = findPairedHomeworkChunk(chunk);
@@ -419,8 +639,11 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
           placeChunk(linkedHw, pairDate, false);
           pairedLockedChunkIds.add(chunk.chunkId);
           pairedLockedChunkIds.add(linkedHw.chunkId);
+          normalizeSequenceGroup(getSequenceGroupKey(chunk));
+          normalizeSequenceGroup(getSequenceGroupKey(linkedHw));
         } else {
           deferredForRetry.push(chunk);
+          if (seqKey) deferredSeqGroups.add(seqKey);
         }
         continue;
       }
@@ -441,8 +664,10 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
 
     if (chosenDate) {
       placeChunk(chunk, chosenDate, false);
+      if (seqKey) normalizeSequenceGroup(seqKey);
     } else {
       deferredForRetry.push(chunk);
+      if (seqKey) deferredSeqGroups.add(seqKey);
     }
   }
 
@@ -488,6 +713,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
           placeChunk(linkedHw, pairDate, false);
           pairedLockedChunkIds.add(chunk.chunkId);
           pairedLockedChunkIds.add(linkedHw.chunkId);
+          const extraAllowed = overMinutes > 0 ? new Map([[pairDate, MAX_DEADLINE_OVERFLOW_MINUTES]]) : undefined;
+          normalizeSequenceGroup(getSequenceGroupKey(chunk), extraAllowed);
+          normalizeSequenceGroup(getSequenceGroupKey(linkedHw), extraAllowed);
           if (overMinutes > 0) {
             diagnostics.push({
               code: "CAPACITY_EXCEEDED",
@@ -546,6 +774,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
 
     if (singleDate) {
       placeChunk(chunk, singleDate, isSplitPair);
+      if (chunk.effectiveTier !== CATEGORY_TIER.fixed) {
+        normalizeSequenceGroup(getSequenceGroupKey(chunk));
+      }
       continue;
     }
 
@@ -561,6 +792,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
         const slot = capacityMap[overflowDate];
         const overMinutes = slot.assignedMinutes + chunk.estimatedMinutes - slot.usableMinutes;
         placeChunk(chunk, overflowDate, isSplitPair);
+        if (chunk.effectiveTier !== CATEGORY_TIER.fixed) {
+          normalizeSequenceGroup(getSequenceGroupKey(chunk), new Map([[overflowDate, MAX_DEADLINE_OVERFLOW_MINUTES]]));
+        }
         diagnostics.push({
           code: "CAPACITY_EXCEEDED",
           message: `締切遵守のため、${overflowDate} に通常容量を ${Math.max(1, overMinutes)}分 超えて配置しました（${chunk.title}）。`,
@@ -582,6 +816,10 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       });
       if (dateRelaxed) {
         placeChunk(chunk, dateRelaxed, true);
+        if (chunk.effectiveTier !== CATEGORY_TIER.fixed) {
+          const extraAllowed = allowOverflow ? new Map([[dateRelaxed, MAX_DEADLINE_OVERFLOW_MINUTES]]) : undefined;
+          normalizeSequenceGroup(getSequenceGroupKey(chunk), extraAllowed);
+        }
         diagnostics.push({
           code: "PREREQUISITE_BLOCKED",
           message: `「${chunk.title}」は前提インプットの配置が間に合わなかったため、依存ロックを緩和して配置しました。`,
@@ -617,168 +855,11 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     });
   }
 
-  // capacitySummary の再集計ヘルパー
-  const recalculateCapacity = () => {
-    for (const date of sortedDates) {
-      const slot = capacityMap[date];
-      if (!slot) continue;
-      slot.assignedMinutes = 0;
-      slot.subjectMinutes = {};
-    }
-    for (const task of tasks) {
-      const slot = capacityMap[task.date];
-      if (!slot) continue;
-      slot.assignedMinutes += task.estimatedMinutes;
-      slot.subjectMinutes[task.subject] = (slot.subjectMinutes[task.subject] ?? 0) + task.estimatedMinutes;
-    }
-  };
-
-  // 同一シーケンスグループ（同一教材・同一カテゴリ・同一リンク先）内で、
-  // ペアロックされたスロットも含めて「日付昇順」と「startUnit / chunkIndex 昇順」を対応付け直してページ順逆転を防止
+  // 最終安全網：全シーケンスグループについて日付昇順・ページ昇順を保証
   recalculateCapacity();
-  const maxAllowedMinutesByDate = new Map<string, number>();
-  for (const date of sortedDates) {
-    const slot = capacityMap[date];
-    if (slot) {
-      maxAllowedMinutesByDate.set(date, Math.max(slot.usableMinutes, slot.assignedMinutes));
-    }
+  for (const groupKey of chunksBySeqGroup.keys()) {
+    normalizeSequenceGroup(groupKey);
   }
-
-  const tasksBySeqGroup = new Map<string, AllocatedTask[]>();
-  for (const task of tasks) {
-    if (task.effectiveTier === CATEGORY_TIER.fixed) continue;
-    const chunk = chunkById.get(task.chunkId);
-    if (!chunk) continue;
-    const key = getSequenceGroupKey(chunk);
-    const list = tasksBySeqGroup.get(key) ?? [];
-    list.push(task);
-    tasksBySeqGroup.set(key, list);
-  }
-
-  for (const list of tasksBySeqGroup.values()) {
-    if (list.length <= 1) continue;
-
-    const slots = list
-      .map((t) => ({
-        date: t.date,
-        isPairedLocked: pairedLockedChunkIds.has(t.chunkId),
-        isRelaxedPairing: t.isRelaxedPairing,
-      }))
-      .sort((a, b) => {
-        const cmp = a.date.localeCompare(b.date);
-        if (cmp !== 0) return cmp;
-        return (a.isPairedLocked ? 0 : 1) - (b.isPairedLocked ? 0 : 1);
-      });
-
-    const sortedTasksByUnit = [...list].sort((a, b) => {
-      const chunkA = chunkById.get(a.chunkId);
-      const chunkB = chunkById.get(b.chunkId);
-      if (chunkA && chunkB) {
-        return compareByUnitAsc(chunkA, chunkB);
-      }
-      return a.chunkId.localeCompare(b.chunkId);
-    });
-
-    const prevState = list.map((t) => ({
-      task: t,
-      date: t.date,
-      wasLocked: pairedLockedChunkIds.has(t.chunkId),
-      wasRelaxed: t.isRelaxedPairing,
-    }));
-
-    let valid = true;
-    for (let i = 0; i < sortedTasksByUnit.length; i++) {
-      const t = sortedTasksByUnit[i];
-      const targetSlot = slots[i];
-      const chunk = chunkById.get(t.chunkId);
-      if (chunk?.deadlineDate && targetSlot.date > chunk.deadlineDate) {
-        valid = false;
-        break;
-      }
-      if (chunk && !targetSlot.isRelaxedPairing && !isPrerequisiteSatisfied(chunk, targetSlot.date)) {
-        valid = false;
-        break;
-      }
-      t.date = targetSlot.date;
-      t.isRelaxedPairing = targetSlot.isRelaxedPairing;
-    }
-
-    if (valid) {
-      recalculateCapacity();
-      for (const date of sortedDates) {
-        const slot = capacityMap[date];
-        const allowed = maxAllowedMinutesByDate.get(date) ?? 0;
-        if (slot && slot.assignedMinutes > allowed) {
-          valid = false;
-          break;
-        }
-      }
-    }
-
-    if (valid) {
-      for (const s of prevState) {
-        if (s.wasLocked) {
-          pairedLockedChunkIds.delete(s.task.chunkId);
-        }
-      }
-      for (let i = 0; i < sortedTasksByUnit.length; i++) {
-        if (slots[i].isPairedLocked) {
-          pairedLockedChunkIds.add(sortedTasksByUnit[i].chunkId);
-        }
-      }
-    } else {
-      for (const s of prevState) {
-        s.task.date = s.date;
-        s.task.isRelaxedPairing = s.wasRelaxed;
-      }
-      recalculateCapacity();
-
-      // 特殊ケース（セクションごとに逆転した締切がある場合など）でも制約を満たす範囲で逆転を解消する
-      for (let i = 0; i < sortedTasksByUnit.length; i++) {
-        for (let j = i + 1; j < sortedTasksByUnit.length; j++) {
-          const earlierUnitTask = sortedTasksByUnit[i];
-          const laterUnitTask = sortedTasksByUnit[j];
-          if (earlierUnitTask.date <= laterUnitTask.date) continue;
-
-          const chunkEarlier = chunkById.get(earlierUnitTask.chunkId);
-          const chunkLater = chunkById.get(laterUnitTask.chunkId);
-          const dateEarly = laterUnitTask.date;
-          const dateLate = earlierUnitTask.date;
-
-          if (chunkEarlier?.deadlineDate && dateEarly > chunkEarlier.deadlineDate) continue;
-          if (chunkLater?.deadlineDate && dateLate > chunkLater.deadlineDate) continue;
-          if (chunkEarlier && !earlierUnitTask.isRelaxedPairing && !isPrerequisiteSatisfied(chunkEarlier, dateEarly)) continue;
-          if (chunkLater && !laterUnitTask.isRelaxedPairing && !isPrerequisiteSatisfied(chunkLater, dateLate)) continue;
-
-          const slotEarly = capacityMap[dateEarly];
-          const slotLate = capacityMap[dateLate];
-          const allowedEarly = maxAllowedMinutesByDate.get(dateEarly) ?? 0;
-          const allowedLate = maxAllowedMinutesByDate.get(dateLate) ?? 0;
-          if (!slotEarly || !slotLate) continue;
-
-          const nextEarlyMins = slotEarly.assignedMinutes - laterUnitTask.estimatedMinutes + earlierUnitTask.estimatedMinutes;
-          const nextLateMins = slotLate.assignedMinutes - earlierUnitTask.estimatedMinutes + laterUnitTask.estimatedMinutes;
-          if (nextEarlyMins > allowedEarly || nextLateMins > allowedLate) continue;
-
-          const wasEarlierLocked = pairedLockedChunkIds.has(earlierUnitTask.chunkId);
-          const wasLaterLocked = pairedLockedChunkIds.has(laterUnitTask.chunkId);
-          earlierUnitTask.date = dateEarly;
-          laterUnitTask.date = dateLate;
-          if (wasEarlierLocked !== wasLaterLocked) {
-            if (wasEarlierLocked) {
-              pairedLockedChunkIds.delete(earlierUnitTask.chunkId);
-              pairedLockedChunkIds.add(laterUnitTask.chunkId);
-            } else {
-              pairedLockedChunkIds.delete(laterUnitTask.chunkId);
-              pairedLockedChunkIds.add(earlierUnitTask.chunkId);
-            }
-          }
-          recalculateCapacity();
-        }
-      }
-    }
-  }
-
   recalculateCapacity();
 
   // 軽い改善ループ：ペア非ロック・非固定のタスクを1件ずつ動かして評価スコアが下がるなら採用

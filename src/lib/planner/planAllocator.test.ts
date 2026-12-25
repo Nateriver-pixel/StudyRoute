@@ -348,6 +348,113 @@ describe("planAllocator deterministic tests", () => {
     expect(result.capacitySummary["2026-12-26"].assignedMinutes).toBeLessThanOrEqual(330);
   });
 
+  it("富井の古典文法(P1〜203: 60分×16＋末尾55分×1)で、12/27の残り枠を後続タスクが埋める状況や先行ペア保留があってもページ順が飛び越えず宿題とのペアロックが維持されること", () => {
+    const dates = [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+      "2027-01-03",
+      "2027-01-04",
+      "2027-01-05",
+      "2027-01-06",
+      "2027-01-07",
+      "2027-01-08",
+      "2027-01-09",
+      "2027-01-10",
+      "2027-01-11",
+      "2027-01-12",
+      "2027-01-13",
+      "2027-01-14",
+    ];
+
+    const result = allocateSchedule({
+      items: [
+        // 12/27 を他タスクで 270分埋める（残り60分 → もし55分チャンクを置いて後続5分タスクが入ると従来は逆転＆ロールバック）
+        {
+          id: "fixed-1227",
+          materialId: "fixed-1227-mat",
+          title: "12/27 固定予定",
+          subject: "english",
+          category: "fixed",
+          estimatedMinutesTotal: 270,
+          deadlineDate: "2026-12-27",
+        },
+        // 12/27 の残り5分を埋めに来る別教材タスク
+        {
+          id: "filler-5m",
+          materialId: "filler-mat",
+          title: "隙間5分タスク",
+          subject: "other",
+          category: "other",
+          estimatedMinutesTotal: 5,
+          deadlineDate: "2026-12-27",
+        },
+        // 論理国語（富井とは無関係な国語宿題）
+        {
+          id: "ronri-hw",
+          materialId: "ronri-mat",
+          title: "宿題: 論理国語『自己をモデル化する知能』(P.66〜71)",
+          subject: "japanese",
+          category: "homework",
+          estimatedMinutesTotal: 30,
+          deadlineDate: "2027-01-05",
+        },
+        // 富井の古典文法 P1〜203 (5分/p -> 12p=60分×16 + 11p=55分×1 = 17チャンク)
+        {
+          id: "tomii-all",
+          materialId: "tomii-mat",
+          title: "富井の古典文法",
+          subject: "kobun",
+          category: "paired_input",
+          linkedHomeworkId: "kobun-hw",
+          rangeText: "P.1〜203",
+          minutesPerUnit: 5,
+          deadlineDate: "2027-01-14",
+        },
+        // 新しい古典文法 演習ノート（宿題3チャンク）
+        {
+          id: "kobun-hw",
+          materialId: "kobun-hw-mat",
+          homeworkId: "kobun-hw",
+          title: "宿題: 新しい古典文法 演習ノート",
+          subject: "japanese",
+          category: "homework",
+          estimatedMinutesTotal: 180, // 60分×3チャンク
+          deadlineDate: "2027-01-07",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 390, // usable = 330
+      bufferRatio: 0.15,
+    });
+
+    const tomiiTasks = result.tasks.filter((t) => t.materialId === "tomii-mat");
+    expect(tomiiTasks).toHaveLength(17);
+
+    // ページ番号（chunkIndex 0..16）が日付順・日内順で完全に昇順であること（P193〜203が先回りしない）
+    const indices = tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]));
+    expect(indices).toEqual(Array.from({ length: 17 }, (_, i) => i));
+
+    // 古典文法宿題が配置された日はすべて同日に富井が存在し、富井の方が先に並んでいること
+    const hwTasks = result.tasks.filter((t) => t.itemId === "kobun-hw");
+    expect(hwTasks).toHaveLength(3);
+    for (const hw of hwTasks) {
+      const sameDayTomii = tomiiTasks.filter((t) => t.date === hw.date);
+      expect(sameDayTomii.length).toBeGreaterThanOrEqual(1);
+      expect(sameDayTomii[0].orderInDay).toBeLessThan(hw.orderInDay);
+    }
+
+    // どの日も usableMinutes (330分) を超えていないこと
+    for (const d of dates) {
+      expect(result.capacitySummary[d].assignedMinutes).toBeLessThanOrEqual(330);
+    }
+  });
+
   it("再生成時の既存タスク抽出（filterPreservedTasksOnRegenerate）で、過去日の未完了自動生成タスクが削除され、完了済みタスクと手動追加・固定予定のみ残ること", () => {
     const existingTasks: StudyTask[] = [
       {
