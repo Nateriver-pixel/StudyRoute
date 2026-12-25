@@ -589,7 +589,7 @@ export function CalendarView() {
         ? ` / 注意: ${generated.warnings.length}件`
         : "";
     setPlanToast(
-      `自動計画を生成しました（${generated.tasks.length}件・今日以降の未完了タスクを組み直し${warningSuffix}）`,
+      `自動計画を生成しました（${generated.tasks.length}件・未完了の自動計画タスクを組み直し${warningSuffix}）`,
     );
     setPlanModalOpen(false);
   };

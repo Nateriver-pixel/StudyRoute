@@ -197,7 +197,7 @@ export function AiConsultView() {
     if (!planPreview) return;
     replaceTasks(planPreview.tasks, todayKey);
     setNotice(
-      `計画を再生成しました（${planPreview.tasks.length}件・今日以降の未完了タスクを差し替え）`,
+      `計画を再生成しました（${planPreview.tasks.length}件・未完了の自動計画タスクを差し替え）`,
     );
     setPlanPreview(null);
   };
@@ -531,7 +531,7 @@ ${itemsSummary}`;
         ? ` / 注意: ${generated.warnings.length}件`
         : "";
     setFwNotice(
-      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・今日以降の未完了タスクを差し替え${warningSuffix}）`,
+      `計画を生成してカレンダーに反映しました（${generated.tasks.length}件・未完了の自動計画タスクを差し替え${warningSuffix}）`,
     );
   };
 

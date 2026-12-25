@@ -1,5 +1,7 @@
 // src/lib/planner/planAllocator.test.ts
 import { describe, expect, it } from "vitest";
+import { filterPreservedTasksOnRegenerate } from "../../store/useStudyStore";
+import type { StudyTask } from "../../types/schemas";
 import { buildPlanChunks, sanitizeTitle, updatePaceFactor } from "./chunker";
 import { allocateSchedule } from "./planAllocator";
 import type { PlannerInputItem } from "./types";
@@ -237,5 +239,159 @@ describe("planAllocator deterministic tests", () => {
     const hw = result.tasks.find((t) => t.itemId === "ennsyu")!;
     const inputs = result.tasks.filter((t) => t.itemId === "tomii");
     expect(inputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
+  });
+
+  it("paired_input のチャンク数が宿題より多く初日にペアが入らない場合でも、末尾の単体チャンクが初日に先回りしてページ順が逆転しないこと", () => {
+    // 12/26 は英語で250分埋まっており残り80分（ペア120分は入らないが単体60分は入る）
+    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "eng-heavy",
+          materialId: "eng-mat",
+          title: "英語宿題",
+          subject: "english",
+          category: "homework",
+          estimatedMinutesTotal: 250,
+          deadlineDate: "2026-12-28",
+        },
+        {
+          id: "tomii",
+          materialId: "tomii-mat",
+          title: "富井の古典文法",
+          subject: "kobun",
+          category: "paired_input",
+          linkedHomeworkId: "kobun-hw",
+          rangeText: "P.61〜107", // 47ページ * 5分 = 235分 -> 12p(60m)*3 + 11p(55m)*1 の4チャンク
+          minutesPerUnit: 5,
+          deadlineDate: "2026-12-31",
+        },
+        {
+          id: "kobun-hw",
+          materialId: "kobun-hw-mat",
+          title: "古典文法演習ノート",
+          subject: "japanese",
+          category: "homework",
+          estimatedMinutesTotal: 120, // 60m * 2チャンク（富井4チャンクより少ない）
+          deadlineDate: "2026-12-31",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 390, // usable = 330
+      bufferRatio: 0.15,
+    });
+
+    const tomiiTasks = result.tasks.filter((t) => t.materialId === "tomii-mat");
+    expect(tomiiTasks).toHaveLength(4);
+
+    // 日付順（同日内は orderInDay 順）に並べたとき、ページ番号（chunkId c0 -> c1 -> c2 -> c3）が完全に昇順であること
+    const chunkIndices = tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]));
+    expect(chunkIndices).toEqual([0, 1, 2, 3]);
+
+    // 宿題が置かれた日には同日に富井のチャンクもペアで存在し、富井の方が先になっていること
+    const hwTasks = result.tasks.filter((t) => t.itemId === "kobun-hw");
+    expect(hwTasks).toHaveLength(2);
+    for (const hw of hwTasks) {
+      const sameDayTomii = tomiiTasks.filter((t) => t.date === hw.date);
+      expect(sameDayTomii.length).toBeGreaterThanOrEqual(1);
+      expect(sameDayTomii[0].orderInDay).toBeLessThan(hw.orderInDay);
+    }
+
+    // どの日も usableMinutes (330分) を超えていないこと
+    for (const d of dates) {
+      expect(result.capacitySummary[d].assignedMinutes).toBeLessThanOrEqual(330);
+    }
+  });
+
+  it("初日の残り容量が端数チャンク(55分)分しかなく先頭チャンク(60分)が入らない場合、端数チャンクが初日に先回りせず容量超過も逆転も起きないこと", () => {
+    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30"];
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "fixed-275",
+          materialId: "fixed-mat",
+          title: "固定予定275分",
+          subject: "english",
+          category: "fixed",
+          estimatedMinutesTotal: 275, // 12/26 に配置され、残り 330 - 275 = 55分になる
+          deadlineDate: "2026-12-26",
+        },
+        {
+          id: "kanbun",
+          materialId: "kanbun-mat",
+          title: "漢文早覚え",
+          subject: "kanbun",
+          category: "paired_input",
+          linkedHomeworkId: "kanbun-hw",
+          rangeText: "P.1〜35", // 35p * 5m = 175m -> 12p(60m), 12p(60m), 11p(55m)
+          minutesPerUnit: 5,
+          deadlineDate: "2026-12-30",
+        },
+        {
+          id: "kanbun-hw",
+          materialId: "kanbun-hw-mat",
+          title: "漢文必携",
+          subject: "kanbun",
+          category: "homework",
+          estimatedMinutesTotal: 120, // 60m * 2チャンク
+          deadlineDate: "2026-12-30",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 390, // usable = 330
+      bufferRatio: 0.15,
+    });
+
+    const kanbunTasks = result.tasks.filter((t) => t.materialId === "kanbun-mat");
+    expect(kanbunTasks).toHaveLength(3);
+    expect(kanbunTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2]);
+    expect(result.capacitySummary["2026-12-26"].assignedMinutes).toBeLessThanOrEqual(330);
+  });
+
+  it("再生成時の既存タスク抽出（filterPreservedTasksOnRegenerate）で、過去日の未完了自動生成タスクが削除され、完了済みタスクと手動追加・固定予定のみ残ること", () => {
+    const existingTasks: StudyTask[] = [
+      {
+        id: "plan_2026-12-25_sec_1_c0",
+        date: "2026-12-25",
+        title: "漢文早覚え (P.2〜13) [未完了の古い自動計画]",
+        subject: "japanese",
+        estimatedMinutes: 60,
+        isCompleted: false,
+        isBufferSlot: false,
+        category: "paired_input",
+      },
+      {
+        id: "plan_2026-12-25_sec_2_c0",
+        date: "2026-12-25",
+        title: "物理プリント [完了済みの古い自動計画]",
+        subject: "science",
+        estimatedMinutes: 45,
+        isCompleted: true,
+        isBufferSlot: false,
+        category: "homework",
+      },
+      {
+        id: "task_1735100000_abc12",
+        date: "2026-12-25",
+        title: "手動追加した突発タスク",
+        subject: "english",
+        estimatedMinutes: 30,
+        isCompleted: false,
+        isBufferSlot: false,
+      },
+      {
+        id: "plan_2026-12-26_fixed_c0",
+        date: "2026-12-26",
+        title: "塾の冬期講習（固定予定）",
+        subject: "math",
+        estimatedMinutes: 90,
+        isCompleted: false,
+        isBufferSlot: false,
+        category: "fixed",
+      },
+    ];
+
+    const preserved = filterPreservedTasksOnRegenerate(existingTasks);
+    expect(preserved.map((t) => t.id)).toEqual(["plan_2026-12-25_sec_2_c0", "task_1735100000_abc12", "plan_2026-12-26_fixed_c0"]);
   });
 });
