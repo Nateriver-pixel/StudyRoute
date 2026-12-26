@@ -18,7 +18,7 @@ export function ceilToStepMinutes(minutes: number, step: number = PLANNER_DEFAUL
  */
 export function sanitizeTitle(rawTitle: string): string {
   return rawTitle
-    .replace(/\s*[\(（]\s*[0-9０-９]+\s*[\/／]\s*[0-9０-９]+\s*[\)）]\s*/g, " ")
+    .replace(/\s*[(（]\s*[0-9０-９]+\s*[/／]\s*[0-9０-９]+\s*[)）]\s*/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }

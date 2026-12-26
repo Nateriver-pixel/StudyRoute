@@ -2,10 +2,6 @@ import { allocateSchedule, type PlannerInputItem, type AllocateScheduleOutput } 
 
 function runCaseA() {
   console.log("=== ケースA: 冬休み・国語ペア2組 ===");
-  const dates = Array.from({ length: 14 }, (_, i) => `2026-12-${String(i + 25).padStart(2, "0")} `)
-    .map((s) => s.trim())
-    .filter((d) => d <= "2027-01-07");
-  // simpler date array:
   const datesA = [
     "2026-12-25",
     "2026-12-26",

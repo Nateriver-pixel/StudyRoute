@@ -16,10 +16,10 @@ export function parseRangeUnits(text: string): ParsedRange | null {
   // 括弧や前後の装飾を考慮しつつ、先頭の接頭辞（数字および区間記号の手前まで）を抽出
   // 例: "P1〜P150" -> prefix: "P", rawBody: "1〜150"
   // 例: "(P1〜P150)" -> trimmedから括弧を除去するか、あるいはマッチングを調整
-  const cleanText = trimmed.replace(/^[（\(]\s*/, "").replace(/\s*[）\)]$/, "");
+  const cleanText = trimmed.replace(/^[（(]\s*/, "").replace(/\s*[）)]$/, "");
 
   // 先頭の接頭辞（英字、全角英字、P、ページ、問など）と本文に分割
-  const match = cleanText.match(/^([A-Za-zａ-ｚＡ-ＺＰｐ\.]+)?\s*(.*)$/);
+  const match = cleanText.match(/^([A-Za-zａ-ｚＡ-ＺＰｐ.]+)?\s*(.*)$/);
   if (!match) return null;
 
   let prefix = (match[1] ?? "").trim();

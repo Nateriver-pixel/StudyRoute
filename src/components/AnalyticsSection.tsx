@@ -28,13 +28,22 @@ export function AnalyticsSection() {
   const materialProgress = getMaterialProgressList(materials);
 
   // ドーナツグラフの各セグメントを実数比率 (minutes / totalMinutes) で計算
-  let accumulatedRatio = 0;
-  const donutSegments = breakdown.map((item) => {
-    const dashLength = item.ratio * DONUT_CIRCUMFERENCE;
-    const dashOffset = -accumulatedRatio * DONUT_CIRCUMFERENCE;
-    accumulatedRatio += item.ratio;
-    return { ...item, dashLength, dashOffset };
-  });
+  const { segments: donutSegments } = breakdown.reduce<{
+    accumulatedRatio: number;
+    segments: Array<
+      (typeof breakdown)[number] & { dashLength: number; dashOffset: number }
+    >;
+  }>(
+    (acc, item) => {
+      const dashLength = item.ratio * DONUT_CIRCUMFERENCE;
+      const dashOffset = -acc.accumulatedRatio * DONUT_CIRCUMFERENCE;
+      return {
+        accumulatedRatio: acc.accumulatedRatio + item.ratio,
+        segments: [...acc.segments, { ...item, dashLength, dashOffset }],
+      };
+    },
+    { accumulatedRatio: 0, segments: [] },
+  );
 
   return (
     <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-5">

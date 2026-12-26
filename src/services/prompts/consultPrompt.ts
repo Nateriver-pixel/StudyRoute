@@ -31,7 +31,7 @@ export const AiConsultResultSchema = z.object({
         const title = taskObj.title ?? "";
         // タイトルやrangeからページ範囲を検出（例: (P1〜P304) など）
         const rangeMatch = title.match(
-          /\((?:[PｐP\.　]*)([0-9０-９]+)\s*[〜〜\-ー〜～]\s*([0-9０-９]+)\)/i,
+          /\((?:[PｐP.　]*)([0-9０-９]+)\s*[〜〜\-ー〜～]\s*([0-9０-９]+)\)/i,
         );
         if (rangeMatch) {
           const toNum = (s: string) =>
