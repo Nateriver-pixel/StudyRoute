@@ -108,6 +108,7 @@ export interface PlannerInputItem {
   paceFactor?: number; // 教材別補正係数（未指定時は 1.0）
   prerequisiteItemId?: string; // 前提となるアイテムID（例：国語宿題→富井・早覚え）
   linkedHomeworkId?: string; // T2がどのT1宿題に紐付くか
+  pairRatio?: 1 | 2 | 3; // 宿題1チャンクに対するインプット教材のセットチャンク数（デフォルト1）
   isPairedInput?: boolean;
 }
 
@@ -163,6 +164,7 @@ export interface AllocatedTask {
   effectiveTier: TierValue;
   estimatedMinutes: number;
   orderInDay: number;
+  isPairedLocked?: boolean; // 宿題とペアロック配置された場合 true
   isRelaxedPairing?: boolean; // デッドロック解除弁でロック緩和された場合 true
 }
 

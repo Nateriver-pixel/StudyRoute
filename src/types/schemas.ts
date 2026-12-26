@@ -87,6 +87,7 @@ export const MaterialSectionSchema = z.object({
   category: PlanCategorySchema.optional(),
   prerequisiteItemId: z.string().optional(),
   linkedHomeworkId: z.string().optional(),
+  pairRatio: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   memo: z.string().optional(),
   lastStudiedAt: z.number().optional(),
   updatedAt: z.number().optional(),
@@ -196,6 +197,7 @@ export const StudyTaskSchema = z.object({
   category: PlanCategorySchema.optional(),
   prerequisiteItemId: z.string().optional(),
   linkedHomeworkId: z.string().optional(),
+  isPairedLocked: z.boolean().optional(),
   feedback: TaskFeedbackSchema.optional(),
 });
 export type StudyTask = z.infer<typeof StudyTaskSchema>;

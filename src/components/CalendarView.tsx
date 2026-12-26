@@ -222,6 +222,10 @@ export function CalendarView() {
 
   const renderSingleTaskRow = (t: (typeof tasks)[number]) => {
     const info = formatTaskText(t);
+    const isPaired = Boolean(
+      t.isPairedLocked ||
+        (t.category === "paired_input" && t.linkedHomeworkId),
+    );
     const targetSection =
       t.materialId && t.sectionId
         ? materialById
@@ -235,11 +239,12 @@ export function CalendarView() {
           evt.stopPropagation();
           toggleTaskCompleted(t.id);
         }}
-        className={`text-xs font-bold flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 transition cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 ${
+        className={`flex flex-col gap-1 rounded-lg px-1.5 py-1.5 transition cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 ${
           t.isCompleted ? "text-slate-400 dark:text-slate-500" : ""
         }`}
       >
-        <div className="min-w-0 flex items-center gap-1.5 flex-1">
+        {/* 1段目: チェックボックス ＋ 教材名・ページ範囲（2行まで折り返し） */}
+        <div className="flex items-start gap-1.5 min-w-0">
           <button
             type="button"
             onClick={(evt) => {
@@ -251,7 +256,7 @@ export function CalendarView() {
                 ? `${info.label}を未完了に戻す`
                 : `${info.label}を完了にする`
             }
-            className="shrink-0 flex items-center justify-center cursor-pointer"
+            className="shrink-0 mt-0.5 flex items-center justify-center cursor-pointer"
           >
             <i
               className={
@@ -262,41 +267,61 @@ export function CalendarView() {
               aria-hidden="true"
             ></i>
           </button>
-          {t.materialId && t.sectionId && (
-            <UnderstandingButtons
-              value={targetSection?.understanding}
-              size="sm"
-              onChange={(next) =>
-                updateMaterialSection(t.materialId!, t.sectionId!, {
-                  understanding: next,
-                  updatedAt: Date.now(),
-                })
-              }
-            />
-          )}
           <span
-            className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${t.isCompleted ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500" : SUBJECT_BADGE_STYLE[t.subject]}`}
+            className={`text-xs font-bold leading-snug line-clamp-2 break-words flex-1 min-w-0 ${t.isCompleted ? "line-through" : ""}`}
           >
-            {info.subjectLabel}
-          </span>
-          {info.isHomework && (
-            <span
-              className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                t.isCompleted
-                  ? "bg-amber-500/10 text-amber-500/50"
-                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-              }`}
-            >
-              宿題
-            </span>
-          )}
-          <span className={`truncate ${t.isCompleted ? "line-through" : ""}`}>
             {info.label}
           </span>
         </div>
-        <span className="text-[10px] text-slate-400 shrink-0">
-          {t.estimatedMinutes}分
-        </span>
+        {/* 2段目: 教科・宿題・セットバッジ ＋ 右寄せの時間・理解度ボタン */}
+        <div className="flex items-center justify-between gap-1.5 pl-5">
+          <div className="flex items-center gap-1 flex-wrap min-w-0">
+            <span
+              className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${t.isCompleted ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500" : SUBJECT_BADGE_STYLE[t.subject]}`}
+            >
+              {info.subjectLabel}
+            </span>
+            {info.isHomework && (
+              <span
+                className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                  t.isCompleted
+                    ? "bg-amber-500/10 text-amber-500/50"
+                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                }`}
+              >
+                宿題
+              </span>
+            )}
+            {isPaired && (
+              <span
+                className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                  t.isCompleted
+                    ? "bg-teal-500/10 text-teal-500/50"
+                    : "bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30"
+                }`}
+              >
+                セット
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            <span className="text-[10px] font-bold text-slate-400 shrink-0">
+              {t.estimatedMinutes}分
+            </span>
+            {t.materialId && t.sectionId && (
+              <UnderstandingButtons
+                value={targetSection?.understanding}
+                size="sm"
+                onChange={(next) =>
+                  updateMaterialSection(t.materialId!, t.sectionId!, {
+                    understanding: next,
+                    updatedAt: Date.now(),
+                  })
+                }
+              />
+            )}
+          </div>
+        </div>
       </div>
     );
   };
@@ -308,62 +333,84 @@ export function CalendarView() {
   }) => {
     const first = group.tasks[0];
     const info = formatTaskText(first);
+    const isPaired = group.tasks.some(
+      (t) =>
+        t.isPairedLocked ||
+        (t.category === "paired_input" && t.linkedHomeworkId),
+    );
     return (
       <div
         key={group.key}
-        className={`text-xs font-bold flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 transition hover:bg-black/5 dark:hover:bg-white/5 ${
+        className={`flex flex-col gap-1 rounded-lg px-1.5 py-1.5 transition hover:bg-black/5 dark:hover:bg-white/5 ${
           group.allCompleted ? "text-slate-400 dark:text-slate-500" : ""
         }`}
       >
-        <div className="min-w-0 flex items-center gap-1.5 flex-1">
+        {/* 1段目: 教材名・範囲（2行まで折り返し） */}
+        <div className="min-w-0">
           <span
-            className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-              group.allCompleted
-                ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
-                : SUBJECT_BADGE_STYLE[first.subject]
-            }`}
-          >
-            {info.subjectLabel}
-          </span>
-          {info.isHomework && (
-            <span
-              className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                group.allCompleted
-                  ? "bg-amber-500/10 text-amber-500/50"
-                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-              }`}
-            >
-              宿題
-            </span>
-          )}
-          <span
-            className={`truncate ${group.allCompleted ? "line-through" : ""}`}
+            className={`text-xs font-bold leading-snug line-clamp-2 break-words ${group.allCompleted ? "line-through" : ""}`}
           >
             {info.label}
           </span>
-          <span className="text-[10px] text-slate-400 shrink-0 font-normal">
-            （計 {formatDurationHeader(group.totalMinutes)}）
-          </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {group.tasks.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={(evt) => {
-                evt.stopPropagation();
-                toggleTaskCompleted(t.id);
-              }}
-              aria-label={`${info.label} (${t.estimatedMinutes}分)の完了切り替え`}
-              className={`px-1.5 py-[1px] text-[10px] font-bold rounded border transition cursor-pointer ${
-                t.isCompleted
-                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 line-through opacity-75"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50"
+        {/* 2段目: バッジ ＋ 右寄せの合計時間・分割ボタン */}
+        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1 flex-wrap min-w-0">
+            <span
+              className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                group.allCompleted
+                  ? "bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
+                  : SUBJECT_BADGE_STYLE[first.subject]
               }`}
             >
-              [{t.estimatedMinutes}]
-            </button>
-          ))}
+              {info.subjectLabel}
+            </span>
+            {info.isHomework && (
+              <span
+                className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                  group.allCompleted
+                    ? "bg-amber-500/10 text-amber-500/50"
+                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                }`}
+              >
+                宿題
+              </span>
+            )}
+            {isPaired && (
+              <span
+                className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                  group.allCompleted
+                    ? "bg-teal-500/10 text-teal-500/50"
+                    : "bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30"
+                }`}
+              >
+                セット
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1 shrink-0 ml-auto flex-wrap justify-end">
+            <span className="text-[10px] text-slate-400 shrink-0 font-bold">
+              計 {formatDurationHeader(group.totalMinutes)}
+            </span>
+            {group.tasks.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={(evt) => {
+                  evt.stopPropagation();
+                  toggleTaskCompleted(t.id);
+                }}
+                aria-label={`${info.label} (${t.estimatedMinutes}分)の完了切り替え`}
+                className={`px-1.5 py-[1px] text-[10px] font-bold rounded border transition cursor-pointer ${
+                  t.isCompleted
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 line-through opacity-75"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50"
+                }`}
+              >
+                [{t.estimatedMinutes}]
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -790,13 +837,29 @@ export function CalendarView() {
               ).length;
               const dayTotalCount = list.length;
               const dayCapacity = getDayCapacity(d.key);
+              const isEmptyDay =
+                list.length === 0 &&
+                evs.length === 0 &&
+                dayMiniGoals.length === 0;
+              const isCompactEmptyDay =
+                isEmptyDay && !holidayName && dayBreaks.length === 0;
               return (
                 <div
                   key={d.key}
                   onClick={() => openAddModal(d.key)}
-                  className={`flex gap-3 p-3 rounded-xl border transition cursor-pointer ${getCellBaseBg(d.weekday, isToday, isHoliday, dayBreaks)}`}
+                  className={`flex gap-2.5 sm:gap-3 rounded-xl border transition cursor-pointer ${
+                    isCompactEmptyDay
+                      ? "px-3 py-1.5 items-center"
+                      : "p-3"
+                  } ${getCellBaseBg(d.weekday, isToday, isHoliday, dayBreaks)}`}
                 >
-                  <div className="w-10 text-center shrink-0 flex flex-col items-center">
+                  <div
+                    className={`w-10 text-center shrink-0 flex items-center justify-center ${
+                      isCompactEmptyDay
+                        ? "flex-row gap-1"
+                        : "flex-col"
+                    }`}
+                  >
                     <div
                       className={`text-[10px] font-bold ${getWeekdayTextColor(d.weekday, isHoliday)}`}
                     >
@@ -813,61 +876,14 @@ export function CalendarView() {
                       </span>
                     )}
                   </div>
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1 min-w-0">
-                        {holidayName && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
-                            {holidayName}
-                          </span>
-                        )}
-                        {dayBreaks.map((brk) => {
-                          const isEnd =
-                            brk.kind === "long_break" &&
-                            normalizeDateKey(brk.endDate) === d.key;
-                          return (
-                            <button
-                              key={brk.id}
-                              type="button"
-                              onClick={(evt) => {
-                                evt.stopPropagation();
-                                openEditBreakModal(brk);
-                              }}
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded border cursor-pointer hover:brightness-110 ${
-                                brk.kind === "long_break"
-                                  ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/35"
-                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
-                              }`}
-                            >
-                              {brk.title}
-                              {isEnd ? "（最終日）" : ""}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {dayTotalCount > 0 && (
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-bold">
-                            <span>
-                              計 {formatDurationHeader(dayTotalMinutes)} (
-                              {dayCompletedCount}/{dayTotalCount})
-                            </span>
-                            {typeof dayCapacity === "number" &&
-                              dayCapacity > 0 && (
-                                <div
-                                  className="w-12 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"
-                                  title={`上限: ${dayCapacity}分`}
-                                >
-                                  <div
-                                    className={`h-full rounded-full transition-all ${dayTotalMinutes > dayCapacity ? "bg-amber-500" : "bg-indigo-500"}`}
-                                    style={{
-                                      width: `${Math.min(100, Math.round((dayTotalMinutes / dayCapacity) * 100))}%`,
-                                    }}
-                                  />
-                                </div>
-                              )}
-                          </div>
-                        )}
+                  <div
+                    className={`flex-1 min-w-0 ${isCompactEmptyDay ? "" : "space-y-1.5"}`}
+                  >
+                    {isCompactEmptyDay ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] text-slate-400">
+                          予定なし（タップで追加）
+                        </p>
                         <button
                           type="button"
                           onClick={(evt) => {
@@ -880,119 +896,187 @@ export function CalendarView() {
                           ＋予定
                         </button>
                       </div>
-                    </div>
-                    {evs.map((e) => (
-                      <div
-                        key={e.id}
-                        onClick={(evt) => {
-                          evt.stopPropagation();
-                          openEditModal(e);
-                        }}
-                        className={`rounded-lg border px-2.5 py-1.5 text-left transition hover:brightness-110 ${EVENT_TYPE_BADGE[e.type]}`}
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-black">
-                            {e.title}
-                          </span>
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
-                            {EVENT_TYPE_LABELS[e.type]}
-                          </span>
-                          {e.manualPriority && (
-                            <span
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
-                            >
-                              優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
-                            </span>
-                          )}
-                        </div>
-                        {e.reflectionMemo && (
-                          <p className="text-[10px] opacity-80 mt-0.5 line-clamp-2">
-                            {e.reflectionMemo}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                    {dayMiniGoals.length > 0 && (
-                      <div className="space-y-1">
-                        {dayMiniGoals.map((g) => (
-                          <div
-                            key={g.id}
-                            onClick={(evt) => evt.stopPropagation()}
-                            className={`rounded-lg border px-2.5 py-1.5 text-left flex flex-wrap items-center justify-between gap-1.5 ${
-                              g.isDone
-                                ? "bg-slate-500/10 text-slate-400 border-slate-500/20"
-                                : "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30"
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-                              <i
-                                className={`fa-solid ${g.isDone ? "fa-circle-check text-teal-500" : "fa-bullseye text-teal-500"} text-[10px] shrink-0`}
-                                aria-hidden="true"
-                              ></i>
-                              <span
-                                className={`text-[11px] font-black truncate ${g.isDone ? "line-through" : ""}`}
-                              >
-                                {g.title}
-                              </span>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 shrink-0">
-                                {SUBJECT_LABELS[g.subject]}
-                              </span>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-400 shrink-0">
-                                ミニ目標
-                              </span>
-                            </div>
-                            <UnderstandingButtons
-                              value={g.understanding}
-                              size="sm"
-                              onChange={(next) =>
-                                updateMaterialSection(
-                                  g.materialId,
-                                  g.sectionId,
-                                  {
-                                    understanding: next,
-                                    updatedAt: Date.now(),
-                                  },
-                                )
-                              }
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {list.length === 0 &&
-                    evs.length === 0 &&
-                    dayMiniGoals.length === 0 ? (
-                      <p className="text-[11px] text-slate-400">
-                        予定なし（クリックで追加）
-                      </p>
                     ) : (
-                      <div
-                        className="space-y-1"
-                        onClick={(evt) => evt.stopPropagation()}
-                      >
-                        {visibleGroups.map((group) =>
-                          group.isGrouped
-                            ? renderMultiTaskGroupRow(group)
-                            : renderSingleTaskRow(group.tasks[0]),
-                        )}
-                        {hiddenTaskCount > 0 && (
-                          <button
-                            type="button"
+                      <>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1 min-w-0">
+                            {holidayName && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                                {holidayName}
+                              </span>
+                            )}
+                            {dayBreaks.map((brk) => {
+                              const isEnd =
+                                brk.kind === "long_break" &&
+                                normalizeDateKey(brk.endDate) === d.key;
+                              return (
+                                <button
+                                  key={brk.id}
+                                  type="button"
+                                  onClick={(evt) => {
+                                    evt.stopPropagation();
+                                    openEditBreakModal(brk);
+                                  }}
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded border cursor-pointer hover:brightness-110 ${
+                                    brk.kind === "long_break"
+                                      ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/35"
+                                      : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                                  }`}
+                                >
+                                  {brk.title}
+                                  {isEnd ? "（最終日）" : ""}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {dayTotalCount > 0 && (
+                              <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-bold">
+                                <span>
+                                  計 {formatDurationHeader(dayTotalMinutes)} (
+                                  {dayCompletedCount}/{dayTotalCount})
+                                </span>
+                                {typeof dayCapacity === "number" &&
+                                  dayCapacity > 0 && (
+                                    <div
+                                      className="w-12 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"
+                                      title={`上限: ${dayCapacity}分`}
+                                    >
+                                      <div
+                                        className={`h-full rounded-full transition-all ${dayTotalMinutes > dayCapacity ? "bg-amber-500" : "bg-indigo-500"}`}
+                                        style={{
+                                          width: `${Math.min(100, Math.round((dayTotalMinutes / dayCapacity) * 100))}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(evt) => {
+                                evt.stopPropagation();
+                                openAddModal(d.key);
+                              }}
+                              className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-indigo-500 hover:bg-indigo-500/10 transition cursor-pointer"
+                              aria-label={`${d.month}/${d.num}に予定を追加`}
+                            >
+                              ＋予定
+                            </button>
+                          </div>
+                        </div>
+                        {evs.map((e) => (
+                          <div
+                            key={e.id}
                             onClick={(evt) => {
                               evt.stopPropagation();
-                              setExpandedWeekDates((prev) => ({
-                                ...prev,
-                                [d.key]: !prev[d.key],
-                              }));
+                              openEditModal(e);
                             }}
-                            className="text-[11px] font-bold text-indigo-500 hover:text-indigo-400 cursor-pointer pt-0.5"
+                            className={`rounded-lg border px-2.5 py-1.5 text-left transition hover:brightness-110 ${EVENT_TYPE_BADGE[e.type]}`}
                           >
-                            {isExpanded
-                              ? "折りたたむ"
-                              : `＋他${hiddenTaskCount}件を表示（計 ${formatDurationHeader(hiddenTotalMinutes)}）`}
-                          </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] font-black">
+                                {e.title}
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                                {EVENT_TYPE_LABELS[e.type]}
+                              </span>
+                              {e.manualPriority && (
+                                <span
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
+                                >
+                                  優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
+                                </span>
+                              )}
+                            </div>
+                            {e.reflectionMemo && (
+                              <p className="text-[10px] opacity-80 mt-0.5 line-clamp-2">
+                                {e.reflectionMemo}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                        {dayMiniGoals.length > 0 && (
+                          <div className="space-y-1">
+                            {dayMiniGoals.map((g) => (
+                              <div
+                                key={g.id}
+                                onClick={(evt) => evt.stopPropagation()}
+                                className={`rounded-lg border px-2.5 py-1.5 text-left flex flex-wrap items-center justify-between gap-1.5 ${
+                                  g.isDone
+                                    ? "bg-slate-500/10 text-slate-400 border-slate-500/20"
+                                    : "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30"
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                                  <i
+                                    className={`fa-solid ${g.isDone ? "fa-circle-check text-teal-500" : "fa-bullseye text-teal-500"} text-[10px] shrink-0`}
+                                    aria-hidden="true"
+                                  ></i>
+                                  <span
+                                    className={`text-[11px] font-black truncate ${g.isDone ? "line-through" : ""}`}
+                                  >
+                                    {g.title}
+                                  </span>
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 shrink-0">
+                                    {SUBJECT_LABELS[g.subject]}
+                                  </span>
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-400 shrink-0">
+                                    ミニ目標
+                                  </span>
+                                </div>
+                                <UnderstandingButtons
+                                  value={g.understanding}
+                                  size="sm"
+                                  onChange={(next) =>
+                                    updateMaterialSection(
+                                      g.materialId,
+                                      g.sectionId,
+                                      {
+                                        understanding: next,
+                                        updatedAt: Date.now(),
+                                      },
+                                    )
+                                  }
+                                />
+                              </div>
+                            ))}
+                          </div>
                         )}
-                      </div>
+                        {isEmptyDay ? (
+                          <p className="text-[11px] text-slate-400">
+                            予定なし（タップで追加）
+                          </p>
+                        ) : (
+                          <div
+                            className="space-y-1"
+                            onClick={(evt) => evt.stopPropagation()}
+                          >
+                            {visibleGroups.map((group) =>
+                              group.isGrouped
+                                ? renderMultiTaskGroupRow(group)
+                                : renderSingleTaskRow(group.tasks[0]),
+                            )}
+                            {hiddenTaskCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={(evt) => {
+                                  evt.stopPropagation();
+                                  setExpandedWeekDates((prev) => ({
+                                    ...prev,
+                                    [d.key]: !prev[d.key],
+                                  }));
+                                }}
+                                className="text-[11px] font-bold text-indigo-500 hover:text-indigo-400 cursor-pointer pt-0.5"
+                              >
+                                {isExpanded
+                                  ? "折りたたむ"
+                                  : `＋他${hiddenTaskCount}件を表示（計 ${formatDurationHeader(hiddenTotalMinutes)}）`}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

@@ -88,6 +88,7 @@ export function MaterialsView() {
   const [secMiniGoalMode, setSecMiniGoalMode] = useState<string>("");
   const [secMiniGoalDate, setSecMiniGoalDate] = useState("");
   const [secLinkedHomeworkId, setSecLinkedHomeworkId] = useState("");
+  const [secPairRatio, setSecPairRatio] = useState<1 | 2 | 3>(1);
   const [secEst, setSecEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: 30,
   });
@@ -724,7 +725,7 @@ export function MaterialsView() {
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500">{getDisplaySubjectName(m.subject, m.subjectName)}</span>
                         {examCount > 0 && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">考査範囲 {examCount}</span>}
-                        {miniGoalCount > 0 && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400">ミニ目標 {miniGoalCount}</span>}
+                        {miniGoalCount > 0 && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400">ミニ目標 {miniGoalCount}件</span>}
                       </div>
                       <h3 className="text-sm font-black mt-1 truncate">{m.name}</h3>
                     </>
@@ -781,19 +782,41 @@ export function MaterialsView() {
                         className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                       />
                     </div>
-                    <select
-                      value={secLinkedHomeworkId}
-                      onChange={(e) => setSecLinkedHomeworkId(e.target.value)}
-                      title="セットで進める宿題"
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                    >
-                      <option value="">セットで進める宿題（なし）</option>
-                      {homeworks.map((hw) => (
-                        <option key={hw.id} value={hw.id}>
-                          宿題: {hw.title}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex flex-col sm:flex-row gap-1.5">
+                      <select
+                        value={secLinkedHomeworkId}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setSecLinkedHomeworkId(v);
+                          if (!v) setSecPairRatio(1);
+                        }}
+                        title="セットで進める宿題"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                      >
+                        <option value="">セットで進める宿題（なし）</option>
+                        {homeworks.map((hw) => (
+                          <option key={hw.id} value={hw.id}>
+                            宿題: {hw.title}
+                          </option>
+                        ))}
+                      </select>
+                      {secLinkedHomeworkId && (
+                        <select
+                          value={secPairRatio}
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            setSecPairRatio(n === 2 || n === 3 ? n : 1);
+                          }}
+                          title="セット比率（宿題1回に対するこの教材の回数）"
+                          aria-label="セット比率"
+                          className="sm:w-36 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
+                        >
+                          <option value={1}>比率 1:1（標準）</option>
+                          <option value={2}>比率 1:2（教材2回）</option>
+                          <option value={3}>比率 1:3（教材3回）</option>
+                        </select>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="text"
@@ -854,6 +877,7 @@ export function MaterialsView() {
                             memo: secMemo.trim() || undefined,
                             category: secLinkedHomeworkId ? "paired_input" : undefined,
                             linkedHomeworkId: secLinkedHomeworkId || undefined,
+                            pairRatio: secLinkedHomeworkId ? secPairRatio : undefined,
                             isExamScope: secExam,
                             isMiniGoal: secMiniGoal,
                             miniGoalEventId: secMiniGoal && !isManual && secMiniGoalMode ? secMiniGoalMode : undefined,
@@ -869,6 +893,7 @@ export function MaterialsView() {
                           setSecRange("");
                           setSecMemo("");
                           setSecLinkedHomeworkId("");
+                          setSecPairRatio(1);
                           setSecMiniGoal(false);
                           setSecMiniGoalMode("");
                           setSecMiniGoalDate("");
@@ -879,7 +904,13 @@ export function MaterialsView() {
                         追加
                       </button>
                     </div>
-                    <EstimatedMinutesInput value={secEst} onChange={setSecEst} compact />
+                    <EstimatedMinutesInput
+                      value={secEst}
+                      onChange={setSecEst}
+                      compact
+                      label="単元合計目安"
+                      helperText="※ この単元・範囲の合計目安時間です（数量 × 分/単位の自動計算が反映されます）。ミニ目標ON時はこの時間が自動計画の分割に使われます。"
+                    />
                   </div>
                   <button
                     type="button"
@@ -898,11 +929,11 @@ export function MaterialsView() {
                     return (
                       <div
                         key={s.id}
-                        className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-[#181d2c] border ${s.isExamScope ? "border-amber-400/60" : s.isMiniGoal ? "border-teal-400/60" : "border-transparent"}`}
+                        className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-[#181d2c] border ${s.isExamScope ? "border-amber-400/60" : s.isMiniGoal ? "border-teal-400/60" : "border-transparent"}`}
                       >
-                        <div className="min-w-0 flex-1 space-y-1">
+                        <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-bold truncate">{s.title}</span>
+                            <span className="text-xs font-bold break-words">{s.title}</span>
                             {rangeLabel && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 shrink-0">{rangeLabel}</span>}
                             {s.isExamScope && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">考査範囲</span>}
                             {s.isMiniGoal && (
@@ -983,7 +1014,7 @@ export function MaterialsView() {
                                     }
                                   }}
                                   title="ミニ目標の期限"
-                                  className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                  className="max-w-full min-w-0 px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
                                 >
                                   <option value="">未指定（直近イベントに自動追従）</option>
                                   {activeEvents.map((ev) => (
@@ -1004,12 +1035,12 @@ export function MaterialsView() {
                                       })
                                     }
                                     title="ミニ目標の目標日（任意）"
-                                    className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                    className="max-w-full px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
                                   />
                                 )}
                               </>
                             )}
-                            {s.memo && <span>{s.memo}</span>}
+                            {s.memo && <span className="break-words">{s.memo}</span>}
                             <select
                               value={s.linkedHomeworkId ?? ""}
                               onChange={(e) => {
@@ -1017,11 +1048,12 @@ export function MaterialsView() {
                                 updateMaterialSection(m.id, s.id, {
                                   linkedHomeworkId: v || undefined,
                                   category: v ? "paired_input" : undefined,
+                                  pairRatio: v ? (s.pairRatio ?? 1) : undefined,
                                   updatedAt: Date.now(),
                                 });
                               }}
                               title="セットで進める宿題"
-                              className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
+                              className="max-w-full min-w-0 px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
                             >
                               <option value="">セット宿題: なし</option>
                               {homeworks.map((hw) => (
@@ -1030,10 +1062,29 @@ export function MaterialsView() {
                                 </option>
                               ))}
                             </select>
+                            {s.linkedHomeworkId && (
+                              <select
+                                value={s.pairRatio ?? 1}
+                                onChange={(e) => {
+                                  const n = Number(e.target.value);
+                                  updateMaterialSection(m.id, s.id, {
+                                    pairRatio: n === 2 || n === 3 ? n : 1,
+                                    updatedAt: Date.now(),
+                                  });
+                                }}
+                                title="セット比率（宿題1回に対するこの教材の回数）"
+                                aria-label="セット比率"
+                                className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                              >
+                                <option value={1}>比率 1:1</option>
+                                <option value={2}>比率 1:2</option>
+                                <option value={3}>比率 1:3</option>
+                              </select>
+                            )}
                             {updatedLabel && <span>更新 {updatedLabel}</span>}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center justify-end gap-1 shrink-0 pt-1 sm:pt-0 border-t border-slate-200/60 dark:border-slate-700/50 sm:border-t-0">
                           <UnderstandingButtons
                             value={s.understanding}
                             onChange={(next) =>

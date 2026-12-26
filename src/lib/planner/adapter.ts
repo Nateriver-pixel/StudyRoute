@@ -130,6 +130,7 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
           paceFactor: mat.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor,
           prerequisiteItemId: sec.prerequisiteItemId,
           linkedHomeworkId: sec.linkedHomeworkId,
+          pairRatio: sec.pairRatio,
         });
       }
       continue;
@@ -233,6 +234,7 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
       isCompleted: false,
       isBufferSlot: false,
       category: t.category,
+      isPairedLocked: t.isPairedLocked,
     };
   });
 

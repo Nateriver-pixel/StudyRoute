@@ -501,4 +501,111 @@ describe("planAllocator deterministic tests", () => {
     const preserved = filterPreservedTasksOnRegenerate(existingTasks);
     expect(preserved.map((t) => t.id)).toEqual(["plan_2026-12-25_sec_2_c0", "task_1735100000_abc12", "plan_2026-12-26_fixed_c0"]);
   });
+
+  it("セット比率 1:2 (pairRatio: 2) で宿題1チャンクに対し若いページ順にインプット2チャンクが同日ペアロックされ、余りチャンクは単体分散・ページ順維持されること", () => {
+    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "tomii-r2",
+          materialId: "tomii-mat",
+          title: "富井の古典文法",
+          subject: "kobun",
+          category: "paired_input",
+          linkedHomeworkId: "kobun-hw",
+          pairRatio: 2,
+          rangeText: "P.1〜60", // 60p * 5m = 300m -> 12p(60m) * 5チャンク
+          minutesPerUnit: 5,
+          deadlineDate: "2026-12-31",
+        },
+        {
+          id: "kobun-hw",
+          materialId: "kobun-hw-mat",
+          homeworkId: "kobun-hw",
+          title: "宿題: 古典文法演習ノート",
+          subject: "japanese",
+          category: "homework",
+          estimatedMinutesTotal: 120, // 60m * 2チャンク
+          deadlineDate: "2026-12-31",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 390, // usable = 330 (ペア1組=180分が十分収まる)
+      bufferRatio: 0.15,
+    });
+
+    const tomiiTasks = result.tasks.filter((t) => t.materialId === "tomii-mat");
+    const hwTasks = result.tasks.filter((t) => t.itemId === "kobun-hw");
+    expect(tomiiTasks).toHaveLength(5);
+    expect(hwTasks).toHaveLength(2);
+
+    // ページ順が完全に昇順であること
+    expect(tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2, 3, 4]);
+
+    // 各宿題チャンクは同日に2チャンクのインプットとペアロックされ、インプットが宿題より先であること
+    for (const hw of hwTasks) {
+      expect(hw.isPairedLocked).toBe(true);
+      const sameDayLockedInputs = tomiiTasks.filter((t) => t.date === hw.date && t.isPairedLocked);
+      expect(sameDayLockedInputs).toHaveLength(2);
+      expect(sameDayLockedInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
+    }
+
+    // 先頭4チャンクはペアロック、末尾1チャンク（余り）は単体扱い（非ロック）で宿題とは別日に分散
+    expect(tomiiTasks.slice(0, 4).every((t) => t.isPairedLocked === true)).toBe(true);
+    expect(tomiiTasks[4].isPairedLocked).toBeUndefined();
+    expect(hwTasks.some((hw) => hw.date === tomiiTasks[4].date)).toBe(false);
+  });
+
+  it("セット比率 1:3 (pairRatio: 3) で宿題1チャンクに対し若いページ順にインプット3チャンクが同日ペアロックされ、割り切れない残り2チャンクは単体分散・ページ順維持されること", () => {
+    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "hayao-r3",
+          materialId: "hayao-mat",
+          title: "漢文早覚え速答法",
+          subject: "kanbun",
+          category: "paired_input",
+          linkedHomeworkId: "kanbun-hw",
+          pairRatio: 3,
+          rangeText: "P.1〜60", // 60p * 5m = 300m -> 12p(60m) * 5チャンク
+          minutesPerUnit: 5,
+          deadlineDate: "2026-12-31",
+        },
+        {
+          id: "kanbun-hw",
+          materialId: "kanbun-hw-mat",
+          homeworkId: "kanbun-hw",
+          title: "宿題: 漢文必携",
+          subject: "japanese",
+          category: "homework",
+          estimatedMinutesTotal: 60, // 60m * 1チャンク
+          deadlineDate: "2026-12-31",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 390, // usable = 330 (ペア1組=240分が十分収まる)
+      bufferRatio: 0.15,
+    });
+
+    const hayaoTasks = result.tasks.filter((t) => t.materialId === "hayao-mat");
+    const hwTasks = result.tasks.filter((t) => t.itemId === "kanbun-hw");
+    expect(hayaoTasks).toHaveLength(5);
+    expect(hwTasks).toHaveLength(1);
+
+    // ページ順が完全に昇順であること
+    expect(hayaoTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2, 3, 4]);
+
+    // 宿題1チャンクに対し先頭3チャンクが同日ペアロックされ、すべて宿題より先に並ぶこと
+    const hw = hwTasks[0];
+    expect(hw.isPairedLocked).toBe(true);
+    const sameDayLockedInputs = hayaoTasks.filter((t) => t.date === hw.date && t.isPairedLocked);
+    expect(sameDayLockedInputs).toHaveLength(3);
+    expect(sameDayLockedInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
+
+    // 先頭3チャンクはペアロック、残り2チャンクは非ロックの単体扱いとして他日に分散
+    expect(hayaoTasks.slice(0, 3).every((t) => t.isPairedLocked === true)).toBe(true);
+    expect(hayaoTasks.slice(3).every((t) => t.isPairedLocked === undefined)).toBe(true);
+    expect(hayaoTasks.slice(3).every((t) => t.date !== hw.date)).toBe(true);
+  });
 });
