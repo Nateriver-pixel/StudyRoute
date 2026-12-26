@@ -225,6 +225,7 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
           estimatedMinutes: chunkMinutesList[i],
           prerequisiteItemId: item.prerequisiteItemId,
           chunkIndex: i,
+          understanding: item.understanding,
         });
       }
       continue;
@@ -277,6 +278,7 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
         estimatedMinutes,
         prerequisiteItemId: item.prerequisiteItemId,
         chunkIndex: i,
+        understanding: item.understanding,
       });
     }
   }

@@ -1,14 +1,33 @@
 // src/lib/planner/priorityAndCapacity.ts
-import { CATEGORY_TIER, PLANNER_DEFAULTS, type DayCapacitySlot, type PlanChunk } from "./types";
+import { CATEGORY_TIER, PLANNER_DEFAULTS, type DayCapacitySlot, type PlanChunk, type PlanUnderstanding } from "./types";
+
+/**
+ * 単元理解度の優先順位（ng ＞ shaky ＞ 未設定 ＞ ok ＞ perfect。数値が小さいほど高優先）
+ */
+export function resolveUnderstandingRank(understanding?: PlanUnderstanding): number {
+  switch (understanding) {
+    case "ng":
+      return 1;
+    case "shaky":
+      return 2;
+    case "ok":
+      return 3;
+    case "perfect":
+      return 4;
+    default:
+      return 2.5;
+  }
+}
 
 /**
  * 完全タイブレーク順序（Canonical Comparator）
  * 1. effectiveTier ASC (T0 -> T1 -> T3 -> T4 -> T5)
  * 2. deadlineDate ASC (締切が早い順、締切なしは最後)
  * 3. subjectWeight DESC (英数100 -> 物化70 -> 生50 -> 国40 -> 他20)
- * 4. materialId ASC
- * 5. startUnit ASC
- * 6. chunkIndex ASC
+ * 4. understandingRank ASC (ng -> shaky -> 未設定 -> ok -> perfect)
+ * 5. materialId ASC
+ * 6. startUnit ASC
+ * 7. chunkIndex ASC
  */
 export function comparePlanChunks(a: PlanChunk, b: PlanChunk): number {
   if (a.effectiveTier !== b.effectiveTier) {
@@ -23,6 +42,12 @@ export function comparePlanChunks(a: PlanChunk, b: PlanChunk): number {
 
   if (a.subjectWeight !== b.subjectWeight) {
     return b.subjectWeight - a.subjectWeight;
+  }
+
+  const aUnderstanding = resolveUnderstandingRank(a.understanding);
+  const bUnderstanding = resolveUnderstandingRank(b.understanding);
+  if (aUnderstanding !== bUnderstanding) {
+    return aUnderstanding - bUnderstanding;
   }
 
   const matCmp = a.materialId.localeCompare(b.materialId);

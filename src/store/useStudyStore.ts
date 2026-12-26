@@ -21,6 +21,7 @@ import {
 } from "../types/schemas";
 import { roundMinutes, compareStudyTasks } from "../utils/planner";
 import { updatePaceFactor } from "../lib/planner/chunker";
+import { addDays } from "../lib/planner/dateAndTypes";
 import { PLANNER_DEFAULTS } from "../lib/planner/types";
 
 export type PlanMode = "minimum" | "balanced";
@@ -412,6 +413,50 @@ export const useStudyStore = create<StudyStoreState>()(
               feedback: nextCompleted ? (feedback ?? t.feedback) : undefined,
             };
           });
+
+          // △（triangle）かつ復習間隔が指定されている場合、指定日数後に復習タスクを1件自動生成する
+          if (
+            nextCompleted &&
+            feedback?.rating === "triangle" &&
+            typeof feedback.reviewIntervalDays === "number" &&
+            Number.isFinite(feedback.reviewIntervalDays) &&
+            feedback.reviewIntervalDays >= 1
+          ) {
+            const reviewDate = addDays(
+              targetTask.date,
+              Math.round(feedback.reviewIntervalDays),
+            );
+            const reviewTitle = targetTask.title.startsWith("[復習]")
+              ? targetTask.title
+              : `[復習] ${targetTask.title}`;
+            const reviewTaskId = `review_${targetTask.id}_${reviewDate}`;
+            const alreadyExists = nextTasks.some(
+              (t) =>
+                t.id === reviewTaskId ||
+                (t.date === reviewDate &&
+                  t.title === reviewTitle &&
+                  t.materialId === targetTask.materialId &&
+                  t.sectionId === targetTask.sectionId),
+            );
+            if (!alreadyExists) {
+              // 元タスクの見積時間の半分を5分単位切り上げ・最低10分にする
+              const reviewEstimatedMinutes = Math.max(
+                10,
+                Math.ceil(targetTask.estimatedMinutes / 2 / 5) * 5,
+              );
+              nextTasks.push({
+                id: reviewTaskId,
+                date: reviewDate,
+                title: reviewTitle,
+                subject: targetTask.subject,
+                materialId: targetTask.materialId,
+                sectionId: targetTask.sectionId,
+                estimatedMinutes: reviewEstimatedMinutes,
+                isCompleted: false,
+                isBufferSlot: false,
+              });
+            }
+          }
 
           const nextMaterials = shouldUpdatePace
             ? s.materials.map((m) => {

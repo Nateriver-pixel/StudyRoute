@@ -320,6 +320,7 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
           linkedHomeworkId: sec.linkedHomeworkId,
           linkMode: sec.linkMode,
           pairRatio: sec.pairRatio,
+          understanding: sec.understanding,
         });
       }
       continue;

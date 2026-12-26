@@ -12,6 +12,7 @@ import {
 import type { PlanMode } from "../../store/useStudyStore";
 import { callGeminiBackend, cleanCodeFence } from "../../utils/geminiClient";
 import { formatUnitsToRange } from "../../utils/rangeParser";
+import { addDays } from "../../lib/planner/dateAndTypes";
 import { assertAiResponseOk, parseJsonObject } from "../geminiHelpers";
 
 export const AiConsultResultSchema = z.object({
@@ -122,11 +123,9 @@ export interface ConsultAiPlanInput {
 }
 
 /**
- * 学習計画の相談・リスケ提案を取得する。
+ * 学習計画の相談・リスケ提案用プロンプトを構築する。
  */
-export async function consultAiPlan(
-  input: ConsultAiPlanInput,
-): Promise<AiConsultResult> {
+export function buildConsultAiPlanPrompt(input: ConsultAiPlanInput): string {
   const {
     prompt,
     todayKey,
@@ -152,6 +151,32 @@ export async function consultAiPlan(
       return true;
     })
     .slice(0, 40);
+  // 直近7日以内の完了済みタスクから commentChips または freeComment があるものを最大10件抽出
+  const feedbackStartDate = addDays(todayKey, -7);
+  const recentFeedbacks = tasks
+    .filter((t) => {
+      if (!t.isCompleted || !t.feedback) return false;
+      if (t.date < feedbackStartDate || t.date > todayKey) return false;
+      const hasChips =
+        Array.isArray(t.feedback.commentChips) &&
+        t.feedback.commentChips.length > 0;
+      const hasComment =
+        typeof t.feedback.freeComment === "string" &&
+        t.feedback.freeComment.trim().length > 0;
+      return hasChips || hasComment;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 10)
+    .map((t) => ({
+      date: t.date,
+      title: t.title,
+      subject: t.subject,
+      materialId: t.materialId,
+      rating: t.feedback?.rating,
+      actualMinutes: t.actualMinutes ?? t.feedback?.actualMinutes,
+      commentChips: t.feedback?.commentChips ?? [],
+      freeComment: t.feedback?.freeComment?.trim() ?? "",
+    }));
   const activeEvents = events
     .filter((e) => !e.isArchived && e.targetDate >= todayKey)
     .slice(0, 10);
@@ -191,7 +216,7 @@ export async function consultAiPlan(
         ].join("\n")
       : "";
 
-  const fullPrompt = [
+  return [
     "あなたは学習管理アプリ StudyRoute のAIプランナーです。",
     "ユーザーの相談内容と現在の学習データをもとに、リスケジュール・計画調整案を JSON のみで返してください。",
     `今日の日付: ${todayKey}`,
@@ -202,6 +227,7 @@ export async function consultAiPlan(
     `教材一覧: ${JSON.stringify(matSummaries)}`,
     `登録済みミニ目標（期限・対象教材・達成条件）: ${JSON.stringify(miniGoalSummaries)}`,
     `今日以降の未完了タスク: ${JSON.stringify(upcomingTasks)}`,
+    `直近の完了タスクの振り返り（つまずき・メモ）: ${JSON.stringify(recentFeedbacks)}`,
     `対象期間: ${targetStartDate || todayKey} 〜 ${targetEndDate || "未指定"}`,
     `対象教科: ${targetSubject || "全教科"}`,
     refinementBlock,
@@ -209,6 +235,7 @@ export async function consultAiPlan(
     `ユーザーの相談: ${prompt}`,
     "",
     "【出力ルール（厳守）】",
+    "- 直近の完了タスクの振り返り（つまずき・メモ）がある場合は、どの教材でつまずいたか・残されたメモを踏まえて時間配分や復習配置・アドバイスに反映すること。",
     "- 1タスクの estimatedMinutes は必ず最大60分以下にし、60分を超える場合は複数タスクに分割すること。",
     "- ページ範囲を持つタスク（P.〜等）は1タスクあたり絶対に50ページ以下（最大50P）に分割すること。",
     "- インプット教材（例：「富井の古典文法」「漢文早覚え速答法」等の解説・インプット教材）とアウトプット（例：「国語の宿題」「問題演習」等）がセット配置として指定された場合、別日に分離させず必ず同一日にペアで配置すること。",
@@ -228,7 +255,15 @@ export async function consultAiPlan(
     '  - "capacityOverrides": 日付ごとのキャパ変更提案（例: { "2026-12-20": 150 }。変更なしなら {}）',
     '  - "startDateKey": ユーザーが計画の開始日を指定した場合は YYYY-MM-DD 形式で設定（指定がなければ省略）',
   ].join("\n");
+}
 
+/**
+ * 学習計画の相談・リスケ提案を取得する。
+ */
+export async function consultAiPlan(
+  input: ConsultAiPlanInput,
+): Promise<AiConsultResult> {
+  const fullPrompt = buildConsultAiPlanPrompt(input);
   const raw = await callGeminiBackend(fullPrompt);
   const obj = parseJsonObject(raw);
   const result = AiConsultResultSchema.safeParse(obj);

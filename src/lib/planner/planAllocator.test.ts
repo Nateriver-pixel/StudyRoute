@@ -1,5 +1,6 @@
 // src/lib/planner/planAllocator.test.ts
 import { describe, expect, it } from "vitest";
+import { buildConsultAiPlanPrompt } from "../../services/prompts/consultPrompt";
 import { filterPreservedTasksOnRegenerate, useStudyStore } from "../../store/useStudyStore";
 import type { DayCapacity, Homework, Material, StudyBreak, StudyEvent, StudyTask } from "../../types/schemas";
 import { generateStudyPlanWithEngine } from "./adapter";
@@ -1497,5 +1498,386 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     expect(updatedTask?.feedback?.rating).toBe("circle");
 
     useStudyStore.setState({ materials: [], tasks: [] });
+  });
+});
+
+describe("understanding priority allocation tests", () => {
+  it("同条件・同優先度・同締切の単元が複数あるとき、ng / shaky が ok / perfect より先に配置されること（allocateSchedule）", () => {
+    const dates = ["2026-12-26", "2026-12-27"];
+    const items: PlannerInputItem[] = [
+      {
+        id: "u-perfect",
+        materialId: "mat-a",
+        title: "単元A（◎）",
+        subject: "math",
+        category: "mock_exam",
+        deadlineDate: "2026-12-27",
+        estimatedMinutesTotal: 60,
+        understanding: "perfect",
+      },
+      {
+        id: "u-ok",
+        materialId: "mat-b",
+        title: "単元B（○）",
+        subject: "math",
+        category: "mock_exam",
+        deadlineDate: "2026-12-27",
+        estimatedMinutesTotal: 60,
+        understanding: "ok",
+      },
+      {
+        id: "u-shaky",
+        materialId: "mat-c",
+        title: "単元C（△）",
+        subject: "math",
+        category: "mock_exam",
+        deadlineDate: "2026-12-27",
+        estimatedMinutesTotal: 60,
+        understanding: "shaky",
+      },
+      {
+        id: "u-ng",
+        materialId: "mat-d",
+        title: "単元D（×）",
+        subject: "math",
+        category: "mock_exam",
+        deadlineDate: "2026-12-27",
+        estimatedMinutesTotal: 60,
+        understanding: "ng",
+      },
+    ];
+
+    const result = allocateSchedule({
+      items,
+      dates,
+      getRawMaxMinutes: () => 300, // buffer=30, usable=270 (教科上限50%=135分 -> 1日あたり60分×2件)
+      bufferRatio: 0.1,
+    });
+
+    const ngTask = result.tasks.find((t) => t.itemId === "u-ng")!;
+    const shakyTask = result.tasks.find((t) => t.itemId === "u-shaky")!;
+    const okTask = result.tasks.find((t) => t.itemId === "u-ok")!;
+    const perfectTask = result.tasks.find((t) => t.itemId === "u-perfect")!;
+
+    expect(ngTask).toBeDefined();
+    expect(shakyTask).toBeDefined();
+    expect(okTask).toBeDefined();
+    expect(perfectTask).toBeDefined();
+
+    // ng / shaky が 1日目、ok / perfect が 2日目に配置されること
+    expect(ngTask.date).toBe("2026-12-26");
+    expect(shakyTask.date).toBe("2026-12-26");
+    expect(okTask.date).toBe("2026-12-27");
+    expect(perfectTask.date).toBe("2026-12-27");
+
+    // 同日内でも ng が shaky より先、ok が perfect より先に並ぶこと
+    expect(ngTask.orderInDay).toBeLessThan(shakyTask.orderInDay);
+    expect(okTask.orderInDay).toBeLessThan(perfectTask.orderInDay);
+  });
+
+  it("balanced モードの generateStudyPlanWithEngine でも、同条件・同締切の単元で ng / shaky が ok / perfect より先に配置されること", () => {
+    const cap: DayCapacity = {
+      profileName: "vacation",
+      weekdayMinutes: { mon: 300, tue: 300, wed: 300, thu: 300, fri: 300, sat: 300, sun: 300 },
+      overrides: {},
+      bufferRatio: 0.1,
+      bufferWeekdays: [],
+    };
+    const events: StudyEvent[] = [
+      {
+        id: "ev-mock",
+        title: "冬休み模試",
+        type: "mock",
+        targetDate: "2026-12-29",
+        isArchived: false,
+      },
+    ];
+    const materials: Material[] = [
+      {
+        id: "m-perfect",
+        name: "数学問題集A",
+        subject: "math",
+        unit: "page",
+        totalAmount: 10,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 6,
+        priority: "medium",
+        eventIds: ["ev-mock"],
+        sections: [
+          {
+            id: "sec-perfect",
+            title: "二次関数",
+            startUnit: 0,
+            endUnit: 0,
+            isExamScope: true,
+            estimatedMinutes: 60,
+            understanding: "perfect",
+            eventIds: ["ev-mock"],
+          },
+        ],
+        updatedAt: 1,
+      },
+      {
+        id: "m-ok",
+        name: "数学問題集B",
+        subject: "math",
+        unit: "page",
+        totalAmount: 10,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 6,
+        priority: "medium",
+        eventIds: ["ev-mock"],
+        sections: [
+          {
+            id: "sec-ok",
+            title: "三角比",
+            startUnit: 0,
+            endUnit: 0,
+            isExamScope: true,
+            estimatedMinutes: 60,
+            understanding: "ok",
+            eventIds: ["ev-mock"],
+          },
+        ],
+        updatedAt: 1,
+      },
+      {
+        id: "m-shaky",
+        name: "数学問題集C",
+        subject: "math",
+        unit: "page",
+        totalAmount: 10,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 6,
+        priority: "medium",
+        eventIds: ["ev-mock"],
+        sections: [
+          {
+            id: "sec-shaky",
+            title: "場合の数",
+            startUnit: 0,
+            endUnit: 0,
+            isExamScope: true,
+            estimatedMinutes: 60,
+            understanding: "shaky",
+            eventIds: ["ev-mock"],
+          },
+        ],
+        updatedAt: 1,
+      },
+      {
+        id: "m-ng",
+        name: "数学問題集D",
+        subject: "math",
+        unit: "page",
+        totalAmount: 10,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 6,
+        priority: "medium",
+        eventIds: ["ev-mock"],
+        sections: [
+          {
+            id: "sec-ng",
+            title: "確率",
+            startUnit: 0,
+            endUnit: 0,
+            isExamScope: true,
+            estimatedMinutes: 60,
+            understanding: "ng",
+            eventIds: ["ev-mock"],
+          },
+        ],
+        updatedAt: 1,
+      },
+    ];
+
+    const plan = generateStudyPlanWithEngine({
+      materials,
+      events,
+      homeworks: [],
+      capacity: cap,
+      planMode: "balanced",
+      todayKey: "2026-12-26",
+    });
+
+    const idxNg = plan.tasks.findIndex((t) => t.sectionId === "sec-ng");
+    const idxShaky = plan.tasks.findIndex((t) => t.sectionId === "sec-shaky");
+    const idxOk = plan.tasks.findIndex((t) => t.sectionId === "sec-ok");
+    const idxPerfect = plan.tasks.findIndex((t) => t.sectionId === "sec-perfect");
+
+    expect(idxNg).toBeGreaterThanOrEqual(0);
+    expect(idxShaky).toBeGreaterThanOrEqual(0);
+    expect(idxOk).toBeGreaterThanOrEqual(0);
+    expect(idxPerfect).toBeGreaterThanOrEqual(0);
+
+    // 全体の配置順（日付昇順→日内順）で ng < shaky < ok < perfect の順に配置されること
+    expect(idxNg).toBeLessThan(idxShaky);
+    expect(idxShaky).toBeLessThan(idxOk);
+    expect(idxOk).toBeLessThan(idxPerfect);
+  });
+});
+
+describe("phase C: triangle auto-review & AI consult feedback context", () => {
+  it("triangle + reviewIntervalDays: 3 で完了したときに3日後に復習タスクが1件生成され、同一条件での重複生成が防がれること", () => {
+    const prevTasks = useStudyStore.getState().tasks;
+    const prevMaterials = useStudyStore.getState().materials;
+
+    try {
+      const baseTask: StudyTask = {
+        id: "task-tri-1",
+        date: "2026-12-26",
+        title: "青チャート 1A: 例題12",
+        subject: "math",
+        materialId: "mat-ao",
+        sectionId: "sec-12",
+        estimatedMinutes: 45, // 半分=22.5 -> 5分単位切り上げで25分
+        isCompleted: false,
+        isBufferSlot: false,
+      };
+      const shortTask: StudyTask = {
+        id: "task-tri-short",
+        date: "2026-12-26",
+        title: "英単語 1-50",
+        subject: "english",
+        materialId: "mat-word",
+        estimatedMinutes: 15, // 半分=7.5 -> 最低10分
+        isCompleted: false,
+        isBufferSlot: false,
+      };
+
+      useStudyStore.setState({
+        tasks: [baseTask, shortTask],
+        materials: [],
+      });
+
+      // 1回目の完了（triangle + 3日後）
+      useStudyStore.getState().completeTaskWithFeedback("task-tri-1", 50, "just", {
+        rating: "triangle",
+        actualMinutes: 50,
+        reviewIntervalDays: 3,
+        commentChips: ["思ったより難しかった"],
+        freeComment: "例題12の誘導で詰まった",
+      });
+
+      const tasksAfterFirst = useStudyStore.getState().tasks;
+      const reviewTasks = tasksAfterFirst.filter((t) => t.id.startsWith("review_task-tri-1_"));
+      expect(reviewTasks).toHaveLength(1);
+      expect(reviewTasks[0]).toMatchObject({
+        date: "2026-12-29",
+        title: "[復習] 青チャート 1A: 例題12",
+        subject: "math",
+        materialId: "mat-ao",
+        sectionId: "sec-12",
+        estimatedMinutes: 25,
+        isCompleted: false,
+        isBufferSlot: false,
+      });
+
+      // 短いタスクは最低10分にクランプされること
+      useStudyStore.getState().completeTaskWithFeedback("task-tri-short", 15, "just", {
+        rating: "triangle",
+        actualMinutes: 15,
+        reviewIntervalDays: 1,
+      });
+      const shortReview = useStudyStore.getState().tasks.find((t) => t.id.startsWith("review_task-tri-short_"));
+      expect(shortReview).toBeDefined();
+      expect(shortReview!.date).toBe("2026-12-27");
+      expect(shortReview!.estimatedMinutes).toBe(10);
+
+      // 未完了に戻してから同じ条件で再完了しても、同日の復習タスクが二重作成されないこと
+      useStudyStore.getState().toggleTaskCompleted("task-tri-1");
+      useStudyStore.getState().completeTaskWithFeedback("task-tri-1", 50, "just", {
+        rating: "triangle",
+        actualMinutes: 50,
+        reviewIntervalDays: 3,
+      });
+
+      const reviewTasksAfterSecond = useStudyStore
+        .getState()
+        .tasks.filter((t) => t.date === "2026-12-29" && t.title === "[復習] 青チャート 1A: 例題12");
+      expect(reviewTasksAfterSecond).toHaveLength(1);
+    } finally {
+      useStudyStore.setState({ tasks: prevTasks, materials: prevMaterials });
+    }
+  });
+
+  it("consultPrompt.ts の出力に直近7日以内の完了タスクの commentChips / freeComment が含まれ、範囲外やコメントなしタスクは含まれないこと", () => {
+    const cap: DayCapacity = {
+      profileName: "regular",
+      weekdayMinutes: { mon: 120, tue: 120, wed: 120, thu: 120, fri: 120, sat: 240, sun: 240 },
+      overrides: {},
+      bufferRatio: 0.1,
+      bufferWeekdays: ["sun"],
+    };
+
+    const tasks: StudyTask[] = [
+      {
+        id: "done-recent-1",
+        date: "2026-12-25",
+        title: "青チャート 1A: 二次関数",
+        subject: "math",
+        materialId: "mat-ao",
+        estimatedMinutes: 60,
+        actualMinutes: 75,
+        isCompleted: true,
+        isBufferSlot: false,
+        feedback: {
+          rating: "triangle",
+          actualMinutes: 75,
+          commentChips: ["思ったより難しかった", "計算ミス多い"],
+          freeComment: "例題12の場合分けでつまずいた",
+        },
+      },
+      {
+        id: "done-old",
+        date: "2026-12-10", // 16日前（直近7日外）
+        title: "古い完了タスク",
+        subject: "english",
+        estimatedMinutes: 30,
+        isCompleted: true,
+        isBufferSlot: false,
+        feedback: {
+          rating: "circle",
+          commentChips: ["簡単だった"],
+          freeComment: "古いメモは除外されるべき",
+        },
+      },
+      {
+        id: "done-no-comment",
+        date: "2026-12-26",
+        title: "コメントなしの完了タスク",
+        subject: "japanese",
+        estimatedMinutes: 30,
+        isCompleted: true,
+        isBufferSlot: false,
+        feedback: {
+          rating: "double_circle",
+          commentChips: [],
+          freeComment: "   ",
+        },
+      },
+    ];
+
+    const promptText = buildConsultAiPlanPrompt({
+      prompt: "来週の計画を見直したい",
+      todayKey: "2026-12-26",
+      planMode: "balanced",
+      events: [],
+      materials: [],
+      homeworks: [],
+      tasks,
+      capacity: cap,
+    });
+
+    expect(promptText).toContain("直近の完了タスクの振り返り（つまずき・メモ）");
+    expect(promptText).toContain("思ったより難しかった");
+    expect(promptText).toContain("計算ミス多い");
+    expect(promptText).toContain("例題12の場合分けでつまずいた");
+    expect(promptText).not.toContain("古いメモは除外されるべき");
+    expect(promptText).not.toContain("コメントなしの完了タスク");
   });
 });

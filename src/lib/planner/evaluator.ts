@@ -10,6 +10,7 @@ export interface ScoreBreakdown {
   materialClusterPenalty: number;
   subjectImbalancePenalty: number;
   loadVariancePenalty: number;
+  understandingPriorityPenalty: number;
 }
 
 export interface EvaluateScheduleInput {
@@ -35,6 +36,8 @@ const WEIGHTS = {
   materialClusterBase: 200,
   subjectImbalancePerMinute: 10,
   loadVarianceScale: 500,
+  understandingNgPerDay: 12,
+  understandingShakyPerDay: 6,
 } as const;
 
 export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
@@ -154,7 +157,28 @@ export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
     }
   }
 
-  const total = unscheduledPenalty + overflowPenalty + pairSplitPenalty + homeworkLatePenalty + materialClusterPenalty + subjectImbalancePenalty + loadVariancePenalty;
+  // 7. 理解度が低い単元（ng / shaky）が後ろの日付に置かれるペナルティ
+  const dateIndexMap = new Map<string, number>();
+  sortedDates.forEach((d, idx) => dateIndexMap.set(d, idx));
+  let understandingPriorityPenalty = 0;
+  for (const task of tasks) {
+    const dayIdx = dateIndexMap.get(task.date) ?? 0;
+    if (task.understanding === "ng") {
+      understandingPriorityPenalty += dayIdx * WEIGHTS.understandingNgPerDay;
+    } else if (task.understanding === "shaky") {
+      understandingPriorityPenalty += dayIdx * WEIGHTS.understandingShakyPerDay;
+    }
+  }
+
+  const total =
+    unscheduledPenalty +
+    overflowPenalty +
+    pairSplitPenalty +
+    homeworkLatePenalty +
+    materialClusterPenalty +
+    subjectImbalancePenalty +
+    loadVariancePenalty +
+    understandingPriorityPenalty;
 
   return {
     total,
@@ -165,5 +189,6 @@ export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
     materialClusterPenalty,
     subjectImbalancePenalty,
     loadVariancePenalty,
+    understandingPriorityPenalty,
   };
 }

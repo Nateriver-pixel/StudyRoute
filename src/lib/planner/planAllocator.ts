@@ -1,7 +1,15 @@
 // src/lib/planner/planAllocator.ts
 import { buildPlanChunks } from "./chunker";
 import { evaluateSchedule } from "./evaluator";
-import { buildCapacityMap, canFitCapacity, canFitSubjectCap, comparePlanChunks, consumeCapacity, sortPlanChunks } from "./priorityAndCapacity";
+import {
+  buildCapacityMap,
+  canFitCapacity,
+  canFitSubjectCap,
+  comparePlanChunks,
+  consumeCapacity,
+  resolveUnderstandingRank,
+  sortPlanChunks,
+} from "./priorityAndCapacity";
 import {
   CATEGORY_TIER,
   PLANNER_DEFAULTS,
@@ -334,8 +342,8 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     return chunk.deadlineDate ? sortedDates.filter((d) => d <= chunk.deadlineDate!) : sortedDates;
   };
 
-  // 均等化優先で候補日を並べ替え
-  const sortDatesBalanced = (candidateDates: string[], materialId: string): string[] => {
+  // 均等化優先で候補日を並べ替え（理解度が ng / shaky の単元は教材分散を守りつつ早い日を優先）
+  const sortDatesBalanced = (candidateDates: string[], materialId: string, preferEarlierDate = false): string[] => {
     return [...candidateDates].sort((a, b) => {
       const countA = getMaterialCountOnDate(a, materialId);
       const countB = getMaterialCountOnDate(b, materialId);
@@ -343,6 +351,11 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       const underTargetB = countB < getMaterialTargetOnDate(b, materialId) ? 0 : 1;
       if (underTargetA !== underTargetB) return underTargetA - underTargetB;
       if (countA !== countB) return countA - countB;
+
+      if (preferEarlierDate) {
+        const dateCmp = a.localeCompare(b);
+        if (dateCmp !== 0) return dateCmp;
+      }
 
       const loadA = capacityMap[a]?.assignedMinutes ?? 0;
       const loadB = capacityMap[b]?.assignedMinutes ?? 0;
@@ -693,6 +706,7 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       estimatedMinutes: chunk.estimatedMinutes,
       orderInDay: nextOrder(date),
       isRelaxedPairing: isRelaxedPairing || undefined,
+      understanding: chunk.understanding,
     });
   };
 
@@ -750,7 +764,8 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
     }
 
     const earlyDates = getCandidateDatesForChunk(chunk, true);
-    const orderedDates = sortDatesBalanced(earlyDates, chunk.materialId);
+    const preferEarlier = chunk.understanding === "ng" || chunk.understanding === "shaky";
+    const orderedDates = sortDatesBalanced(earlyDates, chunk.materialId, preferEarlier);
     const chosenDate = findBestDate(chunk, orderedDates, {
       ignorePrerequisite: false,
       ignoreSubjectCap: false,
@@ -842,8 +857,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
       }
     }
 
-    const earlyDates = sortDatesBalanced(getCandidateDatesForChunk(chunk, true), chunk.materialId);
-    const fullDates = sortDatesBalanced(getCandidateDatesForChunk(chunk, false), chunk.materialId);
+    const preferEarlier = chunk.understanding === "ng" || chunk.understanding === "shaky";
+    const earlyDates = sortDatesBalanced(getCandidateDatesForChunk(chunk, true), chunk.materialId, preferEarlier);
+    const fullDates = sortDatesBalanced(getCandidateDatesForChunk(chunk, false), chunk.materialId, preferEarlier);
     const allowOverflow = Boolean(chunk.deadlineDate);
     const isSplitPair = splitPairChunkIds.has(chunk.chunkId);
 
@@ -1224,6 +1240,9 @@ export function allocateSchedule(input: AllocateScheduleInput): AllocateSchedule
         return compareByUnitAsc(chunkA, chunkB);
       }
     }
+
+    const uCmp = resolveUnderstandingRank(a.understanding) - resolveUnderstandingRank(b.understanding);
+    if (uCmp !== 0) return uCmp;
 
     return a.orderInDay - b.orderInDay;
   });

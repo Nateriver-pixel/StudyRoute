@@ -16,6 +16,7 @@ export const CATEGORY_TIER = {
 export type PlanCategory = keyof typeof CATEGORY_TIER;
 export type TierValue = (typeof CATEGORY_TIER)[PlanCategory];
 export type LinkMode = "pair_ratio" | "frontload_before_homework";
+export type PlanUnderstanding = "perfect" | "ok" | "shaky" | "ng";
 
 /**
  * 第2層：教科ウェイト (SUBJECT_WEIGHT)
@@ -116,6 +117,7 @@ export interface PlannerInputItem {
   linkMode?: LinkMode; // セット紐付け時の配分モード（デフォルト "pair_ratio"）
   pairRatio?: 1 | 2 | 3; // 宿題1チャンクに対するインプット教材のセットチャンク数（デフォルト1）
   isPairedInput?: boolean;
+  understanding?: PlanUnderstanding; // 単元理解度（ng / shaky を優先配置）
 }
 
 /**
@@ -139,6 +141,7 @@ export interface PlanChunk {
   estimatedMinutes: number; // 5分単位切り上げ済み（最低5分）
   prerequisiteItemId?: string;
   chunkIndex: number;
+  understanding?: PlanUnderstanding;
 }
 
 /**
@@ -172,6 +175,7 @@ export interface AllocatedTask {
   orderInDay: number;
   isPairedLocked?: boolean; // 宿題とペアロック配置された場合 true
   isRelaxedPairing?: boolean; // デッドロック解除弁でロック緩和された場合 true
+  understanding?: PlanUnderstanding;
 }
 
 /**
