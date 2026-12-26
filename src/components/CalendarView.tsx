@@ -3,6 +3,7 @@ import { useStudyStore } from "../store/useStudyStore";
 import type {
   StudyBreak,
   StudyEvent,
+  StudyTask,
   Subject,
   Understanding,
 } from "../types/schemas";
@@ -13,6 +14,7 @@ import {
   formatEventTimeLabel,
 } from "./EventFormModal";
 import { BreakFormModal } from "./BreakFormModal";
+import { TaskFeedbackModal } from "./TaskFeedbackModal";
 import { UnderstandingButtons } from "./UnderstandingButtons";
 import { CalendarEventList } from "./calendar/CalendarEventList";
 import { DayDetailModal } from "./calendar/DayDetailModal";
@@ -120,6 +122,7 @@ export function CalendarView() {
     addBreak,
     updateBreak,
     deleteBreak,
+    completeTaskWithFeedback,
     toggleTaskCompleted,
     updateMaterialSection,
   } = useStudyStore();
@@ -146,6 +149,8 @@ export function CalendarView() {
   const [selectedDetailDate, setSelectedDetailDate] = useState<string | null>(
     null,
   );
+  const [feedbackTargetTask, setFeedbackTargetTask] =
+    useState<StudyTask | null>(null);
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [planStartDateKey, setPlanStartDateKey] = useState("");
   const [planToast, setPlanToast] = useState<string | null>(null);
@@ -221,6 +226,14 @@ export function CalendarView() {
     );
   };
 
+  const handleTaskToggle = (t: StudyTask) => {
+    if (t.isCompleted) {
+      toggleTaskCompleted(t.id);
+    } else {
+      setFeedbackTargetTask(t);
+    }
+  };
+
   const renderSingleTaskRow = (t: (typeof tasks)[number]) => {
     const info = formatTaskText(t);
     const isPaired = Boolean(
@@ -238,7 +251,7 @@ export function CalendarView() {
         key={t.id}
         onClick={(evt) => {
           evt.stopPropagation();
-          toggleTaskCompleted(t.id);
+          handleTaskToggle(t);
         }}
         className={`flex flex-col gap-1 rounded-lg px-1.5 py-1.5 transition cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 ${
           t.isCompleted ? "text-slate-400 dark:text-slate-500" : ""
@@ -250,7 +263,7 @@ export function CalendarView() {
             type="button"
             onClick={(evt) => {
               evt.stopPropagation();
-              toggleTaskCompleted(t.id);
+              handleTaskToggle(t);
             }}
             aria-label={
               t.isCompleted
@@ -399,7 +412,7 @@ export function CalendarView() {
                 type="button"
                 onClick={(evt) => {
                   evt.stopPropagation();
-                  toggleTaskCompleted(t.id);
+                  handleTaskToggle(t);
                 }}
                 aria-label={`${info.label} (${t.estimatedMinutes}分)の完了切り替え`}
                 className={`px-1.5 py-[1px] text-[10px] font-bold rounded border transition cursor-pointer ${
@@ -1288,6 +1301,7 @@ export function CalendarView() {
         homeworks={homeworks}
         onClose={() => setSelectedDetailDate(null)}
         onToggleTaskCompleted={toggleTaskCompleted}
+        onRequestCompleteTask={(task) => setFeedbackTargetTask(task)}
         onAddEvent={(dateKey) => {
           setSelectedDetailDate(null);
           openAddModal(dateKey);
@@ -1301,6 +1315,32 @@ export function CalendarView() {
           openEditBreakModal(brk);
         }}
         onViewWeek={handleViewWeek}
+      />
+
+      <TaskFeedbackModal
+        isOpen={Boolean(feedbackTargetTask)}
+        taskTitle={
+          feedbackTargetTask ? formatTaskText(feedbackTargetTask).label : ""
+        }
+        estimatedMinutes={feedbackTargetTask?.estimatedMinutes ?? 30}
+        initialFeedback={feedbackTargetTask?.feedback}
+        onClose={() => setFeedbackTargetTask(null)}
+        onSubmit={(payload) => {
+          if (!feedbackTargetTask) return;
+          completeTaskWithFeedback(
+            feedbackTargetTask.id,
+            payload.actualMinutes,
+            payload.legacyPaceFeedback,
+            {
+              rating: payload.rating,
+              actualMinutes: payload.actualMinutes,
+              commentChips: payload.commentChips,
+              freeComment: payload.freeComment || undefined,
+              reviewIntervalDays: payload.reviewIntervalDays,
+            },
+          );
+          setFeedbackTargetTask(null);
+        }}
       />
 
       {planModalOpen && (

@@ -731,6 +731,9 @@ export function MaterialsView() {
           const { pct, label: progressLabel } = getMaterialProgress(m);
           const examCount = m.sections.filter((s) => s.isExamScope).length;
           const miniGoalCount = m.sections.filter((s) => s.isMiniGoal).length;
+          const paceFactor = m.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
+          const isPaceModified =
+            Math.abs(paceFactor - PLANNER_DEFAULTS.initialPaceFactor) >= 0.001;
           const open = expandedId === m.id;
           return (
             <div key={m.id} className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-2">
@@ -791,6 +794,28 @@ export function MaterialsView() {
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500">{getDisplaySubjectName(m.subject, m.subjectName)}</span>
                         {examCount > 0 && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">考査範囲 {examCount}</span>}
                         {miniGoalCount > 0 && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-600 dark:text-teal-400">ミニ目標 {miniGoalCount}件</span>}
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            isPaceModified
+                              ? "bg-violet-500/15 text-violet-600 dark:text-violet-400"
+                              : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                          }`}
+                        >
+                          ペース補正: {paceFactor.toFixed(2)}x
+                        </span>
+                        {isPaceModified && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateMaterial(m.id, {
+                                paceFactor: PLANNER_DEFAULTS.initialPaceFactor,
+                              })
+                            }
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-violet-500/15 text-slate-600 dark:text-slate-300 hover:text-violet-600 dark:hover:text-violet-400 border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
+                          >
+                            1.0に戻す
+                          </button>
+                        )}
                       </div>
                       <h3 className="text-sm font-black mt-1 truncate">{m.name}</h3>
                     </>

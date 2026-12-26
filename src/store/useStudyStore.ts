@@ -20,6 +20,8 @@ import {
   type TaskFeedback,
 } from "../types/schemas";
 import { roundMinutes, compareStudyTasks } from "../utils/planner";
+import { updatePaceFactor } from "../lib/planner/chunker";
+import { PLANNER_DEFAULTS } from "../lib/planner/types";
 
 export type PlanMode = "minimum" | "balanced";
 export type ThemeMode = "light" | "dark";
@@ -382,23 +384,58 @@ export const useStudyStore = create<StudyStoreState>()(
           ),
         })),
       completeTaskWithFeedback: (id, actualMinutes, paceFeedback, feedback) =>
-        set((s) => ({
-          tasks: s.tasks.map((t) => {
+        set((s) => {
+          const targetTask = s.tasks.find((t) => t.id === id);
+          if (!targetTask) return s;
+
+          const nextCompleted = !targetTask.isCompleted;
+          const effectiveActualMinutes =
+            actualMinutes ?? feedback?.actualMinutes;
+          const shouldUpdatePace =
+            nextCompleted &&
+            feedback?.rating !== "square" &&
+            typeof effectiveActualMinutes === "number" &&
+            Number.isFinite(effectiveActualMinutes) &&
+            effectiveActualMinutes > 0 &&
+            targetTask.estimatedMinutes > 0 &&
+            Boolean(targetTask.materialId);
+
+          const nextTasks = s.tasks.map((t) => {
             if (t.id !== id) return t;
-            const nextCompleted = !t.isCompleted;
             return {
               ...t,
               isCompleted: nextCompleted,
-              actualMinutes: nextCompleted
-                ? (actualMinutes ?? t.actualMinutes)
-                : undefined,
+              actualMinutes: nextCompleted ? effectiveActualMinutes : undefined,
               paceFeedback: nextCompleted
                 ? (paceFeedback ?? t.paceFeedback)
                 : undefined,
               feedback: nextCompleted ? (feedback ?? t.feedback) : undefined,
             };
-          }),
-        })),
+          });
+
+          const nextMaterials = shouldUpdatePace
+            ? s.materials.map((m) => {
+                if (m.id !== targetTask.materialId) return m;
+                const oldPaceFactor =
+                  m.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
+                const nextPaceFactor = updatePaceFactor(
+                  oldPaceFactor,
+                  targetTask.estimatedMinutes,
+                  effectiveActualMinutes,
+                );
+                return {
+                  ...m,
+                  paceFactor: nextPaceFactor,
+                  updatedAt: Date.now(),
+                };
+              })
+            : s.materials;
+
+          return {
+            tasks: nextTasks,
+            materials: nextMaterials,
+          };
+        }),
       replaceTasks: (nextTasks, todayKey) =>
         set((s) => {
           const processedNext = nextTasks.map((t) => ({

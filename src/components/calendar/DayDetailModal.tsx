@@ -24,6 +24,7 @@ interface DayDetailModalProps {
   homeworks: Homework[];
   onClose: () => void;
   onToggleTaskCompleted: (taskId: string) => void;
+  onRequestCompleteTask?: (task: StudyTask) => void;
   onAddEvent: (dateKey: string) => void;
   onEditEvent: (event: StudyEvent) => void;
   onEditBreak?: (breakItem: StudyBreak) => void;
@@ -112,6 +113,7 @@ export function DayDetailModal({
   homeworks,
   onClose,
   onToggleTaskCompleted,
+  onRequestCompleteTask,
   onAddEvent,
   onEditEvent,
   onEditBreak,
@@ -165,6 +167,14 @@ export function DayDetailModal({
   );
   const completedCount = tasks.filter((t) => t.isCompleted).length;
   const totalCount = tasks.length;
+
+  const handleTaskToggle = (t: StudyTask) => {
+    if (!t.isCompleted && onRequestCompleteTask) {
+      onRequestCompleteTask(t);
+    } else {
+      onToggleTaskCompleted(t.id);
+    }
+  };
 
   const handleAddEventClick = () => {
     onClose();
@@ -336,7 +346,7 @@ export function DayDetailModal({
                   return (
                     <div
                       key={t.id}
-                      onClick={() => onToggleTaskCompleted(t.id)}
+                      onClick={() => handleTaskToggle(t)}
                       className={`text-xs font-bold flex items-center justify-between gap-2 rounded-xl p-2 border transition cursor-pointer hover:bg-slate-50 dark:hover:bg-[#181d2c] ${
                         t.isCompleted
                           ? "bg-slate-50/50 dark:bg-slate-900/30 border-slate-200 dark:border-slate-800/80 text-slate-400 dark:text-slate-500"
@@ -348,7 +358,7 @@ export function DayDetailModal({
                           type="button"
                           onClick={(evt) => {
                             evt.stopPropagation();
-                            onToggleTaskCompleted(t.id);
+                            handleTaskToggle(t);
                           }}
                           aria-label={
                             t.isCompleted

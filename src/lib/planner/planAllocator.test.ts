@@ -1,6 +1,6 @@
 // src/lib/planner/planAllocator.test.ts
 import { describe, expect, it } from "vitest";
-import { filterPreservedTasksOnRegenerate } from "../../store/useStudyStore";
+import { filterPreservedTasksOnRegenerate, useStudyStore } from "../../store/useStudyStore";
 import type { DayCapacity, Homework, Material, StudyBreak, StudyEvent, StudyTask } from "../../types/schemas";
 import { generateStudyPlanWithEngine } from "./adapter";
 import { buildPlanChunks, computeTotalChunkedMinutes, sanitizeTitle, updatePaceFactor } from "./chunker";
@@ -1392,5 +1392,110 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     expect(namedTasks.length).toBeGreaterThan(0);
     // 意味のある単元名は維持されること
     expect(namedTasks[0].title).toMatch(/^富井の古典文法: 第1章 助動詞 \(P\d+〜\d+\)$/);
+  });
+
+  it("completeTaskWithFeedback で実測時間ありのとき対象教材の paceFactor が更新され feedback も保存されること", () => {
+    const material: Material = {
+      id: "mat-pace-1",
+      name: "青チャート",
+      subject: "math",
+      unit: "page",
+      totalAmount: 100,
+      completedAmount: 0,
+      currentLap: 1,
+      minutesPerUnit: 10,
+      paceFactor: 1.0,
+      priority: "medium",
+      sections: [],
+      eventIds: [],
+      updatedAt: 1000,
+    };
+    const task: StudyTask = {
+      id: "task-pace-1",
+      date: "2026-12-26",
+      title: "青チャート (P1〜6)",
+      subject: "math",
+      materialId: "mat-pace-1",
+      estimatedMinutes: 60,
+      isCompleted: false,
+      isBufferSlot: false,
+    };
+
+    useStudyStore.setState({ materials: [material], tasks: [task] });
+
+    useStudyStore.getState().completeTaskWithFeedback("task-pace-1", 90, "too_slow", {
+      rating: "triangle",
+      actualMinutes: 90,
+      commentChips: ["思ったより難しかった"],
+      freeComment: "例題12で詰まった",
+      reviewIntervalDays: 3,
+    });
+
+    const state = useStudyStore.getState();
+    const updatedMat = state.materials.find((m) => m.id === "mat-pace-1");
+    const updatedTask = state.tasks.find((t) => t.id === "task-pace-1");
+
+    // 1.0 * 0.7 + (90 / 60) * 0.3 = 1.15
+    expect(updatedMat?.paceFactor).toBe(1.15);
+    expect(updatedTask?.isCompleted).toBe(true);
+    expect(updatedTask?.actualMinutes).toBe(90);
+    expect(updatedTask?.paceFeedback).toBe("too_slow");
+    expect(updatedTask?.feedback).toEqual({
+      rating: "triangle",
+      actualMinutes: 90,
+      commentChips: ["思ったより難しかった"],
+      freeComment: "例題12で詰まった",
+      reviewIntervalDays: 3,
+    });
+
+    useStudyStore.setState({ materials: [], tasks: [] });
+  });
+
+  it("completeTaskWithFeedback で実測時間が空欄（undefined）のときは paceFactor を更新せず完了できること", () => {
+    const material: Material = {
+      id: "mat-pace-2",
+      name: "ターゲット1900",
+      subject: "english",
+      unit: "word",
+      totalAmount: 1900,
+      completedAmount: 0,
+      currentLap: 1,
+      minutesPerUnit: 1,
+      paceFactor: 1.0,
+      priority: "medium",
+      sections: [],
+      eventIds: [],
+      updatedAt: 1000,
+    };
+    const task: StudyTask = {
+      id: "task-pace-2",
+      date: "2026-12-26",
+      title: "ターゲット1900 (1〜100)",
+      subject: "english",
+      materialId: "mat-pace-2",
+      estimatedMinutes: 30,
+      isCompleted: false,
+      isBufferSlot: false,
+    };
+
+    useStudyStore.setState({ materials: [material], tasks: [task] });
+
+    useStudyStore.getState().completeTaskWithFeedback("task-pace-2", undefined, undefined, {
+      rating: "circle",
+      actualMinutes: undefined,
+      commentChips: [],
+      freeComment: undefined,
+    });
+
+    const state = useStudyStore.getState();
+    const updatedMat = state.materials.find((m) => m.id === "mat-pace-2");
+    const updatedTask = state.tasks.find((t) => t.id === "task-pace-2");
+
+    expect(updatedMat?.paceFactor).toBe(1.0);
+    expect(updatedTask?.isCompleted).toBe(true);
+    expect(updatedTask?.actualMinutes).toBeUndefined();
+    expect(updatedTask?.feedback?.rating).toBe("circle");
+
+    useStudyStore.setState({ materials: [], tasks: [] });
   });
 });

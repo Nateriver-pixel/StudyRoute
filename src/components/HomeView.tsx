@@ -10,6 +10,7 @@ import { getStudyStreak } from "../utils/analytics";
 import { pickReviewCandidates } from "../utils/reviewPicker";
 import { EVENT_TYPE_LABELS, EventFormModal } from "./EventFormModal";
 import { LogModal } from "./LogModal";
+import { TaskFeedbackModal } from "./TaskFeedbackModal";
 import { WeeklyReviewCard } from "./WeeklyReviewCard";
 import { UnderstandingButtons } from "./UnderstandingButtons";
 import { NumberInput } from "./NumberInput";
@@ -76,6 +77,7 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
     activeProfile,
     capacityProfiles,
     addTask,
+    completeTaskWithFeedback,
     toggleTaskCompleted,
     deleteTask,
     updateMaterialSection,
@@ -94,6 +96,9 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
   const [minutes, setMinutes] = useState(30);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [modalTask, setModalTask] = useState<StudyTask | null>(null);
+  const [feedbackTargetTask, setFeedbackTargetTask] = useState<StudyTask | null>(
+    null,
+  );
   const [editingLog, setEditingLog] = useState<StudyLog | null>(null);
   const [editingEvent, setEditingEvent] = useState<StudyEvent | null>(null);
   const [eventModalOpen, setEventModalOpen] = useState(false);
@@ -729,7 +734,13 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                 >
                   <button
                     type="button"
-                    onClick={() => toggleTaskCompleted(t.id)}
+                    onClick={() => {
+                      if (t.isCompleted) {
+                        toggleTaskCompleted(t.id);
+                      } else {
+                        setFeedbackTargetTask(t);
+                      }
+                    }}
                     className="flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer"
                   >
                     <i
@@ -925,6 +936,31 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
         task={modalTask}
         editingLog={editingLog}
         onClose={() => setLogModalOpen(false)}
+      />
+      <TaskFeedbackModal
+        isOpen={Boolean(feedbackTargetTask)}
+        taskTitle={
+          feedbackTargetTask ? formatTaskText(feedbackTargetTask).label : ""
+        }
+        estimatedMinutes={feedbackTargetTask?.estimatedMinutes ?? 30}
+        initialFeedback={feedbackTargetTask?.feedback}
+        onClose={() => setFeedbackTargetTask(null)}
+        onSubmit={(payload) => {
+          if (!feedbackTargetTask) return;
+          completeTaskWithFeedback(
+            feedbackTargetTask.id,
+            payload.actualMinutes,
+            payload.legacyPaceFeedback,
+            {
+              rating: payload.rating,
+              actualMinutes: payload.actualMinutes,
+              commentChips: payload.commentChips,
+              freeComment: payload.freeComment || undefined,
+              reviewIntervalDays: payload.reviewIntervalDays,
+            },
+          );
+          setFeedbackTargetTask(null);
+        }}
       />
       <EventFormModal
         open={eventModalOpen}
