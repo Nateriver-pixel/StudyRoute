@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { resolveDurationFactor } from "../lib/planner/chunker";
+import { computeTotalChunkedMinutes, resolveDurationFactor } from "../lib/planner/chunker";
 import { PLANNER_DEFAULTS } from "../lib/planner/types";
 import { useStudyStore } from "../store/useStudyStore";
 import type { Homework, LinkMode, Material, MaterialSection, MaterialUnit, Subject } from "../types/schemas";
@@ -61,10 +61,12 @@ function computeSectionEffectiveDuration(m: Material, s: MaterialSection) {
   if (unitCount > 0) {
     const minutesPerUnit = s.minutesPerUnit ?? m.minutesPerUnit;
     const effectivePerUnit = Number((minutesPerUnit * paceFactor * durationFactor).toFixed(2));
-    const totalMinutes = Math.max(
-      PLANNER_DEFAULTS.minTaskMinutes,
-      Math.round(unitCount * minutesPerUnit * paceFactor * durationFactor),
-    );
+    const totalMinutes = computeTotalChunkedMinutes({
+      unitCount,
+      minutesPerUnit,
+      paceFactor,
+      durationFactor,
+    });
     return {
       hasRange: true as const,
       unitCount,
@@ -78,10 +80,12 @@ function computeSectionEffectiveDuration(m: Material, s: MaterialSection) {
   }
 
   const baseMinutes = s.estimatedMinutes ?? PLANNER_DEFAULTS.defaultChartMinutesPerPage;
-  const totalMinutes = Math.max(
-    PLANNER_DEFAULTS.minTaskMinutes,
-    Math.round(baseMinutes * paceFactor * durationFactor),
-  );
+  const totalMinutes = computeTotalChunkedMinutes({
+    unitCount: 0,
+    estimatedMinutesTotal: baseMinutes,
+    paceFactor,
+    durationFactor,
+  });
   return {
     hasRange: false as const,
     unitCount: 0,
@@ -1198,6 +1202,7 @@ export function MaterialsView() {
                                     const nextMode: LinkMode = e.target.value === "frontload_before_homework" ? "frontload_before_homework" : "pair_ratio";
                                     updateMaterialSection(m.id, s.id, {
                                       linkMode: nextMode,
+                                      pairRatio: nextMode === "pair_ratio" ? (s.pairRatio ?? 1) : undefined,
                                       updatedAt: Date.now(),
                                     });
                                   }}

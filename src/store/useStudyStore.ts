@@ -336,7 +336,30 @@ export const useStudyStore = create<StudyStoreState>()(
           ),
         })),
       deleteHomework: (id) =>
-        set((s) => ({ homeworks: s.homeworks.filter((h) => h.id !== id) })),
+        set((s) => ({
+          homeworks: s.homeworks.filter((h) => h.id !== id),
+          materials: s.materials.map((m) =>
+            m.sections.some((sec) => sec.linkedHomeworkId === id)
+              ? {
+                  ...m,
+                  sections: m.sections.map((sec) =>
+                    sec.linkedHomeworkId === id
+                      ? {
+                          ...sec,
+                          linkedHomeworkId: undefined,
+                          linkMode: undefined,
+                          pairRatio: undefined,
+                          category:
+                            sec.category === "paired_input"
+                              ? undefined
+                              : sec.category,
+                        }
+                      : sec,
+                  ),
+                }
+              : m,
+          ),
+        })),
       toggleHomeworkDone: (id) =>
         set((s) => ({
           homeworks: s.homeworks.map((h) =>
@@ -383,12 +406,22 @@ export const useStudyStore = create<StudyStoreState>()(
             estimatedMinutes: roundMinutes(t.estimatedMinutes),
           }));
           processedNext.sort(compareStudyTasks);
-          if (!todayKey) return { tasks: processedNext };
+          if (!todayKey) {
+            return {
+              previousTasks: s.tasks,
+              previousCapacityOverrides: null,
+              tasks: processedNext,
+            };
+          }
           // 完了済みタスクと手動追加・固定予定は残し、未完了の自動生成タスクは過去日も含めてすべて組み直す
           const preserved = filterPreservedTasksOnRegenerate(s.tasks);
           const combined = [...preserved, ...processedNext];
           combined.sort(compareStudyTasks);
-          return { tasks: combined };
+          return {
+            previousTasks: s.tasks,
+            previousCapacityOverrides: null,
+            tasks: combined,
+          };
         }),
       applyAiProposal: ({ tasksToAdd, taskIdsToRemove, capacityOverrides }) =>
         set((s) => {

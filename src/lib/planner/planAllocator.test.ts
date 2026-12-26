@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { filterPreservedTasksOnRegenerate } from "../../store/useStudyStore";
 import type { DayCapacity, Homework, Material, StudyEvent, StudyTask } from "../../types/schemas";
 import { generateStudyPlanWithEngine } from "./adapter";
-import { buildPlanChunks, sanitizeTitle, updatePaceFactor } from "./chunker";
+import { buildPlanChunks, computeTotalChunkedMinutes, sanitizeTitle, updatePaceFactor } from "./chunker";
 import { computeEventExcludedMinutesOnDate, getEffectiveDayCapacity } from "./dateAndTypes";
 import { allocateSchedule } from "./planAllocator";
 import type { PlannerInputItem } from "./types";
@@ -1124,5 +1124,152 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     expect(secondPlan.diffSummary!.allocated).toBe(0);
     expect(secondPlan.diffSummary!.movedItems).toHaveLength(1);
     expect(secondPlan.diffSummary!.movedItems[0].fromDate).toBe("2026-12-31");
+  });
+
+  it("computeTotalChunkedMinutes（UI表示用）と buildPlanChunks（エンジン）の合計所要時間が小数・係数・複数チャンク分割でも完全一致すること", () => {
+    // ケース1: 単一チャンク（15ページ × 0.5分 × 0.75 = 5.625分 -> 5分切り上げで10分）
+    const singleRangeItem: PlannerInputItem = {
+      id: "sec-single-range",
+      materialId: "mat-1",
+      title: "古文単語",
+      subject: "japanese",
+      category: "other",
+      rangeText: "P.1-15",
+      minutesPerUnit: 0.5,
+      durationFactor: 0.75,
+      paceFactor: 1.0,
+    };
+    const singleRangeChunks = buildPlanChunks([singleRangeItem]);
+    const singleRangeEngineTotal = singleRangeChunks.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const singleRangeUiTotal = computeTotalChunkedMinutes({
+      unitCount: 15,
+      minutesPerUnit: 0.5,
+      durationFactor: 0.75,
+      paceFactor: 1.0,
+    });
+    expect(singleRangeUiTotal).toBe(singleRangeEngineTotal);
+    expect(singleRangeUiTotal).toBe(10);
+
+    // ケース2: 50ページ超で2チャンク分割（75ページ × 0.5分 × 0.75 × paceFactor 1.1）
+    const multiRangeItem: PlannerInputItem = {
+      id: "sec-multi-range",
+      materialId: "mat-2",
+      title: "英単語帳",
+      subject: "english",
+      category: "eiken",
+      rangeText: "P.1-75",
+      minutesPerUnit: 0.5,
+      durationFactor: 0.75,
+      paceFactor: 1.1,
+    };
+    const multiRangeChunks = buildPlanChunks([multiRangeItem]);
+    const multiRangeEngineTotal = multiRangeChunks.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const multiRangeUiTotal = computeTotalChunkedMinutes({
+      unitCount: 75,
+      minutesPerUnit: 0.5,
+      durationFactor: 0.75,
+      paceFactor: 1.1,
+    });
+    expect(multiRangeChunks.length).toBeGreaterThan(1);
+    expect(multiRangeUiTotal).toBe(multiRangeEngineTotal);
+
+    // ケース3: 範囲なし単発タスク（130分 × 0.75 = 97.5分 -> 100分 -> 2チャンク50分ずつ）
+    const noRangeItem: PlannerInputItem = {
+      id: "sec-no-range",
+      materialId: "mat-3",
+      title: "長文読解演習",
+      subject: "english",
+      category: "other",
+      estimatedMinutesTotal: 130,
+      durationFactor: 0.75,
+      paceFactor: 1.0,
+    };
+    const noRangeChunks = buildPlanChunks([noRangeItem]);
+    const noRangeEngineTotal = noRangeChunks.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const noRangeUiTotal = computeTotalChunkedMinutes({
+      unitCount: 0,
+      estimatedMinutesTotal: 130,
+      durationFactor: 0.75,
+      paceFactor: 1.0,
+    });
+    expect(noRangeUiTotal).toBe(noRangeEngineTotal);
+  });
+
+  it("締切まで複数日の猶予があるが総容量超過で溢れた場合は capacity_shortage、締切当日の溢れは deadline_exceeded と分類されること", () => {
+    const lowCap: DayCapacity = {
+      profileName: "regular",
+      weekdayMinutes: {
+        mon: 60,
+        tue: 60,
+        wed: 60,
+        thu: 60,
+        fri: 60,
+        sat: 60,
+        sun: 60,
+      },
+      overrides: {},
+      bufferRatio: 0,
+      bufferWeekdays: [],
+    };
+
+    // 4日間（計240分）に対して600分の宿題 -> 期間十分だが容量不足（capacity_shortage）
+    const capacityShortagePlan = generateStudyPlanWithEngine({
+      materials: [],
+      events: [],
+      homeworks: [
+        {
+          id: "hw-cap",
+          title: "冬休み大量課題",
+          subject: "math",
+          rangeText: "",
+          dueDate: "2026-12-31",
+          estimatedMinutes: 600,
+          isDone: false,
+          priority: "high",
+          createdAt: 1,
+        },
+      ],
+      capacity: lowCap,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+
+    expect(capacityShortagePlan.diffSummary).toBeDefined();
+    expect(capacityShortagePlan.diffSummary!.unscheduled).toBeGreaterThan(0);
+    expect(
+      capacityShortagePlan.diffSummary!.unscheduledItems.every(
+        (item) => item.reason === "capacity_shortage" && item.reasonLabel === "容量不足",
+      ),
+    ).toBe(true);
+
+    // 開始日当日（2026-12-28）が締切で溢れるケース -> 締切超過（deadline_exceeded）
+    const deadlineExceededPlan = generateStudyPlanWithEngine({
+      materials: [],
+      events: [],
+      homeworks: [
+        {
+          id: "hw-due-today",
+          title: "当日締切課題",
+          subject: "english",
+          rangeText: "",
+          dueDate: "2026-12-28",
+          estimatedMinutes: 240,
+          isDone: false,
+          priority: "high",
+          createdAt: 1,
+        },
+      ],
+      capacity: lowCap,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+
+    expect(deadlineExceededPlan.diffSummary).toBeDefined();
+    expect(deadlineExceededPlan.diffSummary!.unscheduled).toBeGreaterThan(0);
+    expect(
+      deadlineExceededPlan.diffSummary!.unscheduledItems.every(
+        (item) => item.reason === "deadline_exceeded" && item.reasonLabel === "締切超過",
+      ),
+    ).toBe(true);
   });
 });

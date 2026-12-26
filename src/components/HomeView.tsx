@@ -447,15 +447,21 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                 const showSecTitle =
                   Boolean(trimmedSecTitle) &&
                   trimmedSecTitle !== trimmedMatName;
-                const trimmedRange = g.section.rangeText?.trim() ?? "";
+                const trimmedRange =
+                  g.section.rangeText?.trim() ||
+                  (g.section.startUnit > 0 || g.section.endUnit > 0
+                    ? `${g.section.startUnit}〜${g.section.endUnit}`
+                    : "");
+                const isShortNumericRange =
+                  trimmedRange.length < 3 || /^\d+$/.test(trimmedRange);
                 const showRange =
                   Boolean(trimmedRange) &&
                   (!showSecTitle || !trimmedSecTitle.includes(trimmedRange)) &&
-                  !trimmedMatName.includes(trimmedRange);
+                  (isShortNumericRange || !trimmedMatName.includes(trimmedRange));
                 return (
                   <li
                     key={`${g.materialId}_${g.section.id}`}
-                    className="flex items-start justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
+                    className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
                   >
                     <div className="flex items-start gap-2 min-w-0 flex-1">
                       <input
@@ -510,7 +516,7 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                         </div>
                       </button>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center justify-end gap-1 shrink-0 pt-1 sm:pt-0 border-t border-slate-200/60 dark:border-slate-700/50 sm:border-t-0">
                       <UnderstandingButtons
                         value={g.section.understanding}
                         size="sm"

@@ -146,28 +146,43 @@ function buildPlanDiffSummary(params: {
     const windowDates = buildDateRange(effectiveStartKey, deadlineKey >= effectiveStartKey ? deadlineKey : effectiveStartKey);
     let allDayExcludedDays = 0;
     let availableDays = 0;
+    let windowEffectiveMinutes = 0;
     for (const d of windowDates) {
       const base = getRawDayCapacity(capacity, d);
       if (base <= 0) continue;
       const excl = computeEventExcludedMinutesOnDate(events, d, base);
       if (excl.isAllDay) {
         allDayExcludedDays++;
-      } else if (base - excl.excludedMinutes > 0) {
-        availableDays++;
+      } else {
+        const eff = Math.max(0, base - excl.excludedMinutes);
+        if (eff > 0) {
+          availableDays++;
+          windowEffectiveMinutes += eff;
+        }
       }
     }
+
+    // 締切日までの期間内に必要な総学習時間（配置済み＋未配置）を集計
+    const windowAllocatedMinutes = nextTasks
+      .filter((t) => t.date <= deadlineKey)
+      .reduce((sum, t) => sum + t.estimatedMinutes, 0);
+    const windowUnscheduledMinutes = unscheduledChunks
+      .filter((x) => (x.chunk.deadlineDate ?? defaultDeadline) <= deadlineKey)
+      .reduce((sum, x) => sum + x.chunk.estimatedMinutes, 0);
+    const isWindowOverCapacity = windowAllocatedMinutes + windowUnscheduledMinutes > windowEffectiveMinutes;
+    const hasSufficientWindow = deadlineKey > effectiveStartKey && availableDays >= 2;
 
     let reason: PlanDiffUnscheduledReason = "other";
     let reasonLabel = "その他";
     if (allDayExcludedDays > 0 && (availableDays === 0 || allDayExcludedDays >= availableDays)) {
       reason = "all_day_event_excluded";
       reasonLabel = "終日イベント除外";
+    } else if (u.reason === "CAPACITY_EXCEEDED" || (u.reason === "DEADLINE_MISSED" && hasSufficientWindow && isWindowOverCapacity)) {
+      reason = "capacity_shortage";
+      reasonLabel = "容量不足";
     } else if (u.reason === "DEADLINE_MISSED") {
       reason = "deadline_exceeded";
       reasonLabel = "締切超過";
-    } else if (u.reason === "CAPACITY_EXCEEDED") {
-      reason = "capacity_shortage";
-      reasonLabel = "容量不足";
     }
 
     return {

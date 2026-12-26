@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 export const UNIT_LABEL_OPTIONS = ["問", "ページ", "単元", "セット"] as const;
 
 export type EstimatedMinutesValue = {
@@ -22,15 +24,24 @@ export function EstimatedMinutesInput({
   label = "目安",
   helperText,
 }: Props) {
+  const [unitCountDraft, setUnitCountDraft] = useState<string | null>(null);
+  const [minutesPerUnitDraft, setMinutesPerUnitDraft] = useState<string | null>(
+    null,
+  );
+
   const unitLabel = value.unitLabel ?? "問";
   const unitCountStr =
-    typeof value.unitCount === "number" && value.unitCount > 0
-      ? String(value.unitCount)
-      : "";
+    unitCountDraft !== null
+      ? unitCountDraft
+      : typeof value.unitCount === "number" && value.unitCount > 0
+        ? String(value.unitCount)
+        : "";
   const minutesPerUnitStr =
-    typeof value.minutesPerUnit === "number" && value.minutesPerUnit > 0
-      ? String(value.minutesPerUnit)
-      : "";
+    minutesPerUnitDraft !== null
+      ? minutesPerUnitDraft
+      : typeof value.minutesPerUnit === "number" && value.minutesPerUnit > 0
+        ? String(value.minutesPerUnit)
+        : "";
 
   const estMinutesStr =
     typeof value.estimatedMinutes === "number" && value.estimatedMinutes > 0
@@ -56,12 +67,6 @@ export function EstimatedMinutesInput({
       unitLabel: nextLabel,
       minutesPerUnit: nextPerUnit,
     });
-  };
-
-  const parsePositive = (raw: string): number | undefined => {
-    if (raw.trim() === "") return undefined;
-    const n = Number(raw);
-    return Number.isFinite(n) && n > 0 ? n : undefined;
   };
 
   const inputCls = compact
@@ -101,13 +106,19 @@ export function EstimatedMinutesInput({
             min={1}
             step="any"
             value={unitCountStr}
-            onChange={(e) =>
-              applyCalc(
-                parsePositive(e.target.value),
-                unitLabel,
-                value.minutesPerUnit,
-              )
-            }
+            onChange={(e) => {
+              const raw = e.target.value;
+              setUnitCountDraft(raw);
+              if (raw.trim() === "") {
+                applyCalc(undefined, unitLabel, value.minutesPerUnit);
+                return;
+              }
+              const n = Number(raw);
+              if (Number.isFinite(n) && n > 0) {
+                applyCalc(n, unitLabel, value.minutesPerUnit);
+              }
+            }}
+            onBlur={() => setUnitCountDraft(null)}
             placeholder="数量"
             aria-label="数量"
             className={`${inputCls} w-14`}
@@ -132,9 +143,19 @@ export function EstimatedMinutesInput({
             min={0.1}
             step="any"
             value={minutesPerUnitStr}
-            onChange={(e) =>
-              applyCalc(value.unitCount, unitLabel, parsePositive(e.target.value))
-            }
+            onChange={(e) => {
+              const raw = e.target.value;
+              setMinutesPerUnitDraft(raw);
+              if (raw.trim() === "") {
+                applyCalc(value.unitCount, unitLabel, undefined);
+                return;
+              }
+              const n = Number(raw);
+              if (Number.isFinite(n) && n > 0) {
+                applyCalc(value.unitCount, unitLabel, n);
+              }
+            }}
+            onBlur={() => setMinutesPerUnitDraft(null)}
             placeholder="分/単位"
             aria-label="1単位あたりの時間（分）"
             className={`${inputCls} w-16`}

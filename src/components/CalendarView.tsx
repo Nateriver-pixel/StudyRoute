@@ -151,6 +151,7 @@ export function CalendarView() {
   const [planToast, setPlanToast] = useState<string | null>(null);
   const [planDiffSummary, setPlanDiffSummary] =
     useState<PlanDiffSummary | null>(null);
+  const [planDiffVersion, setPlanDiffVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -633,6 +634,7 @@ export function CalendarView() {
     });
     replaceTasks(generated.tasks, todayKey);
     setPlanDiffSummary(generated.diffSummary ?? null);
+    setPlanDiffVersion((v) => v + 1);
     setPlanToast(null);
     setPlanModalOpen(false);
   };
@@ -750,6 +752,7 @@ export function CalendarView() {
 
         {planDiffSummary && (
           <PlanDiffBanner
+            key={planDiffVersion}
             summary={planDiffSummary}
             canUndo={Boolean(previousTasks)}
             onUndo={handleUndoPlan}
@@ -904,7 +907,7 @@ export function CalendarView() {
                       </div>
                     ) : (
                       <>
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1 min-w-0">
                             {holidayName && (
                               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">

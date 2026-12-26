@@ -69,6 +69,111 @@ export function resolveDurationFactor(raw?: number): number {
 }
 
 /**
+ * 範囲なし単発タスクのチャンク所要時間配列（5分単位切り上げ済み）を算出する
+ */
+export function computeSingleItemChunkMinutes(params: {
+  estimatedMinutesTotal?: number;
+  paceFactor?: number;
+  durationFactor?: number;
+}): number[] {
+  const paceFactor = params.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
+  const durationFactor = resolveDurationFactor(params.durationFactor);
+  const rawMinutes =
+    (params.estimatedMinutesTotal !== undefined
+      ? params.estimatedMinutesTotal
+      : PLANNER_DEFAULTS.defaultChartMinutesPerPage) *
+    paceFactor *
+    durationFactor;
+  const totalRounded = ceilToStepMinutes(rawMinutes);
+  const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
+  const numChunks = Math.max(1, Math.ceil(totalRounded / maxMinutes));
+
+  if (numChunks === 1) {
+    return [totalRounded];
+  }
+
+  const step = PLANNER_DEFAULTS.roundStepMinutes;
+  const result: number[] = [];
+  let remaining = totalRounded;
+  for (let i = 0; i < numChunks; i++) {
+    const isLast = i === numChunks - 1;
+    const chunkMinutes = isLast
+      ? Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / step) * step)
+      : Math.min(maxMinutes, Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / (numChunks - i) / step) * step));
+    remaining = Math.max(0, remaining - chunkMinutes);
+    result.push(chunkMinutes);
+  }
+  return result;
+}
+
+/**
+ * 範囲ありタスクのチャンクごとのユニット数と所要時間（5分単位切り上げ済み）を算出する
+ */
+export function computeRangedChunkPlan(params: {
+  unitCount: number;
+  minutesPerUnit: number;
+  paceFactor?: number;
+  durationFactor?: number;
+}): Array<{ size: number; estimatedMinutes: number }> {
+  const { unitCount, minutesPerUnit } = params;
+  if (unitCount <= 0) return [];
+  const paceFactor = params.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
+  const durationFactor = resolveDurationFactor(params.durationFactor);
+  const maxPages = PLANNER_DEFAULTS.maxPagesPerChunk;
+  const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
+
+  const totalRawMinutes = unitCount * minutesPerUnit * paceFactor * durationFactor;
+  const chunksByPages = Math.ceil(unitCount / maxPages);
+  const chunksByMinutes = Math.ceil(totalRawMinutes / maxMinutes);
+  const numChunks = Math.max(1, chunksByPages, chunksByMinutes);
+  const baseUnitsPerChunk = Math.floor(unitCount / numChunks);
+  const remainderUnits = unitCount % numChunks;
+
+  const plan: Array<{ size: number; estimatedMinutes: number }> = [];
+  for (let i = 0; i < numChunks; i++) {
+    // 余りを先頭側のチャンクに1ページずつ均等配分して端数チャンクを防ぐ
+    const size = baseUnitsPerChunk + (i < remainderUnits ? 1 : 0);
+    if (size <= 0) continue;
+    const rawChunkMinutes = size * minutesPerUnit * paceFactor * durationFactor;
+    plan.push({
+      size,
+      estimatedMinutes: ceilToStepMinutes(rawChunkMinutes),
+    });
+  }
+  return plan;
+}
+
+/**
+ * 計画エンジン（buildPlanChunks）と同一のチャンク分割・5分単位切り上げルールで合計所要時間（分）を算出する
+ */
+export function computeTotalChunkedMinutes(params: {
+  unitCount: number;
+  minutesPerUnit?: number;
+  estimatedMinutesTotal?: number;
+  paceFactor?: number;
+  durationFactor?: number;
+}): number {
+  if (params.unitCount > 0) {
+    const minutesPerUnit =
+      params.minutesPerUnit ??
+      (params.estimatedMinutesTotal !== undefined
+        ? params.estimatedMinutesTotal / Math.max(1, params.unitCount)
+        : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
+    return computeRangedChunkPlan({
+      unitCount: params.unitCount,
+      minutesPerUnit,
+      paceFactor: params.paceFactor,
+      durationFactor: params.durationFactor,
+    }).reduce((sum, c) => sum + c.estimatedMinutes, 0);
+  }
+  return computeSingleItemChunkMinutes({
+    estimatedMinutesTotal: params.estimatedMinutesTotal,
+    paceFactor: params.paceFactor,
+    durationFactor: params.durationFactor,
+  }).reduce((sum, m) => sum + m, 0);
+}
+
+/**
  * 入力アイテム配列を正規化・チャンク分割して PlanChunk[] を生成する
  */
 export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
@@ -94,20 +199,21 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
       if (parsedRange && parsedRange.units.length > 0) {
         continue;
       }
-      const rawMinutes =
-        (item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal : PLANNER_DEFAULTS.defaultChartMinutesPerPage) * paceFactor * durationFactor;
-      const totalRounded = ceilToStepMinutes(rawMinutes);
-      const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
-      const numChunks = Math.max(1, Math.ceil(totalRounded / maxMinutes));
+      const chunkMinutesList = computeSingleItemChunkMinutes({
+        estimatedMinutesTotal: item.estimatedMinutesTotal,
+        paceFactor,
+        durationFactor,
+      });
+      const numChunks = chunkMinutesList.length;
 
-      if (numChunks === 1) {
+      for (let i = 0; i < numChunks; i++) {
         chunks.push({
-          chunkId: `${item.id}_c0`,
+          chunkId: `${item.id}_c${i}`,
           itemId: item.id,
           materialId: item.materialId,
           sectionId: item.sectionId,
           homeworkId: item.homeworkId,
-          title: cleanBaseTitle,
+          title: numChunks === 1 ? cleanBaseTitle : `${cleanBaseTitle} (${i + 1}/${numChunks})`,
           subject: item.subject,
           category: item.category,
           effectiveTier,
@@ -116,69 +222,38 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
           startUnit: 0,
           endUnit: 0,
           units: [],
-          estimatedMinutes: totalRounded,
+          estimatedMinutes: chunkMinutesList[i],
           prerequisiteItemId: item.prerequisiteItemId,
-          chunkIndex: 0,
+          chunkIndex: i,
         });
-      } else {
-        const step = PLANNER_DEFAULTS.roundStepMinutes;
-        let remaining = totalRounded;
-        for (let i = 0; i < numChunks; i++) {
-          const isLast = i === numChunks - 1;
-          const chunkMinutes = isLast
-            ? Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / step) * step)
-            : Math.min(maxMinutes, Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / (numChunks - i) / step) * step));
-          remaining = Math.max(0, remaining - chunkMinutes);
-          chunks.push({
-            chunkId: `${item.id}_c${i}`,
-            itemId: item.id,
-            materialId: item.materialId,
-            sectionId: item.sectionId,
-            homeworkId: item.homeworkId,
-            title: `${cleanBaseTitle} (${i + 1}/${numChunks})`,
-            subject: item.subject,
-            category: item.category,
-            effectiveTier,
-            subjectWeight,
-            deadlineDate: item.deadlineDate,
-            startUnit: 0,
-            endUnit: 0,
-            units: [],
-            estimatedMinutes: chunkMinutes,
-            prerequisiteItemId: item.prerequisiteItemId,
-            chunkIndex: i,
-          });
-        }
       }
       continue;
     }
 
     // 3. 上限50ページ（maxPagesPerChunk）および上限60分（maxChunkMinutes）の両方で分割
-    const maxPages = PLANNER_DEFAULTS.maxPagesPerChunk;
-    const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
     const prefix = parsedRange?.prefix || "p.";
-
     const minutesPerUnit =
-      item.minutesPerUnit ?? (item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal / Math.max(1, remainingUnits.length) : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
+      item.minutesPerUnit ??
+      (item.estimatedMinutesTotal !== undefined
+        ? item.estimatedMinutesTotal / Math.max(1, remainingUnits.length)
+        : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
 
-    const totalRawMinutes = remainingUnits.length * minutesPerUnit * paceFactor * durationFactor;
-    const chunksByPages = Math.ceil(remainingUnits.length / maxPages);
-    const chunksByMinutes = Math.ceil(totalRawMinutes / maxMinutes);
-    const numChunks = Math.max(1, chunksByPages, chunksByMinutes);
-    const baseUnitsPerChunk = Math.floor(remainingUnits.length / numChunks);
-    const remainderUnits = remainingUnits.length % numChunks;
+    const chunkPlan = computeRangedChunkPlan({
+      unitCount: remainingUnits.length,
+      minutesPerUnit,
+      paceFactor,
+      durationFactor,
+    });
 
     let startIdx = 0;
-    for (let i = 0; i < numChunks; i++) {
-      // 余りを先頭側のチャンクに1ページずつ均等配分して端数チャンクを防ぐ
-      const size = baseUnitsPerChunk + (i < remainderUnits ? 1 : 0);
+    for (let i = 0; i < chunkPlan.length; i++) {
+      const { size, estimatedMinutes } = chunkPlan[i];
       const slice = remainingUnits.slice(startIdx, startIdx + size);
       startIdx += size;
       if (slice.length === 0) continue;
       const startUnit = slice[0];
       const endUnit = slice[slice.length - 1];
 
-      const rawChunkMinutes = slice.length * minutesPerUnit * paceFactor * durationFactor;
       const rangeLabel = formatUnitsToRange(slice, prefix);
 
       // タイトル内に既に同じ範囲が含まれていなければ付与
@@ -199,7 +274,7 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
         startUnit,
         endUnit,
         units: slice,
-        estimatedMinutes: ceilToStepMinutes(rawChunkMinutes),
+        estimatedMinutes,
         prerequisiteItemId: item.prerequisiteItemId,
         chunkIndex: i,
       });
