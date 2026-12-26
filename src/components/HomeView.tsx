@@ -442,6 +442,16 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                     ?.label ?? "教科なし";
                 const targetDate = g.section.miniGoalTargetDate;
                 const diff = targetDate ? daysUntil(targetDate) : null;
+                const trimmedMatName = g.materialName.trim();
+                const trimmedSecTitle = g.section.title.trim();
+                const showSecTitle =
+                  Boolean(trimmedSecTitle) &&
+                  trimmedSecTitle !== trimmedMatName;
+                const trimmedRange = g.section.rangeText?.trim() ?? "";
+                const showRange =
+                  Boolean(trimmedRange) &&
+                  (!showSecTitle || !trimmedSecTitle.includes(trimmedRange)) &&
+                  !trimmedMatName.includes(trimmedRange);
                 return (
                   <li
                     key={`${g.materialId}_${g.section.id}`}
@@ -459,7 +469,7 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                             updatedAt: Date.now(),
                           })
                         }
-                        aria-label={`${g.section.title}を完了にする`}
+                        aria-label={`${trimmedMatName}${showSecTitle ? `（${trimmedSecTitle}）` : ""}を完了にする`}
                         className="mt-0.5 accent-teal-500 cursor-pointer shrink-0"
                       />
                       <button
@@ -471,14 +481,19 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                           <span
                             className={`text-xs font-black truncate group-hover:text-teal-500 transition-colors ${g.isDone ? "line-through text-slate-400" : ""}`}
                           >
-                            {g.section.title}
+                            {trimmedMatName}
                           </span>
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
                             {subjectLabel}
                           </span>
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500">
-                          <span className="truncate">{g.materialName}</span>
+                          {showSecTitle && (
+                            <span className="truncate">{trimmedSecTitle}</span>
+                          )}
+                          {showRange && (
+                            <span className="truncate">{trimmedRange}</span>
+                          )}
                           {targetDate && diff !== null && (
                             <span
                               className={`font-bold ${diff === 0 ? "text-rose-500" : "text-teal-600 dark:text-teal-400"}`}

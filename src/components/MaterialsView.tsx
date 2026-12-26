@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
+import { resolveDurationFactor } from "../lib/planner/chunker";
+import { PLANNER_DEFAULTS } from "../lib/planner/types";
 import { useStudyStore } from "../store/useStudyStore";
 import type { Homework, LinkMode, Material, MaterialSection, MaterialUnit, Subject } from "../types/schemas";
+import { parseSectionRange } from "../utils/rangeParser";
 import { getDisplaySubjectName, MASTER_SUBJECTS, toSubjectCategory, type MasterSubject } from "../utils/subjects";
 import { HomeworkImageModal } from "./HomeworkImageModal";
 import { TocImageModal } from "./TocImageModal";
@@ -45,6 +48,50 @@ const getTodayKey = () => {
 };
 const fmtDate = (ts?: number) => (ts ? `${new Date(ts).getMonth() + 1}/${new Date(ts).getDate()}` : null);
 const fmtSectionRange = (s: MaterialSection) => s.rangeText?.trim() || (s.startUnit > 0 || s.endUnit > 0 ? `${s.startUnit}〜${s.endUnit}` : "");
+
+/**
+ * 計画エンジン（adapter.ts / chunker.ts）と同一ルールで単元の適用中所要時間を算出する
+ */
+function computeSectionEffectiveDuration(m: Material, s: MaterialSection) {
+  const parsedRange = parseSectionRange(s.rangeText, s.startUnit, s.endUnit);
+  const unitCount = parsedRange ? parsedRange.units.length : 0;
+  const paceFactor = m.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
+  const durationFactor = resolveDurationFactor(s.durationFactor);
+
+  if (unitCount > 0) {
+    const minutesPerUnit = s.minutesPerUnit ?? m.minutesPerUnit;
+    const effectivePerUnit = Number((minutesPerUnit * paceFactor * durationFactor).toFixed(2));
+    const totalMinutes = Math.max(
+      PLANNER_DEFAULTS.minTaskMinutes,
+      Math.round(unitCount * minutesPerUnit * paceFactor * durationFactor),
+    );
+    return {
+      hasRange: true as const,
+      unitCount,
+      minutesPerUnit,
+      effectivePerUnit,
+      totalMinutes,
+      isUsingMaterialDefault: s.minutesPerUnit === undefined,
+      paceFactor,
+      durationFactor,
+    };
+  }
+
+  const baseMinutes = s.estimatedMinutes ?? PLANNER_DEFAULTS.defaultChartMinutesPerPage;
+  const totalMinutes = Math.max(
+    PLANNER_DEFAULTS.minTaskMinutes,
+    Math.round(baseMinutes * paceFactor * durationFactor),
+  );
+  return {
+    hasRange: false as const,
+    unitCount: 0,
+    baseMinutes,
+    totalMinutes,
+    isUsingDefault: s.estimatedMinutes === undefined,
+    paceFactor,
+    durationFactor,
+  };
+}
 function getMaterialProgress(m: Material): {
   pct: number | null;
   label: string;
@@ -105,6 +152,7 @@ export function MaterialsView() {
   const [secEst, setSecEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: 30,
   });
+  const [secTimeDrafts, setSecTimeDrafts] = useState<Record<string, string>>({});
   const [manualDateSecIds, setManualDateSecIds] = useState<Record<string, boolean>>({});
   const [hwModalOpen, setHwModalOpen] = useState(false);
   const [hwManualOpen, setHwManualOpen] = useState(false);
@@ -959,7 +1007,7 @@ export function MaterialsView() {
                       onChange={setSecEst}
                       compact
                       label="単元合計目安"
-                      helperText="※ この単元・範囲の合計目安時間です（数量 × 分/単位の自動計算が反映されます）。ミニ目標ON時はこの時間が自動計画の分割に使われます。"
+                      helperText="※ 範囲あり時は「分/単位 × 範囲数（未入力時は教材デフォルト）」が優先され、範囲なし時は「単元合計目安」が使われます。"
                     />
                   </div>
                   <button
@@ -977,6 +1025,21 @@ export function MaterialsView() {
                     const miniGoalSelectValue = linkedMiniGoalEvent ? linkedMiniGoalEvent.id : manualDateSecIds[s.id] || s.miniGoalTargetDate ? "__manual__" : "";
                     const miniGoalBadgeLabel = linkedMiniGoalEvent?.title || s.miniGoalTargetDate || "";
                     const durationFactorBadge = formatDurationFactorBadge(s.durationFactor);
+                    const effDuration = computeSectionEffectiveDuration(m, s);
+                    const unitLabel = UNITS[m.unit];
+                    const timeDraftValue =
+                      s.id in secTimeDrafts
+                        ? secTimeDrafts[s.id]
+                        : effDuration.hasRange
+                          ? s.minutesPerUnit !== undefined
+                            ? String(s.minutesPerUnit)
+                            : ""
+                          : s.estimatedMinutes !== undefined
+                            ? String(s.estimatedMinutes)
+                            : "";
+                    const appliedTimeLabel = effDuration.hasRange
+                      ? `適用中: ${effDuration.effectivePerUnit}分/${unitLabel}（計${effDuration.totalMinutes}分）`
+                      : `適用中: 計${effDuration.totalMinutes}分`;
                     return (
                       <div
                         key={s.id}
@@ -986,6 +1049,16 @@ export function MaterialsView() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-bold break-words">{s.title}</span>
                             {rangeLabel && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 shrink-0">{rangeLabel}</span>}
+                            <span
+                              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0"
+                              title={
+                                effDuration.hasRange
+                                  ? `${effDuration.unitCount}${unitLabel} × ${effDuration.minutesPerUnit}分/${unitLabel}${effDuration.isUsingMaterialDefault ? "（教材デフォルト）" : ""} × 係数${Math.round(effDuration.durationFactor * 100)}%`
+                                  : `基準${effDuration.baseMinutes}分 × 係数${Math.round(effDuration.durationFactor * 100)}%`
+                              }
+                            >
+                              {appliedTimeLabel}
+                            </span>
                             {durationFactorBadge && (
                               <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-600 dark:text-sky-400 shrink-0">{durationFactorBadge}</span>
                             )}
@@ -1175,6 +1248,90 @@ export function MaterialsView() {
                                 </option>
                               ))}
                             </select>
+                            {effDuration.hasRange ? (
+                              <label
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 shrink-0"
+                                title={`1${unitLabel}あたりの所要時間（空欄で教材デフォルト ${m.minutesPerUnit}分/${unitLabel} を使用）`}
+                              >
+                                <input
+                                  type="number"
+                                  min={0.1}
+                                  step="any"
+                                  value={timeDraftValue}
+                                  placeholder={String(m.minutesPerUnit)}
+                                  aria-label={`${s.title}の1${unitLabel}あたりの分数`}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setSecTimeDrafts((prev) => ({ ...prev, [s.id]: raw }));
+                                    if (raw.trim() === "") {
+                                      updateMaterialSection(m.id, s.id, {
+                                        minutesPerUnit: undefined,
+                                        updatedAt: Date.now(),
+                                      });
+                                      return;
+                                    }
+                                    const n = Number(raw);
+                                    if (Number.isFinite(n) && n > 0) {
+                                      updateMaterialSection(m.id, s.id, {
+                                        minutesPerUnit: n,
+                                        updatedAt: Date.now(),
+                                      });
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    setSecTimeDrafts((prev) => {
+                                      const next = { ...prev };
+                                      delete next[s.id];
+                                      return next;
+                                    });
+                                  }}
+                                  className="w-12 px-1 py-0.5 text-[10px] text-center rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
+                                />
+                                <span>分/{unitLabel}</span>
+                              </label>
+                            ) : (
+                              <label
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 shrink-0"
+                                title="この単元の合計目安時間（分）"
+                              >
+                                <span>目安</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  step={1}
+                                  value={timeDraftValue}
+                                  placeholder={String(PLANNER_DEFAULTS.defaultChartMinutesPerPage)}
+                                  aria-label={`${s.title}の合計目安時間（分）`}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setSecTimeDrafts((prev) => ({ ...prev, [s.id]: raw }));
+                                    if (raw.trim() === "") {
+                                      updateMaterialSection(m.id, s.id, {
+                                        estimatedMinutes: undefined,
+                                        updatedAt: Date.now(),
+                                      });
+                                      return;
+                                    }
+                                    const n = Number(raw);
+                                    if (Number.isFinite(n) && n > 0) {
+                                      updateMaterialSection(m.id, s.id, {
+                                        estimatedMinutes: Math.max(1, Math.round(n)),
+                                        updatedAt: Date.now(),
+                                      });
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    setSecTimeDrafts((prev) => {
+                                      const next = { ...prev };
+                                      delete next[s.id];
+                                      return next;
+                                    });
+                                  }}
+                                  className="w-12 px-1 py-0.5 text-[10px] text-center rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
+                                />
+                                <span>分</span>
+                              </label>
+                            )}
                             {updatedLabel && <span>更新 {updatedLabel}</span>}
                           </div>
                         </div>

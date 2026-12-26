@@ -129,7 +129,7 @@ export function EstimatedMinutesInput({
           <span>×</span>
           <input
             type="number"
-            min={1}
+            min={0.1}
             step="any"
             value={minutesPerUnitStr}
             onChange={(e) =>
