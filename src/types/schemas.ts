@@ -217,6 +217,7 @@ export const StudyTaskSchema = z.object({
   prerequisiteItemId: z.string().optional(),
   linkedHomeworkId: z.string().optional(),
   isPairedLocked: z.boolean().optional(),
+  understanding: UnderstandingSchema.optional(),
   feedback: TaskFeedbackSchema.optional(),
 });
 export type StudyTask = z.infer<typeof StudyTaskSchema>;

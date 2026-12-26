@@ -122,6 +122,7 @@ export function CalendarView() {
     addBreak,
     updateBreak,
     deleteBreak,
+    updateTask,
     completeTaskWithFeedback,
     toggleTaskCompleted,
     updateMaterialSection,
@@ -239,12 +240,6 @@ export function CalendarView() {
     const isPaired = Boolean(
       t.isPairedLocked || (t.category === "paired_input" && t.linkedHomeworkId),
     );
-    const targetSection =
-      t.materialId && t.sectionId
-        ? materialById
-            .get(t.materialId)
-            ?.sections.find((s) => s.id === t.sectionId)
-        : undefined;
     return (
       <div
         key={t.id}
@@ -323,14 +318,9 @@ export function CalendarView() {
             </span>
             {t.materialId && t.sectionId && (
               <UnderstandingButtons
-                value={targetSection?.understanding}
+                value={t.understanding}
                 size="sm"
-                onChange={(next) =>
-                  updateMaterialSection(t.materialId!, t.sectionId!, {
-                    understanding: next,
-                    updatedAt: Date.now(),
-                  })
-                }
+                onChange={(next) => updateTask(t.id, { understanding: next })}
               />
             )}
           </div>
