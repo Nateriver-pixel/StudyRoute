@@ -305,7 +305,7 @@ export function LogModal({
                 onChange={(e) => setCompleteTask(e.target.checked)}
                 className="rounded accent-indigo-600"
               />
-              保存と同時にこのタスクを完了にする
+              保存と同時にこのタスクを完了にする（振り返り入力はスキップ）
             </label>
           )}
           <div className="flex gap-2 pt-1">

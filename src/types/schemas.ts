@@ -68,7 +68,10 @@ export const StudyLogSchema = z.object({
 });
 export type StudyLog = z.infer<typeof StudyLogSchema>;
 
-export const LinkModeSchema = z.enum(["pair_ratio", "frontload_before_homework"]);
+export const LinkModeSchema = z.enum([
+  "pair_ratio",
+  "frontload_before_homework",
+]);
 export type LinkMode = z.infer<typeof LinkModeSchema>;
 
 export const MaterialSectionSchema = z.object({

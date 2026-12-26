@@ -237,8 +237,7 @@ export function CalendarView() {
   const renderSingleTaskRow = (t: (typeof tasks)[number]) => {
     const info = formatTaskText(t);
     const isPaired = Boolean(
-      t.isPairedLocked ||
-        (t.category === "paired_input" && t.linkedHomeworkId),
+      t.isPairedLocked || (t.category === "paired_input" && t.linkedHomeworkId),
     );
     const targetSection =
       t.materialId && t.sectionId
@@ -878,16 +877,12 @@ export function CalendarView() {
                   key={d.key}
                   onClick={() => openAddModal(d.key)}
                   className={`flex gap-2.5 sm:gap-3 rounded-xl border transition cursor-pointer ${
-                    isCompactEmptyDay
-                      ? "px-3 py-1.5 items-center"
-                      : "p-3"
+                    isCompactEmptyDay ? "px-3 py-1.5 items-center" : "p-3"
                   } ${getCellBaseBg(d.weekday, isToday, isHoliday, dayBreaks)}`}
                 >
                   <div
                     className={`w-10 text-center shrink-0 flex items-center justify-center ${
-                      isCompactEmptyDay
-                        ? "flex-row gap-1"
-                        : "flex-col"
+                      isCompactEmptyDay ? "flex-row gap-1" : "flex-col"
                     }`}
                   >
                     <div
@@ -1023,7 +1018,8 @@ export function CalendarView() {
                                   <span
                                     className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
                                   >
-                                    優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
+                                    優先:
+                                    {EVENT_PRIORITY_LABELS[e.manualPriority]}
                                   </span>
                                 )}
                               </div>
@@ -1286,6 +1282,7 @@ export function CalendarView() {
 
       <DayDetailModal
         open={Boolean(selectedDetailDate)}
+        suppressEscape={Boolean(feedbackTargetTask)}
         dateKey={selectedDetailDate}
         holidayName={
           selectedDetailDate ? holidays[selectedDetailDate] : undefined
@@ -1325,6 +1322,11 @@ export function CalendarView() {
         estimatedMinutes={feedbackTargetTask?.estimatedMinutes ?? 30}
         initialFeedback={feedbackTargetTask?.feedback}
         onClose={() => setFeedbackTargetTask(null)}
+        onSkipComplete={() => {
+          if (!feedbackTargetTask) return;
+          toggleTaskCompleted(feedbackTargetTask.id);
+          setFeedbackTargetTask(null);
+        }}
         onSubmit={(payload) => {
           if (!feedbackTargetTask) return;
           completeTaskWithFeedback(

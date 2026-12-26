@@ -1,5 +1,11 @@
 // src/lib/planner/evaluator.ts
-import { CATEGORY_TIER, PLANNER_DEFAULTS, type AllocatedTask, type DayCapacitySlot, type UnscheduledChunk } from "./types";
+import {
+  CATEGORY_TIER,
+  PLANNER_DEFAULTS,
+  type AllocatedTask,
+  type DayCapacitySlot,
+  type UnscheduledChunk,
+} from "./types";
 
 export interface ScoreBreakdown {
   total: number;
@@ -65,25 +71,32 @@ export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
     if (!slot) continue;
 
     if (slot.assignedMinutes > slot.usableMinutes) {
-      overflowPenalty += (slot.assignedMinutes - slot.usableMinutes) * WEIGHTS.overflowPerMinute;
+      overflowPenalty +=
+        (slot.assignedMinutes - slot.usableMinutes) * WEIGHTS.overflowPerMinute;
     }
 
     if (slot.usableMinutes > 0) {
       utilizations.push(slot.assignedMinutes / slot.usableMinutes);
     }
 
-    const subjectCap = Math.floor(slot.usableMinutes * PLANNER_DEFAULTS.subjectDailyCapRatio);
+    const subjectCap = Math.floor(
+      slot.usableMinutes * PLANNER_DEFAULTS.subjectDailyCapRatio,
+    );
     // T0 (fixed) を除いた教科別合計で判定
     const nonFixedBySubject = new Map<string, number>();
     for (const task of tasks) {
       if (task.date !== date || task.effectiveTier === CATEGORY_TIER.fixed) {
         continue;
       }
-      nonFixedBySubject.set(task.subject, (nonFixedBySubject.get(task.subject) ?? 0) + task.estimatedMinutes);
+      nonFixedBySubject.set(
+        task.subject,
+        (nonFixedBySubject.get(task.subject) ?? 0) + task.estimatedMinutes,
+      );
     }
     for (const minutes of nonFixedBySubject.values()) {
       if (minutes > subjectCap) {
-        subjectImbalancePenalty += (minutes - subjectCap) * WEIGHTS.subjectImbalancePerMinute;
+        subjectImbalancePenalty +=
+          (minutes - subjectCap) * WEIGHTS.subjectImbalancePerMinute;
       }
     }
   }
@@ -91,8 +104,11 @@ export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
   // 3. 負荷バラつき（稼働率の分散）
   let loadVariancePenalty = 0;
   if (utilizations.length > 1) {
-    const mean = utilizations.reduce((sum, u) => sum + u, 0) / utilizations.length;
-    const variance = utilizations.reduce((sum, u) => sum + (u - mean) ** 2, 0) / utilizations.length;
+    const mean =
+      utilizations.reduce((sum, u) => sum + u, 0) / utilizations.length;
+    const variance =
+      utilizations.reduce((sum, u) => sum + (u - mean) ** 2, 0) /
+      utilizations.length;
     loadVariancePenalty = Math.round(variance * WEIGHTS.loadVarianceScale);
   }
 
@@ -117,7 +133,8 @@ export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
     if (!deadline) continue;
     const windowDates = sortedDates.filter((d) => d <= deadline);
     if (windowDates.length <= homeworkEarlyFinishDays) continue;
-    const earlyGoalDate = windowDates[windowDates.length - 1 - homeworkEarlyFinishDays];
+    const earlyGoalDate =
+      windowDates[windowDates.length - 1 - homeworkEarlyFinishDays];
     if (task.date > earlyGoalDate) {
       homeworkLatePenalty += WEIGHTS.homeworkLatePerTask;
     }

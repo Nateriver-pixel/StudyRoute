@@ -1,10 +1,18 @@
 // src/lib/planner/priorityAndCapacity.ts
-import { CATEGORY_TIER, PLANNER_DEFAULTS, type DayCapacitySlot, type PlanChunk, type PlanUnderstanding } from "./types";
+import {
+  CATEGORY_TIER,
+  PLANNER_DEFAULTS,
+  type DayCapacitySlot,
+  type PlanChunk,
+  type PlanUnderstanding,
+} from "./types";
 
 /**
  * 単元理解度の優先順位（ng ＞ shaky ＞ 未設定 ＞ ok ＞ perfect。数値が小さいほど高優先）
  */
-export function resolveUnderstandingRank(understanding?: PlanUnderstanding): number {
+export function resolveUnderstandingRank(
+  understanding?: PlanUnderstanding,
+): number {
   switch (understanding) {
     case "ng":
       return 1;
@@ -74,7 +82,10 @@ export function sortPlanChunks(chunks: PlanChunk[]): PlanChunk[] {
  * 例: rawMaxMinutes = 390, bufferRatio = 0.15
  * -> bufferMinutes = 60 (5分単位切り上げ相当), usable = 330
  */
-export function computeBufferMinutes(rawMaxMinutes: number, bufferRatio: number = PLANNER_DEFAULTS.bufferRatio): number {
+export function computeBufferMinutes(
+  rawMaxMinutes: number,
+  bufferRatio: number = PLANNER_DEFAULTS.bufferRatio,
+): number {
   if (rawMaxMinutes <= 0) return 0;
   const rawBuffer = rawMaxMinutes * bufferRatio;
   // 5分単位で切り上げ（390 * 0.15 = 58.5 -> 60分、残り330分）
@@ -92,7 +103,12 @@ export function buildCapacityMap(params: {
   fixedMinutesByDate?: Record<string, number>;
   bufferRatio?: number;
 }): Record<string, DayCapacitySlot> {
-  const { dates, getRawMaxMinutes, fixedMinutesByDate = {}, bufferRatio = PLANNER_DEFAULTS.bufferRatio } = params;
+  const {
+    dates,
+    getRawMaxMinutes,
+    fixedMinutesByDate = {},
+    bufferRatio = PLANNER_DEFAULTS.bufferRatio,
+  } = params;
 
   const capacityMap: Record<string, DayCapacitySlot> = {};
 
@@ -100,7 +116,10 @@ export function buildCapacityMap(params: {
     const rawMaxMinutes = Math.max(0, Math.floor(getRawMaxMinutes(date)));
     const bufferMinutes = computeBufferMinutes(rawMaxMinutes, bufferRatio);
     const fixedMinutes = Math.max(0, Math.floor(fixedMinutesByDate[date] ?? 0));
-    const usableMinutes = Math.max(0, rawMaxMinutes - bufferMinutes - fixedMinutes);
+    const usableMinutes = Math.max(
+      0,
+      rawMaxMinutes - bufferMinutes - fixedMinutes,
+    );
 
     capacityMap[date] = {
       date,
@@ -121,7 +140,11 @@ export function buildCapacityMap(params: {
  * 同日・同教科の上限は日別通常容量の50%まで（T0 固定枠のみ例外解除）
  * 第1パスでは T1・T2 も基本制約として適用し、締切内に他に入れる日がない第2パスで ignoreSubjectCap: true により緩和する
  */
-export function canFitSubjectCap(slot: DayCapacitySlot, chunk: PlanChunk, subjectCapRatio: number = PLANNER_DEFAULTS.subjectDailyCapRatio): boolean {
+export function canFitSubjectCap(
+  slot: DayCapacitySlot,
+  chunk: PlanChunk,
+  subjectCapRatio: number = PLANNER_DEFAULTS.subjectDailyCapRatio,
+): boolean {
   // T0(fixed) のみ例外解除
   if (chunk.effectiveTier === CATEGORY_TIER.fixed) {
     return true;
@@ -137,7 +160,10 @@ export function canFitSubjectCap(slot: DayCapacitySlot, chunk: PlanChunk, subjec
 /**
  * 指定された日にチャンクを配置できるか（空き容量チェック）
  */
-export function canFitCapacity(slot: DayCapacitySlot, minutes: number): boolean {
+export function canFitCapacity(
+  slot: DayCapacitySlot,
+  minutes: number,
+): boolean {
   return slot.assignedMinutes + minutes <= slot.usableMinutes;
 }
 
@@ -146,5 +172,6 @@ export function canFitCapacity(slot: DayCapacitySlot, minutes: number): boolean 
  */
 export function consumeCapacity(slot: DayCapacitySlot, chunk: PlanChunk): void {
   slot.assignedMinutes += chunk.estimatedMinutes;
-  slot.subjectMinutes[chunk.subject] = (slot.subjectMinutes[chunk.subject] ?? 0) + chunk.estimatedMinutes;
+  slot.subjectMinutes[chunk.subject] =
+    (slot.subjectMinutes[chunk.subject] ?? 0) + chunk.estimatedMinutes;
 }

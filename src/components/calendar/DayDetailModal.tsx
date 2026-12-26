@@ -15,6 +15,7 @@ import {
 
 interface DayDetailModalProps {
   open: boolean;
+  suppressEscape?: boolean;
   dateKey: string | null;
   holidayName?: string;
   events: StudyEvent[];
@@ -104,6 +105,7 @@ function formatDuration(mins: number): string {
 
 export function DayDetailModal({
   open,
+  suppressEscape = false,
   dateKey,
   holidayName,
   events,
@@ -120,13 +122,13 @@ export function DayDetailModal({
   onViewWeek,
 }: DayDetailModalProps) {
   useEffect(() => {
-    if (!open) return;
+    if (!open || suppressEscape) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  }, [open, suppressEscape, onClose]);
 
   if (!open || !dateKey) return null;
 

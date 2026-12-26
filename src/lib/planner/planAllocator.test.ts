@@ -1,11 +1,29 @@
 // src/lib/planner/planAllocator.test.ts
 import { describe, expect, it } from "vitest";
 import { buildConsultAiPlanPrompt } from "../../services/prompts/consultPrompt";
-import { filterPreservedTasksOnRegenerate, useStudyStore } from "../../store/useStudyStore";
-import type { DayCapacity, Homework, Material, StudyBreak, StudyEvent, StudyTask } from "../../types/schemas";
+import {
+  filterPreservedTasksOnRegenerate,
+  useStudyStore,
+} from "../../store/useStudyStore";
+import type {
+  DayCapacity,
+  Homework,
+  Material,
+  StudyBreak,
+  StudyEvent,
+  StudyTask,
+} from "../../types/schemas";
 import { generateStudyPlanWithEngine } from "./adapter";
-import { buildPlanChunks, computeTotalChunkedMinutes, sanitizeTitle, updatePaceFactor } from "./chunker";
-import { computeEventExcludedMinutesOnDate, getEffectiveDayCapacity } from "./dateAndTypes";
+import {
+  buildPlanChunks,
+  computeTotalChunkedMinutes,
+  sanitizeTitle,
+  updatePaceFactor,
+} from "./chunker";
+import {
+  computeEventExcludedMinutesOnDate,
+  getEffectiveDayCapacity,
+} from "./dateAndTypes";
 import { allocateSchedule } from "./planAllocator";
 import type { PlannerInputItem } from "./types";
 
@@ -41,7 +59,10 @@ describe("planAllocator deterministic tests", () => {
     expect(slot.bufferMinutes).toBe(60);
     expect(slot.usableMinutes).toBe(330);
 
-    const totalAssigned = result.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+    const totalAssigned = result.tasks.reduce(
+      (sum, t) => sum + t.estimatedMinutes,
+      0,
+    );
     expect(totalAssigned).toBeLessThanOrEqual(330);
     expect(slot.assignedMinutes).toBe(totalAssigned);
   });
@@ -114,8 +135,12 @@ describe("planAllocator deterministic tests", () => {
     expect(hwTask).toBeDefined();
     expect(hwTask!.date >= inputTask!.date).toBe(true);
     expect(hwTask!.isRelaxedPairing).toBeUndefined();
-    expect(okResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED")).toBe(false);
-    expect(okResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED")).toBe(false);
+    expect(
+      okResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED"),
+    ).toBe(false);
+    expect(okResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED")).toBe(
+      false,
+    );
 
     // 2. 締切に間に合わない場合のみ解除弁が発動するケース
     const relaxedResult = allocateSchedule({
@@ -148,8 +173,12 @@ describe("planAllocator deterministic tests", () => {
     expect(relaxedHw).toBeDefined();
     expect(relaxedHw!.date).toBe("2026-12-24");
     expect(relaxedHw!.isRelaxedPairing).toBe(true);
-    expect(relaxedResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED")).toBe(true);
-    expect(relaxedResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED")).toBe(true);
+    expect(
+      relaxedResult.diagnostics.some((d) => d.code === "PREREQUISITE_BLOCKED"),
+    ).toBe(true);
+    expect(
+      relaxedResult.diagnostics.some((d) => d.code === "PAIRING_RELAXED"),
+    ).toBe(true);
   });
 
   it("容量を超えるタスクが黙って捨てられず unscheduled と diagnostics (CAPACITY_EXCEEDED) に返ること", () => {
@@ -173,7 +202,11 @@ describe("planAllocator deterministic tests", () => {
     expect(result.unscheduled).toHaveLength(1);
     expect(result.unscheduled[0].chunk.itemId).toBe("too-big");
     expect(result.unscheduled[0].reason).toBe("CAPACITY_EXCEEDED");
-    expect(result.diagnostics.some((d) => d.code === "CAPACITY_EXCEEDED" && d.itemId === "too-big")).toBe(true);
+    expect(
+      result.diagnostics.some(
+        (d) => d.code === "CAPACITY_EXCEEDED" && d.itemId === "too-big",
+      ),
+    ).toBe(true);
   });
 
   it("updatePaceFactor のEMA計算が [0.6, 1.8] の範囲にクランプされること", () => {
@@ -188,7 +221,15 @@ describe("planAllocator deterministic tests", () => {
   });
 
   it("容量に余裕があるとき、宿題が最終日（締切当日）に残らないこと", () => {
-    const dates = ["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const dates = [
+      "2026-12-25",
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+    ];
     const result = allocateSchedule({
       items: [
         {
@@ -246,7 +287,14 @@ describe("planAllocator deterministic tests", () => {
 
   it("paired_input のチャンク数が宿題より多く初日にペアが入らない場合でも、末尾の単体チャンクが初日に先回りしてページ順が逆転しないこと", () => {
     // 12/26 は英語で250分埋まっており残り80分（ペア120分は入らないが単体60分は入る）
-    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const dates = [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+    ];
     const result = allocateSchedule({
       items: [
         {
@@ -288,7 +336,9 @@ describe("planAllocator deterministic tests", () => {
     expect(tomiiTasks).toHaveLength(4);
 
     // 日付順（同日内は orderInDay 順）に並べたとき、ページ番号（chunkId c0 -> c1 -> c2 -> c3）が完全に昇順であること
-    const chunkIndices = tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]));
+    const chunkIndices = tomiiTasks.map((t) =>
+      Number(t.chunkId.split("_c")[1]),
+    );
     expect(chunkIndices).toEqual([0, 1, 2, 3]);
 
     // 宿題が置かれた日には同日に富井のチャンクもペアで存在し、富井の方が先になっていること
@@ -302,12 +352,20 @@ describe("planAllocator deterministic tests", () => {
 
     // どの日も usableMinutes (330分) を超えていないこと
     for (const d of dates) {
-      expect(result.capacitySummary[d].assignedMinutes).toBeLessThanOrEqual(330);
+      expect(result.capacitySummary[d].assignedMinutes).toBeLessThanOrEqual(
+        330,
+      );
     }
   });
 
   it("初日の残り容量が端数チャンク(55分)分しかなく先頭チャンク(60分)が入らない場合、端数チャンクが初日に先回りせず容量超過も逆転も起きないこと", () => {
-    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30"];
+    const dates = [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+    ];
     const result = allocateSchedule({
       items: [
         {
@@ -345,10 +403,16 @@ describe("planAllocator deterministic tests", () => {
       bufferRatio: 0.15,
     });
 
-    const kanbunTasks = result.tasks.filter((t) => t.materialId === "kanbun-mat");
+    const kanbunTasks = result.tasks.filter(
+      (t) => t.materialId === "kanbun-mat",
+    );
     expect(kanbunTasks).toHaveLength(3);
-    expect(kanbunTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2]);
-    expect(result.capacitySummary["2026-12-26"].assignedMinutes).toBeLessThanOrEqual(330);
+    expect(kanbunTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([
+      0, 1, 2,
+    ]);
+    expect(
+      result.capacitySummary["2026-12-26"].assignedMinutes,
+    ).toBeLessThanOrEqual(330);
   });
 
   it("富井の古典文法(P1〜203: 60分×16＋末尾55分×1)で、12/27の残り枠を後続タスクが埋める状況や先行ペア保留があってもページ順が飛び越えず宿題とのペアロックが維持されること", () => {
@@ -454,7 +518,9 @@ describe("planAllocator deterministic tests", () => {
 
     // どの日も usableMinutes (330分) を超えていないこと
     for (const d of dates) {
-      expect(result.capacitySummary[d].assignedMinutes).toBeLessThanOrEqual(330);
+      expect(result.capacitySummary[d].assignedMinutes).toBeLessThanOrEqual(
+        330,
+      );
     }
   });
 
@@ -502,11 +568,22 @@ describe("planAllocator deterministic tests", () => {
     ];
 
     const preserved = filterPreservedTasksOnRegenerate(existingTasks);
-    expect(preserved.map((t) => t.id)).toEqual(["plan_2026-12-25_sec_2_c0", "task_1735100000_abc12", "plan_2026-12-26_fixed_c0"]);
+    expect(preserved.map((t) => t.id)).toEqual([
+      "plan_2026-12-25_sec_2_c0",
+      "task_1735100000_abc12",
+      "plan_2026-12-26_fixed_c0",
+    ]);
   });
 
   it("セット比率 1:2 (pairRatio: 2) で宿題1チャンクに対し若いページ順にインプット2チャンクが同日ペアロックされ、余りチャンクは単体分散・ページ順維持されること", () => {
-    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const dates = [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+    ];
     const result = allocateSchedule({
       items: [
         {
@@ -543,24 +620,39 @@ describe("planAllocator deterministic tests", () => {
     expect(hwTasks).toHaveLength(2);
 
     // ページ順が完全に昇順であること
-    expect(tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2, 3, 4]);
+    expect(tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([
+      0, 1, 2, 3, 4,
+    ]);
 
     // 各宿題チャンクは同日に2チャンクのインプットとペアロックされ、インプットが宿題より先であること
     for (const hw of hwTasks) {
       expect(hw.isPairedLocked).toBe(true);
-      const sameDayLockedInputs = tomiiTasks.filter((t) => t.date === hw.date && t.isPairedLocked);
+      const sameDayLockedInputs = tomiiTasks.filter(
+        (t) => t.date === hw.date && t.isPairedLocked,
+      );
       expect(sameDayLockedInputs).toHaveLength(2);
-      expect(sameDayLockedInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
+      expect(
+        sameDayLockedInputs.every((t) => t.orderInDay < hw.orderInDay),
+      ).toBe(true);
     }
 
     // 先頭4チャンクはペアロック、末尾1チャンク（余り）は単体扱い（非ロック）で宿題とは別日に分散
-    expect(tomiiTasks.slice(0, 4).every((t) => t.isPairedLocked === true)).toBe(true);
+    expect(tomiiTasks.slice(0, 4).every((t) => t.isPairedLocked === true)).toBe(
+      true,
+    );
     expect(tomiiTasks[4].isPairedLocked).toBeUndefined();
     expect(hwTasks.some((hw) => hw.date === tomiiTasks[4].date)).toBe(false);
   });
 
   it("セット比率 1:3 (pairRatio: 3) で宿題1チャンクに対し若いページ順にインプット3チャンクが同日ペアロックされ、割り切れない残り2チャンクは単体分散・ページ順維持されること", () => {
-    const dates = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+    const dates = [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+    ];
     const result = allocateSchedule({
       items: [
         {
@@ -597,18 +689,28 @@ describe("planAllocator deterministic tests", () => {
     expect(hwTasks).toHaveLength(1);
 
     // ページ順が完全に昇順であること
-    expect(hayaoTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2, 3, 4]);
+    expect(hayaoTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([
+      0, 1, 2, 3, 4,
+    ]);
 
     // 宿題1チャンクに対し先頭3チャンクが同日ペアロックされ、すべて宿題より先に並ぶこと
     const hw = hwTasks[0];
     expect(hw.isPairedLocked).toBe(true);
-    const sameDayLockedInputs = hayaoTasks.filter((t) => t.date === hw.date && t.isPairedLocked);
+    const sameDayLockedInputs = hayaoTasks.filter(
+      (t) => t.date === hw.date && t.isPairedLocked,
+    );
     expect(sameDayLockedInputs).toHaveLength(3);
-    expect(sameDayLockedInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
+    expect(sameDayLockedInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(
+      true,
+    );
 
     // 先頭3チャンクはペアロック、残り2チャンクは非ロックの単体扱いとして他日に分散
-    expect(hayaoTasks.slice(0, 3).every((t) => t.isPairedLocked === true)).toBe(true);
-    expect(hayaoTasks.slice(3).every((t) => t.isPairedLocked === undefined)).toBe(true);
+    expect(hayaoTasks.slice(0, 3).every((t) => t.isPairedLocked === true)).toBe(
+      true,
+    );
+    expect(
+      hayaoTasks.slice(3).every((t) => t.isPairedLocked === undefined),
+    ).toBe(true);
     expect(hayaoTasks.slice(3).every((t) => t.date !== hw.date)).toBe(true);
   });
 });
@@ -639,9 +741,15 @@ describe("event time exclusion & capacity tests", () => {
       isArchived: false,
     };
 
-    const excluded = computeEventExcludedMinutesOnDate([legacyEvent], "2026-12-28", 300);
+    const excluded = computeEventExcludedMinutesOnDate(
+      [legacyEvent],
+      "2026-12-28",
+      300,
+    );
     expect(excluded).toEqual({ excludedMinutes: 0, isAllDay: false });
-    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [legacyEvent])).toBe(300);
+    expect(
+      getEffectiveDayCapacity(baseCapacity, "2026-12-28", [legacyEvent]),
+    ).toBe(300);
   });
 
   it("単日・時間指定（120分除外）で日別容量が減り、自動計画がその容量内に収まること", () => {
@@ -656,7 +764,9 @@ describe("event time exclusion & capacity tests", () => {
       isArchived: false,
     };
 
-    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [event])).toBe(180);
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [event])).toBe(
+      180,
+    );
 
     const homeworks: Homework[] = [
       {
@@ -703,7 +813,9 @@ describe("event time exclusion & capacity tests", () => {
       isArchived: false,
     };
 
-    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [allDayEvent])).toBe(0);
+    expect(
+      getEffectiveDayCapacity(baseCapacity, "2026-12-28", [allDayEvent]),
+    ).toBe(0);
 
     const homeworks: Homework[] = [
       {
@@ -729,7 +841,9 @@ describe("event time exclusion & capacity tests", () => {
     });
 
     expect(plan.tasks.some((t) => t.date === "2026-12-28")).toBe(false);
-    expect(plan.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0)).toBe(180);
+    expect(plan.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0)).toBe(
+      180,
+    );
     expect(plan.unallocated).toHaveLength(0);
   });
 
@@ -744,11 +858,21 @@ describe("event time exclusion & capacity tests", () => {
       isArchived: false,
     };
 
-    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [homecoming])).toBe(300);
-    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-29", [homecoming])).toBe(0);
-    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-30", [homecoming])).toBe(0);
-    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-31", [homecoming])).toBe(0);
-    expect(getEffectiveDayCapacity(baseCapacity, "2027-01-01", [homecoming])).toBe(300);
+    expect(
+      getEffectiveDayCapacity(baseCapacity, "2026-12-28", [homecoming]),
+    ).toBe(300);
+    expect(
+      getEffectiveDayCapacity(baseCapacity, "2026-12-29", [homecoming]),
+    ).toBe(0);
+    expect(
+      getEffectiveDayCapacity(baseCapacity, "2026-12-30", [homecoming]),
+    ).toBe(0);
+    expect(
+      getEffectiveDayCapacity(baseCapacity, "2026-12-31", [homecoming]),
+    ).toBe(0);
+    expect(
+      getEffectiveDayCapacity(baseCapacity, "2027-01-01", [homecoming]),
+    ).toBe(300);
 
     const homeworks: Homework[] = [
       {
@@ -775,7 +899,9 @@ describe("event time exclusion & capacity tests", () => {
 
     const blockedDates = new Set(["2026-12-29", "2026-12-30", "2026-12-31"]);
     expect(plan.tasks.some((t) => blockedDates.has(t.date))).toBe(false);
-    expect(plan.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0)).toBe(360);
+    expect(plan.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0)).toBe(
+      360,
+    );
     expect(plan.unallocated).toHaveLength(0);
   });
 
@@ -805,11 +931,21 @@ describe("event time exclusion & capacity tests", () => {
       },
     };
 
-    expect(getEffectiveDayCapacity(cap420, "2026-12-28", [multiDayRange])).toBe(420);
-    expect(getEffectiveDayCapacity(cap420, "2026-12-29", [multiDayRange])).toBe(120);
-    expect(getEffectiveDayCapacity(cap420, "2026-12-30", [multiDayRange])).toBe(120);
-    expect(getEffectiveDayCapacity(cap420, "2026-12-31", [multiDayRange])).toBe(120);
-    expect(getEffectiveDayCapacity(cap420, "2027-01-01", [multiDayRange])).toBe(420);
+    expect(getEffectiveDayCapacity(cap420, "2026-12-28", [multiDayRange])).toBe(
+      420,
+    );
+    expect(getEffectiveDayCapacity(cap420, "2026-12-29", [multiDayRange])).toBe(
+      120,
+    );
+    expect(getEffectiveDayCapacity(cap420, "2026-12-30", [multiDayRange])).toBe(
+      120,
+    );
+    expect(getEffectiveDayCapacity(cap420, "2026-12-31", [multiDayRange])).toBe(
+      120,
+    );
+    expect(getEffectiveDayCapacity(cap420, "2027-01-01", [multiDayRange])).toBe(
+      420,
+    );
   });
 
   it("同日に複数の時間指定イベントがある場合、重複区間がマージされて二重除外されず上限クランプされること", () => {
@@ -837,11 +973,19 @@ describe("event time exclusion & capacity tests", () => {
       },
     ];
 
-    const resOverlap = computeEventExcludedMinutesOnDate(overlapEvents, "2026-12-28", 480);
+    const resOverlap = computeEventExcludedMinutesOnDate(
+      overlapEvents,
+      "2026-12-28",
+      480,
+    );
     expect(resOverlap).toEqual({ excludedMinutes: 300, isAllDay: false });
 
     // 基本勉強可能時間（240分）を超える除外は上限クランプ（実効容量 0分）になること
-    const resClamped = computeEventExcludedMinutesOnDate(overlapEvents, "2026-12-28", 240);
+    const resClamped = computeEventExcludedMinutesOnDate(
+      overlapEvents,
+      "2026-12-28",
+      240,
+    );
     expect(resClamped).toEqual({ excludedMinutes: 240, isAllDay: false });
 
     // 重ならない2イベント（09:00〜10:00 = 60分, 14:00〜15:30 = 90分 -> 150分除外）
@@ -867,7 +1011,9 @@ describe("event time exclusion & capacity tests", () => {
         isArchived: false,
       },
     ];
-    expect(computeEventExcludedMinutesOnDate(disjointEvents, "2026-12-28", 300)).toEqual({
+    expect(
+      computeEventExcludedMinutesOnDate(disjointEvents, "2026-12-28", 300),
+    ).toEqual({
       excludedMinutes: 150,
       isAllDay: false,
     });
@@ -914,8 +1060,12 @@ describe("event time exclusion & capacity tests", () => {
     expect(plan.unallocated[0].homeworkId).toBe("hw-unfit");
     expect(plan.warnings.length).toBeGreaterThan(0);
     expect(plan.diffSummary?.unscheduled).toBe(1);
-    expect(plan.diffSummary?.unscheduledItems[0].reason).toBe("all_day_event_excluded");
-    expect(plan.diffSummary?.unscheduledItems[0].reasonLabel).toBe("終日イベント除外");
+    expect(plan.diffSummary?.unscheduledItems[0].reason).toBe(
+      "all_day_event_excluded",
+    );
+    expect(plan.diffSummary?.unscheduledItems[0].reasonLabel).toBe(
+      "終日イベント除外",
+    );
   });
 });
 
@@ -950,8 +1100,14 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     const chunksReadOnly = buildPlanChunks([itemReadOnly]);
     const chunksTiny = buildPlanChunks([itemTiny]);
 
-    const totalNormal = chunksNormal.reduce((s, c) => s + c.estimatedMinutes, 0);
-    const totalReadOnly = chunksReadOnly.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const totalNormal = chunksNormal.reduce(
+      (s, c) => s + c.estimatedMinutes,
+      0,
+    );
+    const totalReadOnly = chunksReadOnly.reduce(
+      (s, c) => s + c.estimatedMinutes,
+      0,
+    );
 
     expect(totalNormal).toBe(100);
     expect(totalReadOnly).toBe(50);
@@ -1012,7 +1168,9 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     expect(result.unscheduled).toHaveLength(0);
 
     // ページ順が完全に昇順であること
-    expect(tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2, 3]);
+    expect(tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([
+      0, 1, 2, 3,
+    ]);
 
     // 均等割りされた前半2チャンクは1つ目の宿題配置日以前、後半2チャンクは2つ目の宿題配置日以前であること
     expect(tomiiTasks[0].date <= hwTasks[0].date).toBe(true);
@@ -1023,7 +1181,9 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     // 同日配置になった場合でもインプットが宿題より前に並んでいること
     for (const hw of hwTasks) {
       const sameDayInputs = tomiiTasks.filter((t) => t.date === hw.date);
-      expect(sameDayInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
+      expect(sameDayInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(
+        true,
+      );
     }
 
     // ペアロックフラグは立たない（前倒し配置モードのため）
@@ -1141,7 +1301,10 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
       paceFactor: 1.0,
     };
     const singleRangeChunks = buildPlanChunks([singleRangeItem]);
-    const singleRangeEngineTotal = singleRangeChunks.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const singleRangeEngineTotal = singleRangeChunks.reduce(
+      (s, c) => s + c.estimatedMinutes,
+      0,
+    );
     const singleRangeUiTotal = computeTotalChunkedMinutes({
       unitCount: 15,
       minutesPerUnit: 0.5,
@@ -1164,7 +1327,10 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
       paceFactor: 1.1,
     };
     const multiRangeChunks = buildPlanChunks([multiRangeItem]);
-    const multiRangeEngineTotal = multiRangeChunks.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const multiRangeEngineTotal = multiRangeChunks.reduce(
+      (s, c) => s + c.estimatedMinutes,
+      0,
+    );
     const multiRangeUiTotal = computeTotalChunkedMinutes({
       unitCount: 75,
       minutesPerUnit: 0.5,
@@ -1186,7 +1352,10 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
       paceFactor: 1.0,
     };
     const noRangeChunks = buildPlanChunks([noRangeItem]);
-    const noRangeEngineTotal = noRangeChunks.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const noRangeEngineTotal = noRangeChunks.reduce(
+      (s, c) => s + c.estimatedMinutes,
+      0,
+    );
     const noRangeUiTotal = computeTotalChunkedMinutes({
       unitCount: 0,
       estimatedMinutesTotal: 130,
@@ -1239,7 +1408,9 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     expect(capacityShortagePlan.diffSummary!.unscheduled).toBeGreaterThan(0);
     expect(
       capacityShortagePlan.diffSummary!.unscheduledItems.every(
-        (item) => item.reason === "capacity_shortage" && item.reasonLabel === "容量不足",
+        (item) =>
+          item.reason === "capacity_shortage" &&
+          item.reasonLabel === "容量不足",
       ),
     ).toBe(true);
 
@@ -1269,7 +1440,9 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     expect(deadlineExceededPlan.diffSummary!.unscheduled).toBeGreaterThan(0);
     expect(
       deadlineExceededPlan.diffSummary!.unscheduledItems.every(
-        (item) => item.reason === "deadline_exceeded" && item.reasonLabel === "締切超過",
+        (item) =>
+          item.reason === "deadline_exceeded" &&
+          item.reasonLabel === "締切超過",
       ),
     ).toBe(true);
   });
@@ -1277,14 +1450,30 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
   it("breaks（長期休暇）期間中の平日は overrides がない限り vacationCapacity が自動適用され、期間外は通常キャパが使われること", () => {
     const regularCap: DayCapacity = {
       profileName: "regular",
-      weekdayMinutes: { mon: 120, tue: 120, wed: 120, thu: 120, fri: 120, sat: 240, sun: 240 },
+      weekdayMinutes: {
+        mon: 120,
+        tue: 120,
+        wed: 120,
+        thu: 120,
+        fri: 120,
+        sat: 240,
+        sun: 240,
+      },
       overrides: { "2026-12-29": 180 },
       bufferRatio: 0.1,
       bufferWeekdays: ["sun"],
     };
     const vacationCap: DayCapacity = {
       profileName: "vacation",
-      weekdayMinutes: { mon: 480, tue: 480, wed: 480, thu: 480, fri: 480, sat: 480, sun: 480 },
+      weekdayMinutes: {
+        mon: 480,
+        tue: 480,
+        wed: 480,
+        thu: 480,
+        fri: 480,
+        sat: 480,
+        sun: 480,
+      },
       overrides: {},
       bufferRatio: 0.1,
       bufferWeekdays: ["sun"],
@@ -1300,11 +1489,35 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     ];
 
     // 12/28（月・冬休み中・override なし）-> vacation の 480分
-    expect(getEffectiveDayCapacity(regularCap, "2026-12-28", [], winterBreaks, vacationCap)).toBe(480);
+    expect(
+      getEffectiveDayCapacity(
+        regularCap,
+        "2026-12-28",
+        [],
+        winterBreaks,
+        vacationCap,
+      ),
+    ).toBe(480);
     // 12/29（火・冬休み中・regular に override=180 あり）-> override が最優先で 180分
-    expect(getEffectiveDayCapacity(regularCap, "2026-12-29", [], winterBreaks, vacationCap)).toBe(180);
+    expect(
+      getEffectiveDayCapacity(
+        regularCap,
+        "2026-12-29",
+        [],
+        winterBreaks,
+        vacationCap,
+      ),
+    ).toBe(180);
     // 1/8（金・冬休み期間外）-> regular の 120分
-    expect(getEffectiveDayCapacity(regularCap, "2027-01-08", [], winterBreaks, vacationCap)).toBe(120);
+    expect(
+      getEffectiveDayCapacity(
+        regularCap,
+        "2027-01-08",
+        [],
+        winterBreaks,
+        vacationCap,
+      ),
+    ).toBe(120);
   });
 
   it("デフォルト bufferRatio (10%) で上限480分 -> bufferMinutes=50, usableMinutes=430 になること", () => {
@@ -1332,7 +1545,15 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
   it("範囲あり単元で sec.title が全体範囲表記のみの場合は二重表記せず『教材名 (チャンク範囲)』に揃い、意味のある単元名は維持されること", () => {
     const cap: DayCapacity = {
       profileName: "vacation",
-      weekdayMinutes: { mon: 480, tue: 480, wed: 480, thu: 480, fri: 480, sat: 480, sun: 480 },
+      weekdayMinutes: {
+        mon: 480,
+        tue: 480,
+        wed: 480,
+        thu: 480,
+        fri: 480,
+        sat: 480,
+        sun: 480,
+      },
       overrides: {},
       bufferRatio: 0.1,
       bufferWeekdays: ["sun"],
@@ -1383,7 +1604,9 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
       todayKey: "2026-12-28",
     });
 
-    const rangeOnlyTasks = plan.tasks.filter((t) => t.sectionId === "sec-range-only");
+    const rangeOnlyTasks = plan.tasks.filter(
+      (t) => t.sectionId === "sec-range-only",
+    );
     expect(rangeOnlyTasks.length).toBeGreaterThan(0);
     // 全体範囲 P1~P302 が二重表記されず「富井の古典文法 (P1〜...)」形式になること
     expect(rangeOnlyTasks[0].title).not.toContain("P1~P302");
@@ -1392,7 +1615,9 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
     const namedTasks = plan.tasks.filter((t) => t.sectionId === "sec-named");
     expect(namedTasks.length).toBeGreaterThan(0);
     // 意味のある単元名は維持されること
-    expect(namedTasks[0].title).toMatch(/^富井の古典文法: 第1章 助動詞 \(P\d+〜\d+\)$/);
+    expect(namedTasks[0].title).toMatch(
+      /^富井の古典文法: 第1章 助動詞 \(P\d+〜\d+\)$/,
+    );
   });
 
   it("completeTaskWithFeedback で実測時間ありのとき対象教材の paceFactor が更新され feedback も保存されること", () => {
@@ -1424,13 +1649,15 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
 
     useStudyStore.setState({ materials: [material], tasks: [task] });
 
-    useStudyStore.getState().completeTaskWithFeedback("task-pace-1", 90, "too_slow", {
-      rating: "triangle",
-      actualMinutes: 90,
-      commentChips: ["思ったより難しかった"],
-      freeComment: "例題12で詰まった",
-      reviewIntervalDays: 3,
-    });
+    useStudyStore
+      .getState()
+      .completeTaskWithFeedback("task-pace-1", 90, "too_slow", {
+        rating: "triangle",
+        actualMinutes: 90,
+        commentChips: ["思ったより難しかった"],
+        freeComment: "例題12で詰まった",
+        reviewIntervalDays: 3,
+      });
 
     const state = useStudyStore.getState();
     const updatedMat = state.materials.find((m) => m.id === "mat-pace-1");
@@ -1481,12 +1708,14 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
 
     useStudyStore.setState({ materials: [material], tasks: [task] });
 
-    useStudyStore.getState().completeTaskWithFeedback("task-pace-2", undefined, undefined, {
-      rating: "circle",
-      actualMinutes: undefined,
-      commentChips: [],
-      freeComment: undefined,
-    });
+    useStudyStore
+      .getState()
+      .completeTaskWithFeedback("task-pace-2", undefined, undefined, {
+        rating: "circle",
+        actualMinutes: undefined,
+        commentChips: [],
+        freeComment: undefined,
+      });
 
     const state = useStudyStore.getState();
     const updatedMat = state.materials.find((m) => m.id === "mat-pace-2");
@@ -1578,7 +1807,15 @@ describe("understanding priority allocation tests", () => {
   it("balanced モードの generateStudyPlanWithEngine でも、同条件・同締切の単元で ng / shaky が ok / perfect より先に配置されること", () => {
     const cap: DayCapacity = {
       profileName: "vacation",
-      weekdayMinutes: { mon: 300, tue: 300, wed: 300, thu: 300, fri: 300, sat: 300, sun: 300 },
+      weekdayMinutes: {
+        mon: 300,
+        tue: 300,
+        wed: 300,
+        thu: 300,
+        fri: 300,
+        sat: 300,
+        sun: 300,
+      },
       overrides: {},
       bufferRatio: 0.1,
       bufferWeekdays: [],
@@ -1707,7 +1944,9 @@ describe("understanding priority allocation tests", () => {
     const idxNg = plan.tasks.findIndex((t) => t.sectionId === "sec-ng");
     const idxShaky = plan.tasks.findIndex((t) => t.sectionId === "sec-shaky");
     const idxOk = plan.tasks.findIndex((t) => t.sectionId === "sec-ok");
-    const idxPerfect = plan.tasks.findIndex((t) => t.sectionId === "sec-perfect");
+    const idxPerfect = plan.tasks.findIndex(
+      (t) => t.sectionId === "sec-perfect",
+    );
 
     expect(idxNg).toBeGreaterThanOrEqual(0);
     expect(idxShaky).toBeGreaterThanOrEqual(0);
@@ -1755,16 +1994,20 @@ describe("phase C: triangle auto-review & AI consult feedback context", () => {
       });
 
       // 1回目の完了（triangle + 3日後）
-      useStudyStore.getState().completeTaskWithFeedback("task-tri-1", 50, "just", {
-        rating: "triangle",
-        actualMinutes: 50,
-        reviewIntervalDays: 3,
-        commentChips: ["思ったより難しかった"],
-        freeComment: "例題12の誘導で詰まった",
-      });
+      useStudyStore
+        .getState()
+        .completeTaskWithFeedback("task-tri-1", 50, "just", {
+          rating: "triangle",
+          actualMinutes: 50,
+          reviewIntervalDays: 3,
+          commentChips: ["思ったより難しかった"],
+          freeComment: "例題12の誘導で詰まった",
+        });
 
       const tasksAfterFirst = useStudyStore.getState().tasks;
-      const reviewTasks = tasksAfterFirst.filter((t) => t.id.startsWith("review_task-tri-1_"));
+      const reviewTasks = tasksAfterFirst.filter((t) =>
+        t.id.startsWith("review_task-tri-1_"),
+      );
       expect(reviewTasks).toHaveLength(1);
       expect(reviewTasks[0]).toMatchObject({
         date: "2026-12-29",
@@ -1778,27 +2021,37 @@ describe("phase C: triangle auto-review & AI consult feedback context", () => {
       });
 
       // 短いタスクは最低10分にクランプされること
-      useStudyStore.getState().completeTaskWithFeedback("task-tri-short", 15, "just", {
-        rating: "triangle",
-        actualMinutes: 15,
-        reviewIntervalDays: 1,
-      });
-      const shortReview = useStudyStore.getState().tasks.find((t) => t.id.startsWith("review_task-tri-short_"));
+      useStudyStore
+        .getState()
+        .completeTaskWithFeedback("task-tri-short", 15, "just", {
+          rating: "triangle",
+          actualMinutes: 15,
+          reviewIntervalDays: 1,
+        });
+      const shortReview = useStudyStore
+        .getState()
+        .tasks.find((t) => t.id.startsWith("review_task-tri-short_"));
       expect(shortReview).toBeDefined();
       expect(shortReview!.date).toBe("2026-12-27");
       expect(shortReview!.estimatedMinutes).toBe(10);
 
       // 未完了に戻してから同じ条件で再完了しても、同日の復習タスクが二重作成されないこと
       useStudyStore.getState().toggleTaskCompleted("task-tri-1");
-      useStudyStore.getState().completeTaskWithFeedback("task-tri-1", 50, "just", {
-        rating: "triangle",
-        actualMinutes: 50,
-        reviewIntervalDays: 3,
-      });
+      useStudyStore
+        .getState()
+        .completeTaskWithFeedback("task-tri-1", 50, "just", {
+          rating: "triangle",
+          actualMinutes: 50,
+          reviewIntervalDays: 3,
+        });
 
       const reviewTasksAfterSecond = useStudyStore
         .getState()
-        .tasks.filter((t) => t.date === "2026-12-29" && t.title === "[復習] 青チャート 1A: 例題12");
+        .tasks.filter(
+          (t) =>
+            t.date === "2026-12-29" &&
+            t.title === "[復習] 青チャート 1A: 例題12",
+        );
       expect(reviewTasksAfterSecond).toHaveLength(1);
     } finally {
       useStudyStore.setState({ tasks: prevTasks, materials: prevMaterials });
@@ -1808,7 +2061,15 @@ describe("phase C: triangle auto-review & AI consult feedback context", () => {
   it("consultPrompt.ts の出力に直近7日以内の完了タスクの commentChips / freeComment が含まれ、範囲外やコメントなしタスクは含まれないこと", () => {
     const cap: DayCapacity = {
       profileName: "regular",
-      weekdayMinutes: { mon: 120, tue: 120, wed: 120, thu: 120, fri: 120, sat: 240, sun: 240 },
+      weekdayMinutes: {
+        mon: 120,
+        tue: 120,
+        wed: 120,
+        thu: 120,
+        fri: 120,
+        sat: 240,
+        sun: 240,
+      },
       overrides: {},
       bufferRatio: 0.1,
       bufferWeekdays: ["sun"],
@@ -1873,7 +2134,9 @@ describe("phase C: triangle auto-review & AI consult feedback context", () => {
       capacity: cap,
     });
 
-    expect(promptText).toContain("直近の完了タスクの振り返り（つまずき・メモ）");
+    expect(promptText).toContain(
+      "直近の完了タスクの振り返り（つまずき・メモ）",
+    );
     expect(promptText).toContain("思ったより難しかった");
     expect(promptText).toContain("計算ミス多い");
     expect(promptText).toContain("例題12の場合分けでつまずいた");

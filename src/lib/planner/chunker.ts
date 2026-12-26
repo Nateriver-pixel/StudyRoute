@@ -1,11 +1,21 @@
 // src/lib/planner/chunker.ts
 import { formatUnitsToRange, parseSectionRange } from "../../utils/rangeParser";
-import { CATEGORY_TIER, PLANNER_DEFAULTS, SUBJECT_WEIGHT, type PlanChunk, type PlannerInputItem, type TierValue } from "./types";
+import {
+  CATEGORY_TIER,
+  PLANNER_DEFAULTS,
+  SUBJECT_WEIGHT,
+  type PlanChunk,
+  type PlannerInputItem,
+  type TierValue,
+} from "./types";
 
 /**
  * 端数時間を5分単位に切り上げる（最低5分）
  */
-export function ceilToStepMinutes(minutes: number, step: number = PLANNER_DEFAULTS.roundStepMinutes): number {
+export function ceilToStepMinutes(
+  minutes: number,
+  step: number = PLANNER_DEFAULTS.roundStepMinutes,
+): number {
   if (!Number.isFinite(minutes) || minutes <= 0) {
     return PLANNER_DEFAULTS.minTaskMinutes;
   }
@@ -28,15 +38,29 @@ export function sanitizeTitle(rawTitle: string): string {
  * rawRatio = actual / estimated -> [0.5, 2.0] にクランプ
  * next = old * 0.7 + clamped * 0.3 -> [0.6, 1.8] にクランプ
  */
-export function updatePaceFactor(oldPaceFactor: number, estimatedMinutes: number, actualMinutes: number): number {
+export function updatePaceFactor(
+  oldPaceFactor: number,
+  estimatedMinutes: number,
+  actualMinutes: number,
+): number {
   if (estimatedMinutes <= 0 || actualMinutes <= 0) {
     return oldPaceFactor;
   }
   const rawRatio = actualMinutes / estimatedMinutes;
-  const clampedRatio = Math.min(PLANNER_DEFAULTS.clampedRatioMax, Math.max(PLANNER_DEFAULTS.clampedRatioMin, rawRatio));
-  const nextPaceFactor = oldPaceFactor * (1 - PLANNER_DEFAULTS.emaAlpha) + clampedRatio * PLANNER_DEFAULTS.emaAlpha;
+  const clampedRatio = Math.min(
+    PLANNER_DEFAULTS.clampedRatioMax,
+    Math.max(PLANNER_DEFAULTS.clampedRatioMin, rawRatio),
+  );
+  const nextPaceFactor =
+    oldPaceFactor * (1 - PLANNER_DEFAULTS.emaAlpha) +
+    clampedRatio * PLANNER_DEFAULTS.emaAlpha;
 
-  return Number(Math.min(PLANNER_DEFAULTS.paceFactorMax, Math.max(PLANNER_DEFAULTS.paceFactorMin, nextPaceFactor)).toFixed(3));
+  return Number(
+    Math.min(
+      PLANNER_DEFAULTS.paceFactorMax,
+      Math.max(PLANNER_DEFAULTS.paceFactorMin, nextPaceFactor),
+    ).toFixed(3),
+  );
 }
 
 /**
@@ -65,7 +89,10 @@ export function resolveDurationFactor(raw?: number): number {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
     return PLANNER_DEFAULTS.defaultDurationFactor;
   }
-  return Math.min(PLANNER_DEFAULTS.durationFactorMax, Math.max(PLANNER_DEFAULTS.durationFactorMin, raw));
+  return Math.min(
+    PLANNER_DEFAULTS.durationFactorMax,
+    Math.max(PLANNER_DEFAULTS.durationFactorMin, raw),
+  );
 }
 
 /**
@@ -98,8 +125,17 @@ export function computeSingleItemChunkMinutes(params: {
   for (let i = 0; i < numChunks; i++) {
     const isLast = i === numChunks - 1;
     const chunkMinutes = isLast
-      ? Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / step) * step)
-      : Math.min(maxMinutes, Math.max(PLANNER_DEFAULTS.minTaskMinutes, Math.ceil(remaining / (numChunks - i) / step) * step));
+      ? Math.max(
+          PLANNER_DEFAULTS.minTaskMinutes,
+          Math.ceil(remaining / step) * step,
+        )
+      : Math.min(
+          maxMinutes,
+          Math.max(
+            PLANNER_DEFAULTS.minTaskMinutes,
+            Math.ceil(remaining / (numChunks - i) / step) * step,
+          ),
+        );
     remaining = Math.max(0, remaining - chunkMinutes);
     result.push(chunkMinutes);
   }
@@ -122,7 +158,8 @@ export function computeRangedChunkPlan(params: {
   const maxPages = PLANNER_DEFAULTS.maxPagesPerChunk;
   const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
 
-  const totalRawMinutes = unitCount * minutesPerUnit * paceFactor * durationFactor;
+  const totalRawMinutes =
+    unitCount * minutesPerUnit * paceFactor * durationFactor;
   const chunksByPages = Math.ceil(unitCount / maxPages);
   const chunksByMinutes = Math.ceil(totalRawMinutes / maxMinutes);
   const numChunks = Math.max(1, chunksByPages, chunksByMinutes);
@@ -187,11 +224,17 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
     const durationFactor = resolveDurationFactor(item.durationFactor);
 
     // 1. 範囲を整数区間に展開
-    const parsedRange = parseSectionRange(item.rangeText, item.startUnit, item.endUnit);
+    const parsedRange = parseSectionRange(
+      item.rangeText,
+      item.startUnit,
+      item.endUnit,
+    );
 
     // 2. 完了済み区間を差し引く
     const completedSet = new Set(item.completedUnits ?? []);
-    const remainingUnits = parsedRange ? parsedRange.units.filter((u) => !completedSet.has(u)) : [];
+    const remainingUnits = parsedRange
+      ? parsedRange.units.filter((u) => !completedSet.has(u))
+      : [];
 
     // 範囲情報がない単発タスクの場合
     if (remainingUnits.length === 0) {
@@ -213,7 +256,10 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
           materialId: item.materialId,
           sectionId: item.sectionId,
           homeworkId: item.homeworkId,
-          title: numChunks === 1 ? cleanBaseTitle : `${cleanBaseTitle} (${i + 1}/${numChunks})`,
+          title:
+            numChunks === 1
+              ? cleanBaseTitle
+              : `${cleanBaseTitle} (${i + 1}/${numChunks})`,
           subject: item.subject,
           category: item.category,
           effectiveTier,
@@ -258,7 +304,9 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
       const rangeLabel = formatUnitsToRange(slice, prefix);
 
       // タイトル内に既に同じ範囲が含まれていなければ付与
-      const title = cleanBaseTitle.includes(rangeLabel) ? cleanBaseTitle : `${cleanBaseTitle} (${rangeLabel})`;
+      const title = cleanBaseTitle.includes(rangeLabel)
+        ? cleanBaseTitle
+        : `${cleanBaseTitle} (${rangeLabel})`;
 
       chunks.push({
         chunkId: `${item.id}_c${i}`,

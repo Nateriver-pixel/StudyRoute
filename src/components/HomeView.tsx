@@ -96,9 +96,8 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
   const [minutes, setMinutes] = useState(30);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [modalTask, setModalTask] = useState<StudyTask | null>(null);
-  const [feedbackTargetTask, setFeedbackTargetTask] = useState<StudyTask | null>(
-    null,
-  );
+  const [feedbackTargetTask, setFeedbackTargetTask] =
+    useState<StudyTask | null>(null);
   const [editingLog, setEditingLog] = useState<StudyLog | null>(null);
   const [editingEvent, setEditingEvent] = useState<StudyEvent | null>(null);
   const [eventModalOpen, setEventModalOpen] = useState(false);
@@ -462,7 +461,8 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                 const showRange =
                   Boolean(trimmedRange) &&
                   (!showSecTitle || !trimmedSecTitle.includes(trimmedRange)) &&
-                  (isShortNumericRange || !trimmedMatName.includes(trimmedRange));
+                  (isShortNumericRange ||
+                    !trimmedMatName.includes(trimmedRange));
                 return (
                   <li
                     key={`${g.materialId}_${g.section.id}`}
@@ -945,6 +945,11 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
         estimatedMinutes={feedbackTargetTask?.estimatedMinutes ?? 30}
         initialFeedback={feedbackTargetTask?.feedback}
         onClose={() => setFeedbackTargetTask(null)}
+        onSkipComplete={() => {
+          if (!feedbackTargetTask) return;
+          toggleTaskCompleted(feedbackTargetTask.id);
+          setFeedbackTargetTask(null);
+        }}
         onSubmit={(payload) => {
           if (!feedbackTargetTask) return;
           completeTaskWithFeedback(

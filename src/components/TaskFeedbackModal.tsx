@@ -8,6 +8,7 @@ export interface TaskFeedbackModalProps {
   estimatedMinutes: number;
   initialFeedback?: TaskFeedback;
   onClose: () => void;
+  onSkipComplete?: () => void;
   onSubmit: (payload: {
     rating: TaskRating;
     actualMinutes?: number;
@@ -80,6 +81,7 @@ export function TaskFeedbackModal({
   estimatedMinutes,
   initialFeedback,
   onClose,
+  onSkipComplete,
   onSubmit,
 }: TaskFeedbackModalProps) {
   const [rating, setRating] = useState<TaskRating>("circle");
@@ -100,6 +102,18 @@ export function TaskFeedbackModal({
     setFreeComment(initialFeedback?.freeComment ?? "");
     setReviewIntervalDays(initialFeedback?.reviewIntervalDays ?? 3);
   }, [isOpen, estimatedMinutes, initialFeedback]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -145,8 +159,11 @@ export function TaskFeedbackModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onClick={onClose}
+      className="fixed inset-0 z-[60] flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
     >
       <div
         className="w-full max-w-md bg-white dark:bg-[#151926] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 relative max-h-[90vh] overflow-y-auto"
@@ -294,20 +311,34 @@ export function TaskFeedbackModal({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer"
             >
               キャンセル
             </button>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shadow-sm"
-            >
-              記録して完了
-            </button>
+            <div className="flex items-center gap-2 ml-auto">
+              {onSkipComplete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSkipComplete();
+                    onClose();
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 text-xs font-bold cursor-pointer"
+                >
+                  スキップして完了
+                </button>
+              )}
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shadow-sm"
+              >
+                記録して完了
+              </button>
+            </div>
           </div>
         </form>
       </div>
