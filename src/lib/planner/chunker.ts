@@ -58,6 +58,17 @@ export function resolveEffectiveTier(item: PlannerInputItem): TierValue {
 }
 
 /**
+ * 単元別時間係数（durationFactor）を安全範囲にクランプして解決する
+ * 未指定・不正値はデフォルト 1.0 を返す
+ */
+export function resolveDurationFactor(raw?: number): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
+    return PLANNER_DEFAULTS.defaultDurationFactor;
+  }
+  return Math.min(PLANNER_DEFAULTS.durationFactorMax, Math.max(PLANNER_DEFAULTS.durationFactorMin, raw));
+}
+
+/**
  * 入力アイテム配列を正規化・チャンク分割して PlanChunk[] を生成する
  */
 export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
@@ -68,6 +79,7 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
     const effectiveTier = resolveEffectiveTier(item);
     const subjectWeight = getSubjectWeight(item.subject);
     const paceFactor = item.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
+    const durationFactor = resolveDurationFactor(item.durationFactor);
 
     // 1. 範囲を整数区間に展開
     const parsedRange = parseSectionRange(item.rangeText, item.startUnit, item.endUnit);
@@ -82,7 +94,8 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
       if (parsedRange && parsedRange.units.length > 0) {
         continue;
       }
-      const rawMinutes = item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal * paceFactor : PLANNER_DEFAULTS.defaultChartMinutesPerPage * paceFactor;
+      const rawMinutes =
+        (item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal : PLANNER_DEFAULTS.defaultChartMinutesPerPage) * paceFactor * durationFactor;
       const totalRounded = ceilToStepMinutes(rawMinutes);
       const maxMinutes = PLANNER_DEFAULTS.maxChunkMinutes;
       const numChunks = Math.max(1, Math.ceil(totalRounded / maxMinutes));
@@ -148,7 +161,7 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
     const minutesPerUnit =
       item.minutesPerUnit ?? (item.estimatedMinutesTotal !== undefined ? item.estimatedMinutesTotal / Math.max(1, remainingUnits.length) : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
 
-    const totalRawMinutes = remainingUnits.length * minutesPerUnit * paceFactor;
+    const totalRawMinutes = remainingUnits.length * minutesPerUnit * paceFactor * durationFactor;
     const chunksByPages = Math.ceil(remainingUnits.length / maxPages);
     const chunksByMinutes = Math.ceil(totalRawMinutes / maxMinutes);
     const numChunks = Math.max(1, chunksByPages, chunksByMinutes);
@@ -165,7 +178,7 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
       const startUnit = slice[0];
       const endUnit = slice[slice.length - 1];
 
-      const rawChunkMinutes = slice.length * minutesPerUnit * paceFactor;
+      const rawChunkMinutes = slice.length * minutesPerUnit * paceFactor * durationFactor;
       const rangeLabel = formatUnitsToRange(slice, prefix);
 
       // タイトル内に既に同じ範囲が含まれていなければ付与

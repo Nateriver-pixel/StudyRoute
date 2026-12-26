@@ -7,7 +7,11 @@ import type {
   StudyTask,
   Subject,
 } from "../../types/schemas";
-import { EVENT_PRIORITY_LABELS, EVENT_TYPE_LABELS } from "../EventFormModal";
+import {
+  EVENT_PRIORITY_LABELS,
+  EVENT_TYPE_LABELS,
+  formatEventTimeLabel,
+} from "../EventFormModal";
 
 interface DayDetailModalProps {
   open: boolean;
@@ -251,35 +255,52 @@ export function DayDetailModal({
                   </div>
                 ))}
 
-                {events.map((e) => (
-                  <div
-                    key={e.id}
-                    onClick={() => handleEditEventClick(e)}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition hover:brightness-105 ${EVENT_TYPE_BADGE[e.type]}`}
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-black text-xs">{e.title}</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
-                          {EVENT_TYPE_LABELS[e.type]}
-                        </span>
-                        {e.manualPriority && (
-                          <span
-                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
-                          >
-                            優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
+                {events.map((e) => {
+                  const timeLabel = formatEventTimeLabel(e);
+                  const isMultiDay = Boolean(
+                    e.endDate && e.endDate > e.targetDate,
+                  );
+                  return (
+                    <div
+                      key={e.id}
+                      onClick={() => handleEditEventClick(e)}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition hover:brightness-105 ${EVENT_TYPE_BADGE[e.type]}`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-black text-xs">{e.title}</span>
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                            {EVENT_TYPE_LABELS[e.type]}
                           </span>
+                          {timeLabel && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                              <i className="fa-regular fa-clock mr-0.5"></i>
+                              {timeLabel}
+                            </span>
+                          )}
+                          {isMultiDay && (
+                            <span className="text-[9px] font-bold opacity-75">
+                              ({e.targetDate} 〜 {e.endDate})
+                            </span>
+                          )}
+                          {e.manualPriority && (
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
+                            >
+                              優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
+                            </span>
+                          )}
+                        </div>
+                        {e.reflectionMemo && (
+                          <p className="text-[10px] opacity-80 line-clamp-1">
+                            {e.reflectionMemo}
+                          </p>
                         )}
                       </div>
-                      {e.reflectionMemo && (
-                        <p className="text-[10px] opacity-80 line-clamp-1">
-                          {e.reflectionMemo}
-                        </p>
-                      )}
+                      <i className="fa-solid fa-pen-to-square text-[10px] text-slate-400 shrink-0"></i>
                     </div>
-                    <i className="fa-solid fa-pen-to-square text-[10px] text-slate-400 shrink-0"></i>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -10,17 +10,25 @@ import {
   EVENT_PRIORITY_LABELS,
   EVENT_TYPE_LABELS,
   EventFormModal,
+  formatEventTimeLabel,
 } from "./EventFormModal";
 import { BreakFormModal } from "./BreakFormModal";
 import { UnderstandingButtons } from "./UnderstandingButtons";
 import { CalendarEventList } from "./calendar/CalendarEventList";
 import { DayDetailModal } from "./calendar/DayDetailModal";
+import { PlanDiffBanner } from "./calendar/PlanDiffBanner";
 import {
   fetchJapaneseHolidays,
   getCachedHolidays,
   type HolidayMap,
 } from "../utils/holidays";
 import { generateStudyPlan } from "../utils/planner";
+import {
+  addDays,
+  diffDays,
+  getEffectiveDayCapacity,
+  type PlanDiffSummary,
+} from "../lib/planner/dateAndTypes";
 
 const toKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -141,6 +149,8 @@ export function CalendarView() {
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [planStartDateKey, setPlanStartDateKey] = useState("");
   const [planToast, setPlanToast] = useState<string | null>(null);
+  const [planDiffSummary, setPlanDiffSummary] =
+    useState<PlanDiffSummary | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -201,23 +211,7 @@ export function CalendarView() {
     if (!activeProfile || !capacityProfiles) return undefined;
     const profile = capacityProfiles[activeProfile];
     if (!profile) return undefined;
-    if (typeof profile.overrides?.[dateKey] === "number") {
-      return Math.max(0, profile.overrides[dateKey]);
-    }
-    const parts = dateKey.split("-").map(Number);
-    if (parts.length !== 3 || parts.some(isNaN)) return undefined;
-    const weekday = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
-    const weekdayKeys = [
-      "sun",
-      "mon",
-      "tue",
-      "wed",
-      "thu",
-      "fri",
-      "sat",
-    ] as const;
-    const wKey = weekdayKeys[weekday];
-    return Math.max(0, profile.weekdayMinutes?.[wKey] ?? 0);
+    return getEffectiveDayCapacity(profile, dateKey, events);
   };
 
   const renderSingleTaskRow = (t: (typeof tasks)[number]) => {
@@ -419,11 +413,17 @@ export function CalendarView() {
   const eventsByDate = useMemo(() => {
     const map = new Map<string, StudyEvent[]>();
     for (const ev of events) {
-      const key = normalizeDateKey(ev.targetDate);
-      if (!key) continue;
-      const list = map.get(key);
-      if (list) list.push(ev);
-      else map.set(key, [ev]);
+      const startKey = normalizeDateKey(ev.targetDate);
+      if (!startKey) continue;
+      const rawEndKey = normalizeDateKey(ev.endDate);
+      const endKey = rawEndKey && rawEndKey >= startKey ? rawEndKey : startKey;
+      const spanDays = Math.min(365, Math.max(0, diffDays(startKey, endKey)));
+      for (let i = 0; i <= spanDays; i++) {
+        const key = i === 0 ? startKey : addDays(startKey, i);
+        const list = map.get(key);
+        if (list) list.push(ev);
+        else map.set(key, [ev]);
+      }
     }
     return map;
   }, [events]);
@@ -629,20 +629,17 @@ export function CalendarView() {
       planMode,
       todayKey,
       startDateKey: planStartDateKey || undefined,
+      previousTasks: tasks,
     });
     replaceTasks(generated.tasks, todayKey);
-    const warningSuffix =
-      generated.warnings.length > 0
-        ? ` / 注意: ${generated.warnings.length}件`
-        : "";
-    setPlanToast(
-      `自動計画を生成しました（${generated.tasks.length}件・未完了の自動計画タスクを組み直し${warningSuffix}）`,
-    );
+    setPlanDiffSummary(generated.diffSummary ?? null);
+    setPlanToast(null);
     setPlanModalOpen(false);
   };
 
   const handleUndoPlan = () => {
     undoLastAiProposal();
+    setPlanDiffSummary(null);
     setPlanToast("直前の状態に戻しました。");
   };
 
@@ -750,6 +747,15 @@ export function CalendarView() {
             </div>
           </div>
         </div>
+
+        {planDiffSummary && (
+          <PlanDiffBanner
+            summary={planDiffSummary}
+            canUndo={Boolean(previousTasks)}
+            onUndo={handleUndoPlan}
+            onDismiss={() => setPlanDiffSummary(null)}
+          />
+        )}
 
         {planToast && (
           <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-between gap-2 flex-wrap">
@@ -965,37 +971,46 @@ export function CalendarView() {
                             </button>
                           </div>
                         </div>
-                        {evs.map((e) => (
-                          <div
-                            key={e.id}
-                            onClick={(evt) => {
-                              evt.stopPropagation();
-                              openEditModal(e);
-                            }}
-                            className={`rounded-lg border px-2.5 py-1.5 text-left transition hover:brightness-110 ${EVENT_TYPE_BADGE[e.type]}`}
-                          >
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[11px] font-black">
-                                {e.title}
-                              </span>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
-                                {EVENT_TYPE_LABELS[e.type]}
-                              </span>
-                              {e.manualPriority && (
-                                <span
-                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
-                                >
-                                  優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
+                        {evs.map((e) => {
+                          const timeLabel = formatEventTimeLabel(e);
+                          return (
+                            <div
+                              key={e.id}
+                              onClick={(evt) => {
+                                evt.stopPropagation();
+                                openEditModal(e);
+                              }}
+                              className={`rounded-lg border px-2.5 py-1.5 text-left transition hover:brightness-110 ${EVENT_TYPE_BADGE[e.type]}`}
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-black">
+                                  {e.title}
                                 </span>
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                                  {EVENT_TYPE_LABELS[e.type]}
+                                </span>
+                                {timeLabel && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                                    <i className="fa-regular fa-clock mr-0.5"></i>
+                                    {timeLabel}
+                                  </span>
+                                )}
+                                {e.manualPriority && (
+                                  <span
+                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[e.manualPriority]}`}
+                                  >
+                                    優先:{EVENT_PRIORITY_LABELS[e.manualPriority]}
+                                  </span>
+                                )}
+                              </div>
+                              {e.reflectionMemo && (
+                                <p className="text-[10px] opacity-80 mt-0.5 line-clamp-2">
+                                  {e.reflectionMemo}
+                                </p>
                               )}
                             </div>
-                            {e.reflectionMemo && (
-                              <p className="text-[10px] opacity-80 mt-0.5 line-clamp-2">
-                                {e.reflectionMemo}
-                              </p>
-                            )}
-                          </div>
-                        ))}
+                          );
+                        })}
                         {dayMiniGoals.length > 0 && (
                           <div className="space-y-1">
                             {dayMiniGoals.map((g) => (

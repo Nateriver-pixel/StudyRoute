@@ -15,6 +15,7 @@ export const CATEGORY_TIER = {
 
 export type PlanCategory = keyof typeof CATEGORY_TIER;
 export type TierValue = (typeof CATEGORY_TIER)[PlanCategory];
+export type LinkMode = "pair_ratio" | "frontload_before_homework";
 
 /**
  * 第2層：教科ウェイト (SUBJECT_WEIGHT)
@@ -50,6 +51,9 @@ export const PLANNER_DEFAULTS = {
   middlePhaseRatio: 0.6, // 中盤（1/3）のソフト上限比率
   backPhaseRatio: 0.4, // 後半（1/3）のソフト上限比率
   initialPaceFactor: 1.0, // 教材別補正係数の初期値
+  defaultDurationFactor: 1.0, // 単元別時間係数の初期値（読むだけ=0.5等）
+  durationFactorMin: 0.25, // 時間係数の下限ガード
+  durationFactorMax: 2.0, // 時間係数の上限ガード
   paceFactorMin: 0.6,
   paceFactorMax: 1.8,
   clampedRatioMin: 0.5,
@@ -105,9 +109,11 @@ export interface PlannerInputItem {
   completedUnits?: number[]; // 差し引く完了済み整数区間
   minutesPerUnit?: number; // 未指定時はデフォルト基準
   estimatedMinutesTotal?: number; // 明示的な合計見積もりがある場合
+  durationFactor?: number; // 単元別の所要時間係数（例: 読むだけ=0.5、デフォルト1.0）
   paceFactor?: number; // 教材別補正係数（未指定時は 1.0）
   prerequisiteItemId?: string; // 前提となるアイテムID（例：国語宿題→富井・早覚え）
   linkedHomeworkId?: string; // T2がどのT1宿題に紐付くか
+  linkMode?: LinkMode; // セット紐付け時の配分モード（デフォルト "pair_ratio"）
   pairRatio?: 1 | 2 | 3; // 宿題1チャンクに対するインプット教材のセットチャンク数（デフォルト1）
   isPairedInput?: boolean;
 }

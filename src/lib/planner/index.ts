@@ -7,6 +7,7 @@ export {
   PLANNER_DEFAULTS,
   type PlanCategory,
   type TierValue,
+  type LinkMode,
   type DiagnosticCode,
   type PlanDiagnostic,
   type TaskRating,

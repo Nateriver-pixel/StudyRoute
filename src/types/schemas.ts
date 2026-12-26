@@ -68,6 +68,9 @@ export const StudyLogSchema = z.object({
 });
 export type StudyLog = z.infer<typeof StudyLogSchema>;
 
+export const LinkModeSchema = z.enum(["pair_ratio", "frontload_before_homework"]);
+export type LinkMode = z.infer<typeof LinkModeSchema>;
+
 export const MaterialSectionSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -79,6 +82,7 @@ export const MaterialSectionSchema = z.object({
   miniGoalEventId: z.string().optional(),
   miniGoalTargetDate: z.string().optional(),
   estimatedMinutes: z.number().min(1).optional(),
+  durationFactor: z.number().min(0.2).max(2.0).optional(),
   unitCount: z.number().positive().optional(),
   unitLabel: z.string().optional(),
   minutesPerUnit: z.number().positive().optional(),
@@ -87,6 +91,7 @@ export const MaterialSectionSchema = z.object({
   category: PlanCategorySchema.optional(),
   prerequisiteItemId: z.string().optional(),
   linkedHomeworkId: z.string().optional(),
+  linkMode: LinkModeSchema.optional(),
   pairRatio: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   memo: z.string().optional(),
   lastStudiedAt: z.number().optional(),
@@ -113,11 +118,22 @@ export const MaterialSchema = z.object({
 });
 export type Material = z.infer<typeof MaterialSchema>;
 
+export const EventTimeBlockModeSchema = z.enum([
+  "none",
+  "all_day",
+  "time_range",
+]);
+export type EventTimeBlockMode = z.infer<typeof EventTimeBlockModeSchema>;
+
 export const StudyEventSchema = z.object({
   id: z.string(),
   title: z.string(),
   type: z.enum(["exam", "mock", "eiken", "vacation_end", "admission", "other"]),
   targetDate: z.string(),
+  endDate: z.string().optional(),
+  timeBlockMode: EventTimeBlockModeSchema.optional(),
+  startTime: z.string().optional(),
+  endTime: z.string().optional(),
   manualPriority: z.enum(["high", "medium", "low"]).optional(),
   isArchived: z.boolean().default(false),
   reflectionMemo: z.string().optional(),

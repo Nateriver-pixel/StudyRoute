@@ -64,6 +64,136 @@ export function getRawDayCapacity(
   return Math.max(0, capacity.weekdayMinutes[getWeekdayKey(dateKey)] ?? 0);
 }
 
+/**
+ * 日付文字列を YYYY-MM-DD 形式へ正規化する
+ */
+function normalizeEventDateKey(raw: string | undefined | null): string {
+  if (!raw) return "";
+  const match = raw.trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  return match
+    ? `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`
+    : raw.trim();
+}
+
+/**
+ * "HH:MM" 形式の時刻文字列を 0時からの経過分数へ変換する（"24:00" = 1440 を許容）
+ */
+export function parseTimeToMinutes(time?: string): number | null {
+  if (!time) return null;
+  const match = time.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours === 24 && minutes === 0) return 1440;
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+/**
+ * イベントの開始日・終了日（YYYY-MM-DD）を解決する（endDate 未指定・逆転時は単日扱い）
+ */
+export function getEventDateRange(
+  event: Pick<StudyEvent, "targetDate" | "endDate">,
+): { startDate: string; endDate: string } {
+  const startDate = normalizeEventDateKey(event.targetDate);
+  const rawEnd = normalizeEventDateKey(event.endDate);
+  const endDate = rawEnd && rawEnd >= startDate ? rawEnd : startDate;
+  return { startDate, endDate };
+}
+
+/**
+ * 指定日にイベントが該当するかを判定する（アーカイブ済みは除外対象外）
+ */
+export function isEventActiveOnDate(
+  event: StudyEvent,
+  dateKey: string,
+): boolean {
+  if (event.isArchived) return false;
+  const { startDate, endDate } = getEventDateRange(event);
+  if (!startDate) return false;
+  return dateKey >= startDate && dateKey <= endDate;
+}
+
+/**
+ * 指定日にイベントによって勉強可能時間から除外される分数（および終日フラグ）を計算する
+ * - 時間未設定（timeBlockMode 未指定 / "none"）は後方互換として 0分（除外なし）
+ * - "all_day" が1件でもあれば基本勉強可能時間をすべて除外（isAllDay: true）
+ * - 複数の "time_range" イベントが同日に存在する場合は区間マージして二重除外を防ぐ
+ * - 最終値は 0 〜 baseMinutes の範囲にクランプする
+ */
+export function computeEventExcludedMinutesOnDate(
+  events: StudyEvent[],
+  dateKey: string,
+  baseMinutes: number,
+): { excludedMinutes: number; isAllDay: boolean } {
+  const safeBase = Math.max(0, Math.floor(baseMinutes));
+  if (safeBase <= 0 || events.length === 0) {
+    return { excludedMinutes: 0, isAllDay: false };
+  }
+
+  const intervals: Array<[number, number]> = [];
+
+  for (const ev of events) {
+    if (!isEventActiveOnDate(ev, dateKey)) continue;
+    const mode = ev.timeBlockMode ?? "none";
+    if (mode === "all_day") {
+      return { excludedMinutes: safeBase, isAllDay: true };
+    }
+    if (mode === "time_range") {
+      const startMin = parseTimeToMinutes(ev.startTime);
+      const endMin = parseTimeToMinutes(ev.endTime);
+      if (startMin !== null && endMin !== null && endMin > startMin) {
+        intervals.push([startMin, endMin]);
+      }
+    }
+  }
+
+  if (intervals.length === 0) {
+    return { excludedMinutes: 0, isAllDay: false };
+  }
+
+  // 時間帯を昇順ソートして重複区間をマージ
+  intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let totalExcluded = 0;
+  let curStart = intervals[0][0];
+  let curEnd = intervals[0][1];
+
+  for (let i = 1; i < intervals.length; i++) {
+    const [nextStart, nextEnd] = intervals[i];
+    if (nextStart <= curEnd) {
+      if (nextEnd > curEnd) curEnd = nextEnd;
+    } else {
+      totalExcluded += curEnd - curStart;
+      curStart = nextStart;
+      curEnd = nextEnd;
+    }
+  }
+  totalExcluded += curEnd - curStart;
+
+  return {
+    excludedMinutes: Math.min(safeBase, Math.max(0, totalExcluded)),
+    isAllDay: false,
+  };
+}
+
+/**
+ * イベント除外時間を差し引いた指定日の実効勉強可能時間（分数）を返す
+ */
+export function getEffectiveDayCapacity(
+  capacity: DayCapacity,
+  dateKey: string,
+  events: StudyEvent[] = [],
+): number {
+  const baseMinutes = getRawDayCapacity(capacity, dateKey);
+  if (baseMinutes <= 0 || events.length === 0) return baseMinutes;
+  const { excludedMinutes } = computeEventExcludedMinutesOnDate(
+    events,
+    dateKey,
+    baseMinutes,
+  );
+  return Math.max(0, baseMinutes - excludedMinutes);
+}
+
 export interface UnallocatedItem {
   kind: "homework" | "material" | "section" | "mini_goal";
   id: string;
@@ -79,6 +209,47 @@ export interface UnallocatedItem {
   unallocatedRangeText?: string;
 }
 
+export type PlanDiffUnscheduledReason =
+  | "all_day_event_excluded"
+  | "deadline_exceeded"
+  | "capacity_shortage"
+  | "other";
+
+export interface PlanDiffMovedItem {
+  id: string;
+  title: string;
+  fromDate: string;
+  toDate: string;
+  estimatedMinutes: number;
+}
+
+export interface PlanDiffUnscheduledItem {
+  id: string;
+  title: string;
+  estimatedMinutes: number;
+  deadlineKey: string;
+  reason: PlanDiffUnscheduledReason;
+  reasonLabel: string;
+  message: string;
+}
+
+export interface PlanDiffSummary {
+  /** 新規配置された件数（前回計画に対応タスクなし） */
+  allocated: number;
+  /** 前回計画から日付が移動した件数 */
+  moved: number;
+  /** 前回計画と同じ日付で維持された件数 */
+  unchanged: number;
+  /** 未配置となった件数 */
+  unscheduled: number;
+  /** 宿題タスクの最終完了予定日（宿題タスクがない場合は null） */
+  homeworkFinalDate: string | null;
+  /** 移動したタスクの詳細リスト */
+  movedItems: PlanDiffMovedItem[];
+  /** 未配置タスクの詳細リスト（理由付き） */
+  unscheduledItems: PlanDiffUnscheduledItem[];
+}
+
 export interface GenerateStudyPlanInput {
   materials: Material[];
   events: StudyEvent[];
@@ -88,10 +259,13 @@ export interface GenerateStudyPlanInput {
   todayKey: string;
   startDateKey?: string;
   unallocatedPool?: StudyTask[];
+  /** 差分サマリー算出用の前回タスク一覧（任意） */
+  previousTasks?: StudyTask[];
 }
 
 export interface GenerateStudyPlanOutput {
   tasks: StudyTask[];
   warnings: string[];
   unallocated: UnallocatedItem[];
+  diffSummary?: PlanDiffSummary;
 }

@@ -1,5 +1,9 @@
 import type { StudyBreak, StudyEvent } from "../../types/schemas";
-import { EVENT_PRIORITY_LABELS, EVENT_TYPE_LABELS } from "../EventFormModal";
+import {
+  EVENT_PRIORITY_LABELS,
+  EVENT_TYPE_LABELS,
+  formatEventTimeLabel,
+} from "../EventFormModal";
 import { BREAK_KIND_LABELS } from "../BreakFormModal";
 
 interface CalendarEventListProps {
@@ -140,7 +144,17 @@ export function CalendarEventList({
               <div className="space-y-2">
                 {sortedEvents.map((ev) => {
                   const normalized = normalizeDateKey(ev.targetDate);
-                  const isPast = normalized < todayKey;
+                  const normalizedEnd = normalizeDateKey(ev.endDate);
+                  const dateRangeLabel =
+                    normalizedEnd && normalizedEnd > normalized
+                      ? `${normalized} 〜 ${normalizedEnd}`
+                      : normalized;
+                  const effectiveEnd =
+                    normalizedEnd && normalizedEnd > normalized
+                      ? normalizedEnd
+                      : normalized;
+                  const isPast = effectiveEnd < todayKey;
+                  const timeLabel = formatEventTimeLabel(ev);
                   return (
                     <div
                       key={ev.id}
@@ -158,6 +172,12 @@ export function CalendarEventList({
                           >
                             {EVENT_TYPE_LABELS[ev.type]}
                           </span>
+                          {timeLabel && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                              <i className="fa-regular fa-clock mr-0.5"></i>
+                              {timeLabel}
+                            </span>
+                          )}
                           {ev.manualPriority && (
                             <span
                               className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${PRIORITY_BADGE[ev.manualPriority]}`}
@@ -172,7 +192,7 @@ export function CalendarEventList({
                           )}
                         </div>
                         <p className="text-[11px] font-bold text-slate-500">
-                          {normalized}
+                          {dateRangeLabel}
                         </p>
                         {ev.reflectionMemo && (
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">

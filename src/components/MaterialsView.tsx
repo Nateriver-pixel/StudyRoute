@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useStudyStore } from "../store/useStudyStore";
-import type { Homework, Material, MaterialSection, MaterialUnit, Subject } from "../types/schemas";
+import type { Homework, LinkMode, Material, MaterialSection, MaterialUnit, Subject } from "../types/schemas";
 import { getDisplaySubjectName, MASTER_SUBJECTS, toSubjectCategory, type MasterSubject } from "../utils/subjects";
 import { HomeworkImageModal } from "./HomeworkImageModal";
 import { TocImageModal } from "./TocImageModal";
@@ -27,6 +27,17 @@ const UNITS: Record<MaterialUnit, string> = {
   word: "語",
   section: "単元",
   minute: "分",
+};
+const DURATION_FACTOR_OPTIONS: ReadonlyArray<{ value: number; label: string; shortLabel: string }> = [
+  { value: 1.0, label: "時間係数: 標準 100%", shortLabel: "標準 100%" },
+  { value: 0.75, label: "時間係数: 軽め 75%", shortLabel: "軽め 75%" },
+  { value: 0.5, label: "時間係数: 読むだけ 50%", shortLabel: "読むだけ 50%" },
+  { value: 1.25, label: "時間係数: じっくり 125%", shortLabel: "じっくり 125%" },
+];
+const formatDurationFactorBadge = (factor?: number): string | null => {
+  if (typeof factor !== "number" || Math.abs(factor - 1.0) < 0.001) return null;
+  const preset = DURATION_FACTOR_OPTIONS.find((opt) => Math.abs(opt.value - factor) < 0.001);
+  return preset ? preset.shortLabel : `係数 ${Math.round(factor * 100)}%`;
 };
 const getTodayKey = () => {
   const d = new Date();
@@ -88,7 +99,9 @@ export function MaterialsView() {
   const [secMiniGoalMode, setSecMiniGoalMode] = useState<string>("");
   const [secMiniGoalDate, setSecMiniGoalDate] = useState("");
   const [secLinkedHomeworkId, setSecLinkedHomeworkId] = useState("");
+  const [secLinkMode, setSecLinkMode] = useState<LinkMode>("pair_ratio");
   const [secPairRatio, setSecPairRatio] = useState<1 | 2 | 3>(1);
+  const [secDurationFactor, setSecDurationFactor] = useState<number>(1.0);
   const [secEst, setSecEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: 30,
   });
@@ -782,16 +795,19 @@ export function MaterialsView() {
                         className="px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
                       />
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-1.5">
+                    <div className="flex flex-col sm:flex-row gap-1.5 flex-wrap">
                       <select
                         value={secLinkedHomeworkId}
                         onChange={(e) => {
                           const v = e.target.value;
                           setSecLinkedHomeworkId(v);
-                          if (!v) setSecPairRatio(1);
+                          if (!v) {
+                            setSecLinkMode("pair_ratio");
+                            setSecPairRatio(1);
+                          }
                         }}
                         title="セットで進める宿題"
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                        className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                       >
                         <option value="">セットで進める宿題（なし）</option>
                         {homeworks.map((hw) => (
@@ -801,21 +817,51 @@ export function MaterialsView() {
                         ))}
                       </select>
                       {secLinkedHomeworkId && (
-                        <select
-                          value={secPairRatio}
-                          onChange={(e) => {
-                            const n = Number(e.target.value);
-                            setSecPairRatio(n === 2 || n === 3 ? n : 1);
-                          }}
-                          title="セット比率（宿題1回に対するこの教材の回数）"
-                          aria-label="セット比率"
-                          className="sm:w-36 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
-                        >
-                          <option value={1}>比率 1:1（標準）</option>
-                          <option value={2}>比率 1:2（教材2回）</option>
-                          <option value={3}>比率 1:3（教材3回）</option>
-                        </select>
+                        <>
+                          <select
+                            value={secLinkMode}
+                            onChange={(e) => {
+                              const nextMode: LinkMode = e.target.value === "frontload_before_homework" ? "frontload_before_homework" : "pair_ratio";
+                              setSecLinkMode(nextMode);
+                            }}
+                            title="宿題リンク時の配分モード"
+                            aria-label="配分モード"
+                            className="sm:w-44 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
+                          >
+                            <option value="pair_ratio">同日セット（比率固定）</option>
+                            <option value="frontload_before_homework">宿題前に前倒し配置</option>
+                          </select>
+                          {secLinkMode === "pair_ratio" && (
+                            <select
+                              value={secPairRatio}
+                              onChange={(e) => {
+                                const n = Number(e.target.value);
+                                setSecPairRatio(n === 2 || n === 3 ? n : 1);
+                              }}
+                              title="セット比率（宿題1回に対するこの教材の回数）"
+                              aria-label="セット比率"
+                              className="sm:w-36 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
+                            >
+                              <option value={1}>比率 1:1（標準）</option>
+                              <option value={2}>比率 1:2（教材2回）</option>
+                              <option value={3}>比率 1:3（教材3回）</option>
+                            </select>
+                          )}
+                        </>
                       )}
+                      <select
+                        value={secDurationFactor}
+                        onChange={(e) => setSecDurationFactor(Number(e.target.value) || 1.0)}
+                        title="チャンク所要時間の係数（元データの合計時間は変更しません）"
+                        aria-label="時間係数"
+                        className="sm:w-44 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                      >
+                        {DURATION_FACTOR_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
@@ -877,12 +923,14 @@ export function MaterialsView() {
                             memo: secMemo.trim() || undefined,
                             category: secLinkedHomeworkId ? "paired_input" : undefined,
                             linkedHomeworkId: secLinkedHomeworkId || undefined,
-                            pairRatio: secLinkedHomeworkId ? secPairRatio : undefined,
+                            linkMode: secLinkedHomeworkId ? secLinkMode : undefined,
+                            pairRatio: secLinkedHomeworkId && secLinkMode === "pair_ratio" ? secPairRatio : undefined,
                             isExamScope: secExam,
                             isMiniGoal: secMiniGoal,
                             miniGoalEventId: secMiniGoal && !isManual && secMiniGoalMode ? secMiniGoalMode : undefined,
                             miniGoalTargetDate: secMiniGoal && isManual && secMiniGoalDate.trim() ? secMiniGoalDate.trim() : undefined,
                             estimatedMinutes: Math.max(1, Number(secEst.estimatedMinutes) || 30),
+                            durationFactor: Math.abs(secDurationFactor - 1.0) > 0.001 ? secDurationFactor : undefined,
                             unitCount: secEst.unitCount,
                             unitLabel: secEst.unitLabel,
                             minutesPerUnit: secEst.minutesPerUnit,
@@ -893,7 +941,9 @@ export function MaterialsView() {
                           setSecRange("");
                           setSecMemo("");
                           setSecLinkedHomeworkId("");
+                          setSecLinkMode("pair_ratio");
                           setSecPairRatio(1);
+                          setSecDurationFactor(1.0);
                           setSecMiniGoal(false);
                           setSecMiniGoalMode("");
                           setSecMiniGoalDate("");
@@ -926,6 +976,7 @@ export function MaterialsView() {
                     const linkedMiniGoalEvent = s.miniGoalEventId ? eventMap.get(s.miniGoalEventId) : undefined;
                     const miniGoalSelectValue = linkedMiniGoalEvent ? linkedMiniGoalEvent.id : manualDateSecIds[s.id] || s.miniGoalTargetDate ? "__manual__" : "";
                     const miniGoalBadgeLabel = linkedMiniGoalEvent?.title || s.miniGoalTargetDate || "";
+                    const durationFactorBadge = formatDurationFactorBadge(s.durationFactor);
                     return (
                       <div
                         key={s.id}
@@ -935,6 +986,9 @@ export function MaterialsView() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-bold break-words">{s.title}</span>
                             {rangeLabel && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 shrink-0">{rangeLabel}</span>}
+                            {durationFactorBadge && (
+                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-600 dark:text-sky-400 shrink-0">{durationFactorBadge}</span>
+                            )}
                             {s.isExamScope && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">考査範囲</span>}
                             {s.isMiniGoal && (
                               <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-600 dark:text-teal-400 shrink-0">
@@ -1048,6 +1102,7 @@ export function MaterialsView() {
                                 updateMaterialSection(m.id, s.id, {
                                   linkedHomeworkId: v || undefined,
                                   category: v ? "paired_input" : undefined,
+                                  linkMode: v ? (s.linkMode ?? "pair_ratio") : undefined,
                                   pairRatio: v ? (s.pairRatio ?? 1) : undefined,
                                   updatedAt: Date.now(),
                                 });
@@ -1063,24 +1118,63 @@ export function MaterialsView() {
                               ))}
                             </select>
                             {s.linkedHomeworkId && (
-                              <select
-                                value={s.pairRatio ?? 1}
-                                onChange={(e) => {
-                                  const n = Number(e.target.value);
-                                  updateMaterialSection(m.id, s.id, {
-                                    pairRatio: n === 2 || n === 3 ? n : 1,
-                                    updatedAt: Date.now(),
-                                  });
-                                }}
-                                title="セット比率（宿題1回に対するこの教材の回数）"
-                                aria-label="セット比率"
-                                className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
-                              >
-                                <option value={1}>比率 1:1</option>
-                                <option value={2}>比率 1:2</option>
-                                <option value={3}>比率 1:3</option>
-                              </select>
+                              <>
+                                <select
+                                  value={s.linkMode ?? "pair_ratio"}
+                                  onChange={(e) => {
+                                    const nextMode: LinkMode = e.target.value === "frontload_before_homework" ? "frontload_before_homework" : "pair_ratio";
+                                    updateMaterialSection(m.id, s.id, {
+                                      linkMode: nextMode,
+                                      updatedAt: Date.now(),
+                                    });
+                                  }}
+                                  title="宿題リンク時の配分モード"
+                                  aria-label="配分モード"
+                                  className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                                >
+                                  <option value="pair_ratio">同日セット</option>
+                                  <option value="frontload_before_homework">宿題前に前倒し</option>
+                                </select>
+                                {(s.linkMode ?? "pair_ratio") === "pair_ratio" && (
+                                  <select
+                                    value={s.pairRatio ?? 1}
+                                    onChange={(e) => {
+                                      const n = Number(e.target.value);
+                                      updateMaterialSection(m.id, s.id, {
+                                        pairRatio: n === 2 || n === 3 ? n : 1,
+                                        updatedAt: Date.now(),
+                                      });
+                                    }}
+                                    title="セット比率（宿題1回に対するこの教材の回数）"
+                                    aria-label="セット比率"
+                                    className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                                  >
+                                    <option value={1}>比率 1:1</option>
+                                    <option value={2}>比率 1:2</option>
+                                    <option value={3}>比率 1:3</option>
+                                  </select>
+                                )}
+                              </>
                             )}
+                            <select
+                              value={s.durationFactor ?? 1.0}
+                              onChange={(e) => {
+                                const val = Number(e.target.value) || 1.0;
+                                updateMaterialSection(m.id, s.id, {
+                                  durationFactor: Math.abs(val - 1.0) > 0.001 ? val : undefined,
+                                  updatedAt: Date.now(),
+                                });
+                              }}
+                              title="チャンク所要時間の係数（元データの合計時間は変更しません）"
+                              aria-label="時間係数"
+                              className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-sky-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                            >
+                              {DURATION_FACTOR_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.shortLabel}
+                                </option>
+                              ))}
+                            </select>
                             {updatedLabel && <span>更新 {updatedLabel}</span>}
                           </div>
                         </div>

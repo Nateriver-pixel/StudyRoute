@@ -1,9 +1,22 @@
 // src/lib/planner/adapter.ts
 import type { Material, PlanCategory, StudyEvent, StudyTask, Subject } from "../../types/schemas";
 import { SubjectSchema } from "../../types/schemas";
-import { addDays, diffDays, getRawDayCapacity, type GenerateStudyPlanInput, type GenerateStudyPlanOutput, type UnallocatedItem } from "./dateAndTypes";
+import {
+  addDays,
+  computeEventExcludedMinutesOnDate,
+  diffDays,
+  getEffectiveDayCapacity,
+  getRawDayCapacity,
+  type GenerateStudyPlanInput,
+  type GenerateStudyPlanOutput,
+  type PlanDiffMovedItem,
+  type PlanDiffSummary,
+  type PlanDiffUnscheduledItem,
+  type PlanDiffUnscheduledReason,
+  type UnallocatedItem,
+} from "./dateAndTypes";
 import { allocateSchedule } from "./planAllocator";
-import { PLANNER_DEFAULTS, type PlannerInputItem } from "./types";
+import { PLANNER_DEFAULTS, type PlannerInputItem, type UnscheduledChunk } from "./types";
 
 /**
  * イベント種別や教材名・セクション名から PlanCategory を推測する
@@ -43,10 +56,147 @@ function buildDateRange(startKey: string, endKey: string): string[] {
 }
 
 /**
+ * plan_YYYY-MM-DD_<chunkId> 形式のIDから日付部分を除いた安定キーを抽出する
+ */
+function extractStablePlanChunkKey(taskId: string): string {
+  const match = taskId.match(/^plan_\d{4}-\d{2}-\d{2}_(.+)$/);
+  return match ? match[1] : taskId;
+}
+
+/**
+ * 前回計画と今回生成計画を比較し、差分サマリー（PlanDiffSummary）を算出する
+ */
+function buildPlanDiffSummary(params: {
+  previousTasks?: StudyTask[];
+  nextTasks: StudyTask[];
+  unscheduledChunks: UnscheduledChunk[];
+  effectiveStartKey: string;
+  defaultDeadline: string;
+  capacity: GenerateStudyPlanInput["capacity"];
+  events: StudyEvent[];
+}): PlanDiffSummary {
+  const { previousTasks = [], nextTasks, unscheduledChunks, effectiveStartKey, defaultDeadline, capacity, events } = params;
+
+  // 前回計画のうち未完了の自動生成タスクを対象に比較
+  const prevAutoTasks = previousTasks.filter((t) => t.id.startsWith("plan_") && !t.isCompleted && t.category !== "fixed");
+
+  const prevByChunkKey = new Map<string, StudyTask>();
+  const prevByTitleSubject = new Map<string, StudyTask[]>();
+  const matchedPrevIds = new Set<string>();
+
+  for (const prev of prevAutoTasks) {
+    prevByChunkKey.set(extractStablePlanChunkKey(prev.id), prev);
+    const tsKey = `${prev.title.trim()}__${prev.subject}`;
+    const list = prevByTitleSubject.get(tsKey) ?? [];
+    list.push(prev);
+    prevByTitleSubject.set(tsKey, list);
+  }
+
+  let allocated = 0;
+  let moved = 0;
+  let unchanged = 0;
+  const movedItems: PlanDiffMovedItem[] = [];
+
+  for (const cur of nextTasks) {
+    const chunkKey = extractStablePlanChunkKey(cur.id);
+    let prevMatch = prevByChunkKey.get(chunkKey);
+    if (prevMatch && matchedPrevIds.has(prevMatch.id)) {
+      prevMatch = undefined;
+    }
+    if (!prevMatch) {
+      const tsKey = `${cur.title.trim()}__${cur.subject}`;
+      const candidates = prevByTitleSubject.get(tsKey);
+      if (candidates) {
+        prevMatch = candidates.find((c) => !matchedPrevIds.has(c.id));
+      }
+    }
+
+    if (!prevMatch) {
+      allocated++;
+    } else {
+      matchedPrevIds.add(prevMatch.id);
+      if (prevMatch.date === cur.date) {
+        unchanged++;
+      } else {
+        moved++;
+        movedItems.push({
+          id: cur.id,
+          title: cur.title,
+          fromDate: prevMatch.date,
+          toDate: cur.date,
+          estimatedMinutes: cur.estimatedMinutes,
+        });
+      }
+    }
+  }
+
+  // 宿題の最終完了予定日
+  let homeworkFinalDate: string | null = null;
+  for (const t of nextTasks) {
+    if (t.category === "homework" || Boolean(t.homeworkId)) {
+      if (!homeworkFinalDate || t.date > homeworkFinalDate) {
+        homeworkFinalDate = t.date;
+      }
+    }
+  }
+
+  // 未配置タスクとその理由分類（終日イベント除外 / 締切超過 / 容量不足）
+  const unscheduledItems: PlanDiffUnscheduledItem[] = unscheduledChunks.map((u) => {
+    const deadlineKey = u.chunk.deadlineDate ?? defaultDeadline;
+    const windowDates = buildDateRange(effectiveStartKey, deadlineKey >= effectiveStartKey ? deadlineKey : effectiveStartKey);
+    let allDayExcludedDays = 0;
+    let availableDays = 0;
+    for (const d of windowDates) {
+      const base = getRawDayCapacity(capacity, d);
+      if (base <= 0) continue;
+      const excl = computeEventExcludedMinutesOnDate(events, d, base);
+      if (excl.isAllDay) {
+        allDayExcludedDays++;
+      } else if (base - excl.excludedMinutes > 0) {
+        availableDays++;
+      }
+    }
+
+    let reason: PlanDiffUnscheduledReason = "other";
+    let reasonLabel = "その他";
+    if (allDayExcludedDays > 0 && (availableDays === 0 || allDayExcludedDays >= availableDays)) {
+      reason = "all_day_event_excluded";
+      reasonLabel = "終日イベント除外";
+    } else if (u.reason === "DEADLINE_MISSED") {
+      reason = "deadline_exceeded";
+      reasonLabel = "締切超過";
+    } else if (u.reason === "CAPACITY_EXCEEDED") {
+      reason = "capacity_shortage";
+      reasonLabel = "容量不足";
+    }
+
+    return {
+      id: u.chunk.chunkId,
+      title: u.chunk.title,
+      estimatedMinutes: u.chunk.estimatedMinutes,
+      deadlineKey,
+      reason,
+      reasonLabel,
+      message: u.message,
+    };
+  });
+
+  return {
+    allocated,
+    moved,
+    unchanged,
+    unscheduled: unscheduledItems.length,
+    homeworkFinalDate,
+    movedItems,
+    unscheduledItems,
+  };
+}
+
+/**
  * 既存の generateStudyPlan(input) を新決定論的エンジン (allocateSchedule) で実行するアダプター
  */
 export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): GenerateStudyPlanOutput {
-  const { materials, events, homeworks, capacity, planMode, todayKey, startDateKey } = input;
+  const { materials, events, homeworks, capacity, planMode, todayKey, startDateKey, previousTasks } = input;
 
   const effectiveStartKey = startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
   const isMin = planMode === "minimum";
@@ -127,9 +277,11 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
           endUnit: hasRange && sec.endUnit > 0 ? sec.endUnit : undefined,
           minutesPerUnit: sec.minutesPerUnit ?? mat.minutesPerUnit,
           estimatedMinutesTotal: sec.estimatedMinutes,
+          durationFactor: sec.durationFactor,
           paceFactor: mat.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor,
           prerequisiteItemId: sec.prerequisiteItemId,
           linkedHomeworkId: sec.linkedHomeworkId,
+          linkMode: sec.linkMode,
           pairRatio: sec.pairRatio,
         });
       }
@@ -212,7 +364,7 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
   const output = allocateSchedule({
     items,
     dates,
-    getRawMaxMinutes: (date) => getRawDayCapacity(capacity, date),
+    getRawMaxMinutes: (date) => getEffectiveDayCapacity(capacity, date, events),
     bufferRatio: capacity.bufferRatio ?? PLANNER_DEFAULTS.bufferRatio,
   });
 
@@ -258,5 +410,15 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
 
   const warnings: string[] = output.diagnostics.map((d) => d.message);
 
-  return { tasks, warnings, unallocated };
+  const diffSummary = buildPlanDiffSummary({
+    previousTasks,
+    nextTasks: tasks,
+    unscheduledChunks: output.unscheduled,
+    effectiveStartKey,
+    defaultDeadline,
+    capacity,
+    events,
+  });
+
+  return { tasks, warnings, unallocated, diffSummary };
 }

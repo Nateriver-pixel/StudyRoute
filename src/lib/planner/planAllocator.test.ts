@@ -1,8 +1,10 @@
 // src/lib/planner/planAllocator.test.ts
 import { describe, expect, it } from "vitest";
 import { filterPreservedTasksOnRegenerate } from "../../store/useStudyStore";
-import type { StudyTask } from "../../types/schemas";
+import type { DayCapacity, Homework, Material, StudyEvent, StudyTask } from "../../types/schemas";
+import { generateStudyPlanWithEngine } from "./adapter";
 import { buildPlanChunks, sanitizeTitle, updatePaceFactor } from "./chunker";
+import { computeEventExcludedMinutesOnDate, getEffectiveDayCapacity } from "./dateAndTypes";
 import { allocateSchedule } from "./planAllocator";
 import type { PlannerInputItem } from "./types";
 
@@ -607,5 +609,520 @@ describe("planAllocator deterministic tests", () => {
     expect(hayaoTasks.slice(0, 3).every((t) => t.isPairedLocked === true)).toBe(true);
     expect(hayaoTasks.slice(3).every((t) => t.isPairedLocked === undefined)).toBe(true);
     expect(hayaoTasks.slice(3).every((t) => t.date !== hw.date)).toBe(true);
+  });
+});
+
+describe("event time exclusion & capacity tests", () => {
+  const baseCapacity: DayCapacity = {
+    profileName: "vacation",
+    weekdayMinutes: {
+      mon: 300,
+      tue: 300,
+      wed: 300,
+      thu: 300,
+      fri: 300,
+      sat: 300,
+      sun: 300,
+    },
+    overrides: {},
+    bufferRatio: 0,
+    bufferWeekdays: [],
+  };
+
+  it("既存イベント（時間未設定）は後方互換として除外0分扱いになり、日別容量が変わらないこと", () => {
+    const legacyEvent: StudyEvent = {
+      id: "ev-legacy",
+      title: "定期考査",
+      type: "exam",
+      targetDate: "2026-12-28",
+      isArchived: false,
+    };
+
+    const excluded = computeEventExcludedMinutesOnDate([legacyEvent], "2026-12-28", 300);
+    expect(excluded).toEqual({ excludedMinutes: 0, isAllDay: false });
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [legacyEvent])).toBe(300);
+  });
+
+  it("単日・時間指定（120分除外）で日別容量が減り、自動計画がその容量内に収まること", () => {
+    const event: StudyEvent = {
+      id: "ev-single-range",
+      title: "病院・用事",
+      type: "other",
+      targetDate: "2026-12-28",
+      timeBlockMode: "time_range",
+      startTime: "14:00",
+      endTime: "16:00", // 120分除外 -> 300 - 120 = 180分
+      isArchived: false,
+    };
+
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [event])).toBe(180);
+
+    const homeworks: Homework[] = [
+      {
+        id: "hw-1",
+        title: "数学プリント",
+        subject: "math",
+        rangeText: "",
+        dueDate: "2026-12-29",
+        estimatedMinutes: 360, // 60分 * 6チャンク
+        isDone: false,
+        priority: "high",
+        createdAt: 1,
+      },
+    ];
+
+    const plan = generateStudyPlanWithEngine({
+      materials: [],
+      events: [event],
+      homeworks,
+      capacity: baseCapacity,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+
+    const day28Minutes = plan.tasks
+      .filter((t) => t.date === "2026-12-28")
+      .reduce((sum, t) => sum + t.estimatedMinutes, 0);
+    const day29Minutes = plan.tasks
+      .filter((t) => t.date === "2026-12-29")
+      .reduce((sum, t) => sum + t.estimatedMinutes, 0);
+
+    expect(day28Minutes).toBeLessThanOrEqual(180);
+    expect(day28Minutes + day29Minutes).toBe(360);
+    expect(plan.unallocated).toHaveLength(0);
+  });
+
+  it("終日イベントがある日はキャパシティ0分になり、自動計画がその日を避けて配置すること", () => {
+    const allDayEvent: StudyEvent = {
+      id: "ev-all-day",
+      title: "終日イベント",
+      type: "other",
+      targetDate: "2026-12-28",
+      timeBlockMode: "all_day",
+      isArchived: false,
+    };
+
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [allDayEvent])).toBe(0);
+
+    const homeworks: Homework[] = [
+      {
+        id: "hw-all-day",
+        title: "英語ワーク",
+        subject: "english",
+        rangeText: "",
+        dueDate: "2026-12-30",
+        estimatedMinutes: 180,
+        isDone: false,
+        priority: "high",
+        createdAt: 1,
+      },
+    ];
+
+    const plan = generateStudyPlanWithEngine({
+      materials: [],
+      events: [allDayEvent],
+      homeworks,
+      capacity: baseCapacity,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+
+    expect(plan.tasks.some((t) => t.date === "2026-12-28")).toBe(false);
+    expect(plan.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0)).toBe(180);
+    expect(plan.unallocated).toHaveLength(0);
+  });
+
+  it("複数日イベント（帰省 12/29〜12/31）の終日設定で全日0分になり、自動計画が期間外へ避けて配置すること", () => {
+    const homecoming: StudyEvent = {
+      id: "ev-homecoming",
+      title: "帰省",
+      type: "other",
+      targetDate: "2026-12-29",
+      endDate: "2026-12-31",
+      timeBlockMode: "all_day",
+      isArchived: false,
+    };
+
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-28", [homecoming])).toBe(300);
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-29", [homecoming])).toBe(0);
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-30", [homecoming])).toBe(0);
+    expect(getEffectiveDayCapacity(baseCapacity, "2026-12-31", [homecoming])).toBe(0);
+    expect(getEffectiveDayCapacity(baseCapacity, "2027-01-01", [homecoming])).toBe(300);
+
+    const homeworks: Homework[] = [
+      {
+        id: "hw-winter",
+        title: "冬休み課題",
+        subject: "math",
+        rangeText: "",
+        dueDate: "2027-01-01",
+        estimatedMinutes: 360,
+        isDone: false,
+        priority: "high",
+        createdAt: 1,
+      },
+    ];
+
+    const plan = generateStudyPlanWithEngine({
+      materials: [],
+      events: [homecoming],
+      homeworks,
+      capacity: baseCapacity,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+
+    const blockedDates = new Set(["2026-12-29", "2026-12-30", "2026-12-31"]);
+    expect(plan.tasks.some((t) => blockedDates.has(t.date))).toBe(false);
+    expect(plan.tasks.reduce((sum, t) => sum + t.estimatedMinutes, 0)).toBe(360);
+    expect(plan.unallocated).toHaveLength(0);
+  });
+
+  it("複数日イベントの毎日時間帯指定（13:00〜18:00 = 300分除外）が期間中の全日に適用されること", () => {
+    const multiDayRange: StudyEvent = {
+      id: "ev-multi-range",
+      title: "帰省（午後のみ予定）",
+      type: "other",
+      targetDate: "2026-12-29",
+      endDate: "2026-12-31",
+      timeBlockMode: "time_range",
+      startTime: "13:00",
+      endTime: "18:00", // 300分除外
+      isArchived: false,
+    };
+
+    const cap420: DayCapacity = {
+      ...baseCapacity,
+      weekdayMinutes: {
+        mon: 420,
+        tue: 420,
+        wed: 420,
+        thu: 420,
+        fri: 420,
+        sat: 420,
+        sun: 420,
+      },
+    };
+
+    expect(getEffectiveDayCapacity(cap420, "2026-12-28", [multiDayRange])).toBe(420);
+    expect(getEffectiveDayCapacity(cap420, "2026-12-29", [multiDayRange])).toBe(120);
+    expect(getEffectiveDayCapacity(cap420, "2026-12-30", [multiDayRange])).toBe(120);
+    expect(getEffectiveDayCapacity(cap420, "2026-12-31", [multiDayRange])).toBe(120);
+    expect(getEffectiveDayCapacity(cap420, "2027-01-01", [multiDayRange])).toBe(420);
+  });
+
+  it("同日に複数の時間指定イベントがある場合、重複区間がマージされて二重除外されず上限クランプされること", () => {
+    // 13:00〜16:00 (180分) と 15:00〜18:00 (180分) -> 重複 15:00〜16:00 を統合して 300分除外
+    const overlapEvents: StudyEvent[] = [
+      {
+        id: "ev-overlap-1",
+        title: "講習A",
+        type: "other",
+        targetDate: "2026-12-28",
+        timeBlockMode: "time_range",
+        startTime: "13:00",
+        endTime: "16:00",
+        isArchived: false,
+      },
+      {
+        id: "ev-overlap-2",
+        title: "講習B",
+        type: "other",
+        targetDate: "2026-12-28",
+        timeBlockMode: "time_range",
+        startTime: "15:00",
+        endTime: "18:00",
+        isArchived: false,
+      },
+    ];
+
+    const resOverlap = computeEventExcludedMinutesOnDate(overlapEvents, "2026-12-28", 480);
+    expect(resOverlap).toEqual({ excludedMinutes: 300, isAllDay: false });
+
+    // 基本勉強可能時間（240分）を超える除外は上限クランプ（実効容量 0分）になること
+    const resClamped = computeEventExcludedMinutesOnDate(overlapEvents, "2026-12-28", 240);
+    expect(resClamped).toEqual({ excludedMinutes: 240, isAllDay: false });
+
+    // 重ならない2イベント（09:00〜10:00 = 60分, 14:00〜15:30 = 90分 -> 150分除外）
+    const disjointEvents: StudyEvent[] = [
+      {
+        id: "ev-disjoint-1",
+        title: "午前予定",
+        type: "other",
+        targetDate: "2026-12-28",
+        timeBlockMode: "time_range",
+        startTime: "09:00",
+        endTime: "10:00",
+        isArchived: false,
+      },
+      {
+        id: "ev-disjoint-2",
+        title: "午後予定",
+        type: "other",
+        targetDate: "2026-12-28",
+        timeBlockMode: "time_range",
+        startTime: "14:00",
+        endTime: "15:30",
+        isArchived: false,
+      },
+    ];
+    expect(computeEventExcludedMinutesOnDate(disjointEvents, "2026-12-28", 300)).toEqual({
+      excludedMinutes: 150,
+      isAllDay: false,
+    });
+  });
+
+  it("イベント除外後にタスクが締切内に収まらない場合は既存の未配置・警告フローに流れること", () => {
+    const allDayEvents: StudyEvent[] = [
+      {
+        id: "ev-block-all",
+        title: "終日帰省",
+        type: "other",
+        targetDate: "2026-12-28",
+        endDate: "2026-12-29",
+        timeBlockMode: "all_day",
+        isArchived: false,
+      },
+    ];
+
+    const homeworks: Homework[] = [
+      {
+        id: "hw-unfit",
+        title: "国語プリント",
+        subject: "japanese",
+        rangeText: "",
+        dueDate: "2026-12-29",
+        estimatedMinutes: 60,
+        isDone: false,
+        priority: "high",
+        createdAt: 1,
+      },
+    ];
+
+    const plan = generateStudyPlanWithEngine({
+      materials: [],
+      events: allDayEvents,
+      homeworks,
+      capacity: baseCapacity,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+
+    expect(plan.tasks).toHaveLength(0);
+    expect(plan.unallocated).toHaveLength(1);
+    expect(plan.unallocated[0].homeworkId).toBe("hw-unfit");
+    expect(plan.warnings.length).toBeGreaterThan(0);
+    expect(plan.diffSummary?.unscheduled).toBe(1);
+    expect(plan.diffSummary?.unscheduledItems[0].reason).toBe("all_day_event_excluded");
+    expect(plan.diffSummary?.unscheduledItems[0].reasonLabel).toBe("終日イベント除外");
+  });
+});
+
+describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests", () => {
+  it("durationFactor: 0.5（読むだけ）でチャンク所要時間が半分になり、元データは不変・極小値でも下限5分ガードが効くこと", () => {
+    const itemNormal: PlannerInputItem = {
+      id: "read-normal",
+      materialId: "mat-read",
+      title: "富井の古典文法",
+      subject: "kobun",
+      category: "other",
+      rangeText: "P.1〜20",
+      minutesPerUnit: 5, // 元合計 100分
+      durationFactor: 1.0,
+    };
+    const itemReadOnly: PlannerInputItem = {
+      ...itemNormal,
+      id: "read-only",
+      durationFactor: 0.5, // 読むだけ -> 合計 50分
+    };
+    const itemTiny: PlannerInputItem = {
+      id: "read-tiny",
+      materialId: "mat-tiny",
+      title: "極小単元",
+      subject: "english",
+      category: "other",
+      estimatedMinutesTotal: 4,
+      durationFactor: 0.05, // 下限クランプ 0.25 かつ 最低5分ガード
+    };
+
+    const chunksNormal = buildPlanChunks([itemNormal]);
+    const chunksReadOnly = buildPlanChunks([itemReadOnly]);
+    const chunksTiny = buildPlanChunks([itemTiny]);
+
+    const totalNormal = chunksNormal.reduce((s, c) => s + c.estimatedMinutes, 0);
+    const totalReadOnly = chunksReadOnly.reduce((s, c) => s + c.estimatedMinutes, 0);
+
+    expect(totalNormal).toBe(100);
+    expect(totalReadOnly).toBe(50);
+    // 元オブジェクトが書き換えられていないこと
+    expect(itemReadOnly.minutesPerUnit).toBe(5);
+    expect(itemTiny.estimatedMinutesTotal).toBe(4);
+    // 極小値でも下限5分かつ5の倍数
+    expect(chunksTiny).toHaveLength(1);
+    expect(chunksTiny[0].estimatedMinutes).toBe(5);
+  });
+
+  it("linkMode: frontload_before_homework でインプットチャンクが対応する宿題の配置日までに均等割り・前倒し配置され、ページ順昇順が保たれること", () => {
+    const dates = [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+    ];
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "tomii-frontload",
+          materialId: "tomii-mat",
+          title: "富井の古典文法",
+          subject: "kobun",
+          category: "paired_input",
+          linkedHomeworkId: "kobun-hw",
+          linkMode: "frontload_before_homework",
+          rangeText: "P.1〜48", // 48p * 5m = 240m -> 12p(60m) * 4チャンク
+          minutesPerUnit: 5,
+          deadlineDate: "2026-12-31",
+        },
+        {
+          id: "kobun-hw",
+          materialId: "kobun-hw-mat",
+          homeworkId: "kobun-hw",
+          title: "宿題: 古典文法演習ノート",
+          subject: "japanese",
+          category: "homework",
+          estimatedMinutesTotal: 120, // 60m * 2チャンク
+          deadlineDate: "2026-12-31",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 390, // usable = 330
+      bufferRatio: 0.15,
+    });
+
+    const tomiiTasks = result.tasks.filter((t) => t.materialId === "tomii-mat");
+    const hwTasks = result.tasks
+      .filter((t) => t.itemId === "kobun-hw")
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    expect(tomiiTasks).toHaveLength(4);
+    expect(hwTasks).toHaveLength(2);
+    expect(result.unscheduled).toHaveLength(0);
+
+    // ページ順が完全に昇順であること
+    expect(tomiiTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([0, 1, 2, 3]);
+
+    // 均等割りされた前半2チャンクは1つ目の宿題配置日以前、後半2チャンクは2つ目の宿題配置日以前であること
+    expect(tomiiTasks[0].date <= hwTasks[0].date).toBe(true);
+    expect(tomiiTasks[1].date <= hwTasks[0].date).toBe(true);
+    expect(tomiiTasks[2].date <= hwTasks[1].date).toBe(true);
+    expect(tomiiTasks[3].date <= hwTasks[1].date).toBe(true);
+
+    // 同日配置になった場合でもインプットが宿題より前に並んでいること
+    for (const hw of hwTasks) {
+      const sameDayInputs = tomiiTasks.filter((t) => t.date === hw.date);
+      expect(sameDayInputs.every((t) => t.orderInDay < hw.orderInDay)).toBe(true);
+    }
+
+    // ペアロックフラグは立たない（前倒し配置モードのため）
+    expect(tomiiTasks.every((t) => t.isPairedLocked === undefined)).toBe(true);
+  });
+
+  it("PlanDiffSummary で allocated / moved / unchanged / unscheduled 件数と homeworkFinalDate が算出されること", () => {
+    const cap: DayCapacity = {
+      profileName: "vacation",
+      weekdayMinutes: {
+        mon: 180,
+        tue: 180,
+        wed: 180,
+        thu: 180,
+        fri: 180,
+        sat: 180,
+        sun: 180,
+      },
+      overrides: {},
+      bufferRatio: 0,
+      bufferWeekdays: [],
+    };
+
+    const materials: Material[] = [
+      {
+        id: "mat-1",
+        name: "古文読解",
+        subject: "japanese",
+        unit: "page",
+        totalAmount: 20,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 5,
+        priority: "medium",
+        eventIds: [],
+        updatedAt: 1,
+        sections: [
+          {
+            id: "sec-1",
+            title: "第1章",
+            startUnit: 1,
+            endUnit: 12,
+            isExamScope: true,
+            estimatedMinutes: 60,
+            durationFactor: 0.5, // 30分になる
+            eventIds: [],
+          },
+        ],
+      },
+    ];
+
+    const homeworks: Homework[] = [
+      {
+        id: "hw-1",
+        title: "数学宿題",
+        subject: "math",
+        rangeText: "",
+        dueDate: "2026-12-30",
+        estimatedMinutes: 60,
+        isDone: false,
+        priority: "high",
+        createdAt: 1,
+      },
+    ];
+
+    // 1回目生成
+    const firstPlan = generateStudyPlanWithEngine({
+      materials,
+      events: [],
+      homeworks,
+      capacity: cap,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+    expect(firstPlan.diffSummary).toBeDefined();
+    expect(firstPlan.diffSummary!.allocated).toBe(firstPlan.tasks.length);
+    expect(firstPlan.diffSummary!.moved).toBe(0);
+    expect(firstPlan.diffSummary!.unchanged).toBe(0);
+    expect(firstPlan.diffSummary!.homeworkFinalDate).not.toBeNull();
+
+    // 1件だけ日付をずらした前回計画を渡し、moved / unchanged の内訳を検証
+    const modifiedPrevious: StudyTask[] = firstPlan.tasks.map((t, idx) =>
+      idx === 0 ? { ...t, date: "2026-12-31" } : t,
+    );
+
+    const secondPlan = generateStudyPlanWithEngine({
+      materials,
+      events: [],
+      homeworks,
+      capacity: cap,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+      previousTasks: modifiedPrevious,
+    });
+
+    expect(secondPlan.diffSummary).toBeDefined();
+    expect(secondPlan.diffSummary!.moved).toBe(1);
+    expect(secondPlan.diffSummary!.unchanged).toBe(firstPlan.tasks.length - 1);
+    expect(secondPlan.diffSummary!.allocated).toBe(0);
+    expect(secondPlan.diffSummary!.movedItems).toHaveLength(1);
+    expect(secondPlan.diffSummary!.movedItems[0].fromDate).toBe("2026-12-31");
   });
 });

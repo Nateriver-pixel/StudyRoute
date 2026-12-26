@@ -19,6 +19,8 @@ export interface EvaluateScheduleInput {
   sortedDates: string[];
   /** paired_input の itemId -> linkedHomeworkId */
   linkedHomeworkByItemId?: Map<string, string>;
+  /** frontload_before_homework チャンクの上限日（対応宿題の配置日） */
+  frontloadMaxDateByChunkId?: Map<string, string>;
   /** itemId -> deadlineDate */
   deadlineByItemId?: Map<string, string>;
   /** 宿題の早期完了目標（締切の何日前までか） */
@@ -36,7 +38,16 @@ const WEIGHTS = {
 } as const;
 
 export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
-  const { tasks, unscheduled, capacitySummary, sortedDates, linkedHomeworkByItemId = new Map<string, string>(), deadlineByItemId = new Map<string, string>(), homeworkEarlyFinishDays = 2 } = input;
+  const {
+    tasks,
+    unscheduled,
+    capacitySummary,
+    sortedDates,
+    linkedHomeworkByItemId = new Map<string, string>(),
+    frontloadMaxDateByChunkId = new Map<string, string>(),
+    deadlineByItemId = new Map<string, string>(),
+    homeworkEarlyFinishDays = 2,
+  } = input;
 
   // 1. 未配置ペナルティ
   const unscheduledPenalty = unscheduled.length * WEIGHTS.unscheduledPerChunk;
@@ -126,6 +137,14 @@ export function evaluateSchedule(input: EvaluateScheduleInput): ScoreBreakdown {
   }
   for (const task of tasks) {
     if (task.category !== "paired_input") continue;
+    const frontloadMaxDate = frontloadMaxDateByChunkId.get(task.chunkId);
+    if (frontloadMaxDate) {
+      // 前倒しモードでは宿題配置日より後に置かれた場合のみペナルティ
+      if (task.date > frontloadMaxDate) {
+        pairSplitPenalty += WEIGHTS.pairSplitPerTask;
+      }
+      continue;
+    }
     const linkedHwId = linkedHomeworkByItemId.get(task.itemId);
     if (!linkedHwId) continue;
     const hwDates = homeworkDatesById.get(linkedHwId);

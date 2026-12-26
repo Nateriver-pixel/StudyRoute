@@ -318,6 +318,13 @@ import {
   type AllocatableItem,
 } from "./planAllocator";
 import { generateStudyPlanWithEngine } from "../lib/planner/adapter";
+import type { PlanDiffSummary } from "../lib/planner/dateAndTypes";
+export type {
+  PlanDiffSummary,
+  PlanDiffMovedItem,
+  PlanDiffUnscheduledItem,
+  PlanDiffUnscheduledReason,
+} from "../lib/planner/dateAndTypes";
 
 // re-export range parser utilities for backwards compatibility
 export {
@@ -1033,12 +1040,14 @@ export interface GenerateStudyPlanInput {
   todayKey: string;
   startDateKey?: string;
   unallocatedPool?: StudyTask[];
+  previousTasks?: StudyTask[];
 }
 
 export interface GenerateStudyPlanOutput {
   tasks: StudyTask[];
   warnings: string[];
   unallocated: UnallocatedItem[];
+  diffSummary?: PlanDiffSummary;
 }
 
 interface InternalPlanItem extends AllocatableItem {
