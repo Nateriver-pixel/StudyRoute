@@ -713,6 +713,77 @@ describe("planAllocator deterministic tests", () => {
     ).toBe(true);
     expect(hayaoTasks.slice(3).every((t) => t.date !== hw.date)).toBe(true);
   });
+
+  it("セット比率 1:3 で1日の空き容量に3チャンク＋宿題が収まらない場合、完全解除(PAIRING_RELAXED)せず比率 1:1 に縮小して同日ペアを維持し、宿題複数チャンク時も後半宿題がペア漏れしないこと", () => {
+    const dates = [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+    ];
+    // rawMax=180, buffer=10% (20m) -> usable=160m/日
+    // 1:3 (60m*3 + 60m = 240m) は +60mオーバーフロー(220m)でも収まらないが、1:1 (60m + 60m = 120m) は通常容量(160m)に収まる
+    // また宿題2チャンクに対しインプット4チャンク（3で割り切れない）でも両方の宿題に同日ペアが組まれること
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "hayao-r3-tight",
+          materialId: "hayao-mat",
+          title: "漢文早覚え速答法",
+          subject: "kanbun",
+          category: "paired_input",
+          linkedHomeworkId: "kanbun-hw-2",
+          pairRatio: 3,
+          rangeText: "P.1〜48", // 48p * 5m = 240m -> 12p(60m) * 4チャンク
+          minutesPerUnit: 5,
+          deadlineDate: "2026-12-31",
+        },
+        {
+          id: "kanbun-hw-2",
+          materialId: "kanbun-hw-mat",
+          homeworkId: "kanbun-hw-2",
+          title: "宿題: 漢文必携チェックノート",
+          subject: "kanbun",
+          category: "homework",
+          rangeText: "P.1〜10", // 10p * 12m = 120m -> 5p(60m) * 2チャンク
+          minutesPerUnit: 12,
+          deadlineDate: "2026-12-31",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 180,
+      bufferRatio: 0.1,
+    });
+
+    expect(result.unscheduled).toHaveLength(0);
+    expect(
+      result.diagnostics.some((d) => d.code === "PAIRING_RELAXED"),
+    ).toBe(false);
+
+    const hayaoTasks = result.tasks.filter((t) => t.materialId === "hayao-mat");
+    const hwTasks = result.tasks.filter((t) => t.itemId === "kanbun-hw-2");
+    expect(hayaoTasks).toHaveLength(4);
+    expect(hwTasks).toHaveLength(2);
+
+    // ページ順が昇順であること
+    expect(hayaoTasks.map((t) => Number(t.chunkId.split("_c")[1]))).toEqual([
+      0, 1, 2, 3,
+    ]);
+
+    // 2つの宿題チャンクそれぞれに、同日のインプットが最低1チャンクずつペアロックされ先行配置されていること
+    for (const hw of hwTasks) {
+      expect(hw.isPairedLocked).toBe(true);
+      const sameDayLockedInputs = hayaoTasks.filter(
+        (t) => t.date === hw.date && t.isPairedLocked,
+      );
+      expect(sameDayLockedInputs.length).toBeGreaterThanOrEqual(1);
+      expect(
+        sameDayLockedInputs.every((t) => t.orderInDay < hw.orderInDay),
+      ).toBe(true);
+    }
+  });
 });
 
 describe("event time exclusion & capacity tests", () => {

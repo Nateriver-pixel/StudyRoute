@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
-  computeTotalChunkedMinutes,
+  computeRangedChunkPlan,
+  computeSingleItemChunkMinutes,
   resolveDurationFactor,
 } from "../lib/planner/chunker";
 import { PLANNER_DEFAULTS } from "../lib/planner/types";
@@ -113,17 +114,27 @@ function computeSectionEffectiveDuration(
     const effectivePerUnit = Number(
       (minutesPerUnit * paceFactor * durationFactor).toFixed(2),
     );
-    const totalMinutes = computeTotalChunkedMinutes({
+    const rawTotalMinutes = Number(
+      (unitCount * minutesPerUnit * paceFactor * durationFactor).toFixed(1),
+    );
+    const chunkPlan = computeRangedChunkPlan({
       unitCount,
       minutesPerUnit,
       paceFactor,
       durationFactor,
     });
+    const numChunks = chunkPlan.length;
+    const totalMinutes = chunkPlan.reduce(
+      (sum, c) => sum + c.estimatedMinutes,
+      0,
+    );
     return {
       hasRange: true as const,
       unitCount,
       minutesPerUnit,
       effectivePerUnit,
+      rawTotalMinutes,
+      numChunks,
       totalMinutes,
       isUsingMaterialDefault: s.minutesPerUnit === undefined,
       paceFactor,
@@ -133,16 +144,22 @@ function computeSectionEffectiveDuration(
 
   const baseMinutes =
     s.estimatedMinutes ?? PLANNER_DEFAULTS.defaultChartMinutesPerPage;
-  const totalMinutes = computeTotalChunkedMinutes({
-    unitCount: 0,
+  const rawTotalMinutes = Number(
+    (baseMinutes * paceFactor * durationFactor).toFixed(1),
+  );
+  const singleChunks = computeSingleItemChunkMinutes({
     estimatedMinutesTotal: baseMinutes,
     paceFactor,
     durationFactor,
   });
+  const numChunks = singleChunks.length;
+  const totalMinutes = singleChunks.reduce((sum, m) => sum + m, 0);
   return {
     hasRange: false as const,
     unitCount: 0,
     baseMinutes,
+    rawTotalMinutes,
+    numChunks,
     totalMinutes,
     isUsingDefault: s.estimatedMinutes === undefined,
     paceFactor,
@@ -967,15 +984,24 @@ export function MaterialsView() {
               const defaultTag = draftEffDuration.isUsingMaterialDefault
                 ? "（教材既定）"
                 : "";
-              return `→ 適用: ${draftEffDuration.unitCount}${matUnitLabel} × ${draftEffDuration.minutesPerUnit}分/${matUnitLabel}${defaultTag} × ${factorPct}%${paceSuffix} = 計${draftEffDuration.totalMinutes}分`;
+              const chunkNote =
+                draftEffDuration.numChunks > 1
+                  ? `（${draftEffDuration.numChunks}回分割/5分切上）`
+                  : Math.abs(
+                        draftEffDuration.totalMinutes -
+                          draftEffDuration.rawTotalMinutes,
+                      ) >= 0.01
+                    ? "（5分切上）"
+                    : "";
+              return `→ 新規追加の目安: ${draftEffDuration.unitCount}${matUnitLabel} × ${draftEffDuration.minutesPerUnit}分/${matUnitLabel}${defaultTag} × ${factorPct}%${paceSuffix} = 計${draftEffDuration.totalMinutes}分${chunkNote}`;
             }
             if (factorPct === 100 && !hasCustomPace) {
               return draftEffDuration.baseMinutes ===
                 draftEffDuration.totalMinutes
-                ? `→ 適用: 単元合計目安 ${draftEffDuration.totalMinutes}分`
-                : `→ 適用: 単元合計目安 ${draftEffDuration.baseMinutes}分（5分単位丸め後 計${draftEffDuration.totalMinutes}分）`;
+                ? `→ 新規追加の目安: 単元合計 ${draftEffDuration.totalMinutes}分`
+                : `→ 新規追加の目安: 単元合計 ${draftEffDuration.baseMinutes}分（${draftEffDuration.numChunks > 1 ? `${draftEffDuration.numChunks}回分割/` : ""}5分切上後 計${draftEffDuration.totalMinutes}分）`;
             }
-            return `→ 適用: 単元合計目安 ${draftEffDuration.baseMinutes}分 × ${factorPct}%${paceSuffix} = 計${draftEffDuration.totalMinutes}分`;
+            return `→ 新規追加の目安: 単元合計 ${draftEffDuration.baseMinutes}分 × ${factorPct}%${paceSuffix} = 計${draftEffDuration.totalMinutes}分${draftEffDuration.numChunks > 1 ? `（${draftEffDuration.numChunks}回分割/5分切上）` : ""}`;
           })();
           return (
             <div
@@ -1205,13 +1231,19 @@ export function MaterialsView() {
                                 const n = Number(e.target.value);
                                 setSecPairRatio(n === 2 || n === 3 ? n : 1);
                               }}
-                              title="セット比率（宿題1回に対するこの教材の回数）"
+                              title="同日セットのタスク（チャンク）数比：宿題1回に対してこの教材を同日に何回並べるか（容量不足の日は1:1へ自動縮小）"
                               aria-label="セット比率"
-                              className="sm:w-36 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
+                              className="sm:w-48 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
                             >
-                              <option value={1}>比率 1:1（標準）</option>
-                              <option value={2}>比率 1:2（教材2回）</option>
-                              <option value={3}>比率 1:3（教材3回）</option>
+                              <option value={1}>
+                                比率 1:1（宿題1回:教材1回）
+                              </option>
+                              <option value={2}>
+                                比率 1:2（宿題1回:教材2回）
+                              </option>
+                              <option value={3}>
+                                比率 1:3（宿題1回:教材3回）
+                              </option>
                             </select>
                           )}
                         </>
@@ -1411,9 +1443,19 @@ export function MaterialsView() {
                           : s.estimatedMinutes !== undefined
                             ? String(s.estimatedMinutes)
                             : "";
+                    const isRounded =
+                      Math.abs(
+                        effDuration.totalMinutes - effDuration.rawTotalMinutes,
+                      ) >= 0.01;
+                    const chunkRoundNote =
+                      effDuration.numChunks > 1
+                        ? `・${effDuration.numChunks}回分割/5分切上`
+                        : isRounded
+                          ? "・5分切上"
+                          : "";
                     const appliedTimeLabel = effDuration.hasRange
-                      ? `適用中: ${effDuration.effectivePerUnit}分/${unitLabel}（計${effDuration.totalMinutes}分）`
-                      : `適用中: 計${effDuration.totalMinutes}分`;
+                      ? `適用中: ${effDuration.effectivePerUnit}分/${unitLabel}（計${effDuration.totalMinutes}分${chunkRoundNote}）`
+                      : `適用中: 計${effDuration.totalMinutes}分${chunkRoundNote ? `（${chunkRoundNote.slice(1)}）` : ""}`;
                     return (
                       <div
                         key={s.id}
@@ -1433,8 +1475,8 @@ export function MaterialsView() {
                               className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0"
                               title={
                                 effDuration.hasRange
-                                  ? `${effDuration.unitCount}${unitLabel} × ${effDuration.minutesPerUnit}分/${unitLabel}${effDuration.isUsingMaterialDefault ? "（教材デフォルト）" : ""} × 係数${Math.round(effDuration.durationFactor * 100)}%`
-                                  : `基準${effDuration.baseMinutes}分 × 係数${Math.round(effDuration.durationFactor * 100)}%`
+                                  ? `単純計${effDuration.rawTotalMinutes}分（${effDuration.unitCount}${unitLabel} × ${effDuration.minutesPerUnit}分/${unitLabel}${effDuration.isUsingMaterialDefault ? "［教材既定］" : ""} × 係数${Math.round(effDuration.durationFactor * 100)}%${Math.abs(effDuration.paceFactor - 1.0) >= 0.001 ? ` × ペース${effDuration.paceFactor.toFixed(2)}x` : ""}）→ ${effDuration.numChunks}回分割・各回5分単位切上で計${effDuration.totalMinutes}分`
+                                  : `単純計${effDuration.rawTotalMinutes}分（基準${effDuration.baseMinutes}分 × 係数${Math.round(effDuration.durationFactor * 100)}%${Math.abs(effDuration.paceFactor - 1.0) >= 0.001 ? ` × ペース${effDuration.paceFactor.toFixed(2)}x` : ""}）→ ${effDuration.numChunks}回分割・各回5分単位切上で計${effDuration.totalMinutes}分`
                               }
                             >
                               {appliedTimeLabel}
@@ -1617,23 +1659,31 @@ export function MaterialsView() {
                                 </select>
                                 {(s.linkMode ?? "pair_ratio") ===
                                   "pair_ratio" && (
-                                  <select
-                                    value={s.pairRatio ?? 1}
-                                    onChange={(e) => {
-                                      const n = Number(e.target.value);
-                                      updateMaterialSection(m.id, s.id, {
-                                        pairRatio: n === 2 || n === 3 ? n : 1,
-                                        updatedAt: Date.now(),
-                                      });
-                                    }}
-                                    title="セット比率（宿題1回に対するこの教材の回数）"
-                                    aria-label="セット比率"
-                                    className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
-                                  >
-                                    <option value={1}>比率 1:1</option>
-                                    <option value={2}>比率 1:2</option>
-                                    <option value={3}>比率 1:3</option>
-                                  </select>
+                                  <>
+                                    <select
+                                      value={s.pairRatio ?? 1}
+                                      onChange={(e) => {
+                                        const n = Number(e.target.value);
+                                        updateMaterialSection(m.id, s.id, {
+                                          pairRatio: n === 2 || n === 3 ? n : 1,
+                                          updatedAt: Date.now(),
+                                        });
+                                      }}
+                                      title="同日セットのタスク（チャンク）数比：宿題1回に対してこの教材を同日に何回並べるか（容量不足の日は1:1へ自動縮小）"
+                                      aria-label="セット比率"
+                                      className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                                    >
+                                      <option value={1}>比率 1:1 (回)</option>
+                                      <option value={2}>比率 1:2 (回)</option>
+                                      <option value={3}>比率 1:3 (回)</option>
+                                    </select>
+                                    <span
+                                      title="ページ数比ではなく、分割後の1回あたりタスク（チャンク）数の比率です"
+                                      className="text-[10px] text-indigo-600/80 dark:text-indigo-300/80 shrink-0"
+                                    >
+                                      宿題1回:インプット{s.pairRatio ?? 1}回
+                                    </span>
+                                  </>
                                 )}
                               </>
                             )}

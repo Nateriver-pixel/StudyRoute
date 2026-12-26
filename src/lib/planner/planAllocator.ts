@@ -176,7 +176,8 @@ export function allocateSchedule(
     return `item__${chunk.itemId}`;
   };
 
-  // 宿題チャンク数 × 比率N に収まる先頭チャンクのみペア対象とし、比率Nで割り切れない残りや超過分は単体扱いにする
+  // 宿題チャンクごとに最大 比率N チャンクまで先頭からペア編成し（インプットが不足する場合は後続の宿題チャンクにも最低1チャンク行き渡るよう配分）、
+  // 全宿題チャンクへの割り当て完了後に余った超過チャンクのみ単体扱いにする
   // 複数セクションが同一宿題に紐づく場合も startUnit 昇順で先頭からペア対象を抽出する
   // （frontload_before_homework モードのチャンクは別ステップで前倒し配置するため対象外）
   const pairedChunksByHwId = new Map<string, PlanChunk[]>();
@@ -204,15 +205,21 @@ export function allocateSchedule(
     list.sort(compareByUnitAsc);
     const hwCount = hwChunkCountById.get(linkedHwId) ?? 0;
     const ratio = pairRatioByHwId.get(linkedHwId) ?? 1;
-    const pairGroupCount = Math.min(hwCount, Math.floor(list.length / ratio));
-    const pairedTotalCount = pairGroupCount * ratio;
-    for (let g = 0; g < pairGroupCount; g++) {
-      const group = list.slice(g * ratio, (g + 1) * ratio);
+    let cursor = 0;
+    for (let g = 0; g < hwCount && cursor < list.length; g++) {
+      const remainingInput = list.length - cursor;
+      const remainingHwAfter = hwCount - 1 - g;
+      const groupSize = Math.min(
+        ratio,
+        Math.max(1, remainingInput - remainingHwAfter),
+      );
+      const group = list.slice(cursor, cursor + groupSize);
+      cursor += groupSize;
       for (const c of group) {
         pairGroupByChunkId.set(c.chunkId, group);
       }
     }
-    for (let i = pairedTotalCount; i < list.length; i++) {
+    for (let i = cursor; i < list.length; i++) {
       unpairedChunkIds.add(list[i].chunkId);
     }
   }
@@ -954,46 +961,89 @@ export function allocateSchedule(
       const pairBundle = findPairedGroupAndHomework(chunk);
       if (pairBundle) {
         const { pairedChunks, hwChunk: linkedHw } = pairBundle;
-        const pairDeadline = getEarliestDeadline([...pairedChunks, linkedHw]);
-        const earlyDates = sortDatesBalanced(
-          getEarlyWindowDates(pairDeadline, true),
-          chunk.materialId,
-        );
-        const fullDates = sortDatesBalanced(
-          pairDeadline
-            ? sortedDates.filter((d) => d <= pairDeadline)
-            : sortedDates,
-          chunk.materialId,
-        );
+        const findPairDateNormal = (
+          candidatePaired: PlanChunk[],
+        ): string | null => {
+          const deadline = getEarliestDeadline([...candidatePaired, linkedHw]);
+          const earlyDates = sortDatesBalanced(
+            getEarlyWindowDates(deadline, true),
+            chunk.materialId,
+          );
+          const fullDates = sortDatesBalanced(
+            deadline ? sortedDates.filter((d) => d <= deadline) : sortedDates,
+            chunk.materialId,
+          );
+          return (
+            findBestPairGroupDate(candidatePaired, linkedHw, earlyDates, {
+              ignoreMaterialCap: false,
+            }) ??
+            findBestPairGroupDate(candidatePaired, linkedHw, earlyDates, {
+              ignoreMaterialCap: true,
+            }) ??
+            findBestPairGroupDate(candidatePaired, linkedHw, fullDates, {
+              ignoreMaterialCap: false,
+            }) ??
+            findBestPairGroupDate(candidatePaired, linkedHw, fullDates, {
+              ignoreMaterialCap: true,
+            })
+          );
+        };
 
-        const pairDate =
-          findBestPairGroupDate(pairedChunks, linkedHw, earlyDates, {
-            ignoreMaterialCap: false,
-          }) ??
-          findBestPairGroupDate(pairedChunks, linkedHw, earlyDates, {
+        const findPairDateOverflow = (
+          candidatePaired: PlanChunk[],
+        ): string | null => {
+          const deadline = getEarliestDeadline([...candidatePaired, linkedHw]);
+          if (!deadline) return null;
+          const fullDates = sortDatesBalanced(
+            sortedDates.filter((d) => d <= deadline),
+            chunk.materialId,
+          );
+          return findBestPairGroupDate(candidatePaired, linkedHw, fullDates, {
             ignoreMaterialCap: true,
-          }) ??
-          findBestPairGroupDate(pairedChunks, linkedHw, fullDates, {
-            ignoreMaterialCap: false,
-          }) ??
-          findBestPairGroupDate(pairedChunks, linkedHw, fullDates, {
-            ignoreMaterialCap: true,
-          }) ??
-          (pairDeadline
-            ? findBestPairGroupDate(pairedChunks, linkedHw, fullDates, {
-                ignoreMaterialCap: true,
-                overflowMinutes: MAX_DEADLINE_OVERFLOW_MINUTES,
-              })
-            : null);
+            overflowMinutes: MAX_DEADLINE_OVERFLOW_MINUTES,
+          });
+        };
+
+        // 1. 指定比率のまま通常容量で試行
+        // 2. 収まらない場合（比率 1:2 / 1:3）は、いきなり解除せず比率 1:1 に縮小して通常容量で試行
+        // 3. それでも収まらない場合は +60分オーバーフロー込みで（指定比率 → 1:1 縮小の順に）試行
+        const reducedPaired =
+          pairedChunks.length > 1 ? [pairedChunks[0]] : null;
+        let activePairedChunks = pairedChunks;
+        let pairDate = findPairDateNormal(pairedChunks);
+        if (!pairDate && reducedPaired) {
+          const reducedNormalDate = findPairDateNormal(reducedPaired);
+          if (reducedNormalDate) {
+            activePairedChunks = reducedPaired;
+            pairDate = reducedNormalDate;
+          }
+        }
+        if (!pairDate) {
+          pairDate = findPairDateOverflow(pairedChunks);
+        }
+        if (!pairDate && reducedPaired) {
+          const reducedOverflowDate = findPairDateOverflow(reducedPaired);
+          if (reducedOverflowDate) {
+            activePairedChunks = reducedPaired;
+            pairDate = reducedOverflowDate;
+          }
+        }
 
         if (pairDate) {
+          // 1:1 へ縮小して配置できた場合、グループから外れた残りのチャンクは単体扱いに戻して後続ループで配置する
+          if (activePairedChunks.length < pairedChunks.length) {
+            for (const rest of pairedChunks.slice(activePairedChunks.length)) {
+              pairGroupByChunkId.delete(rest.chunkId);
+              unpairedChunkIds.add(rest.chunkId);
+            }
+          }
           const slot = capacityMap[pairDate];
           const groupMinutes =
-            pairedChunks.reduce((sum, p) => sum + p.estimatedMinutes, 0) +
+            activePairedChunks.reduce((sum, p) => sum + p.estimatedMinutes, 0) +
             linkedHw.estimatedMinutes;
           const overMinutes =
             slot.assignedMinutes + groupMinutes - slot.usableMinutes;
-          for (const p of pairedChunks) {
+          for (const p of activePairedChunks) {
             placeChunk(p, pairDate, false);
             pairedLockedChunkIds.add(p.chunkId);
           }
@@ -1004,7 +1054,7 @@ export function allocateSchedule(
               ? new Map([[pairDate, MAX_DEADLINE_OVERFLOW_MINUTES]])
               : undefined;
           const seqKeysToNormalize = new Set<string>(
-            pairedChunks.map((p) => getSequenceGroupKey(p)),
+            activePairedChunks.map((p) => getSequenceGroupKey(p)),
           );
           seqKeysToNormalize.add(getSequenceGroupKey(linkedHw));
           for (const k of seqKeysToNormalize) {
@@ -1013,7 +1063,7 @@ export function allocateSchedule(
           if (overMinutes > 0) {
             diagnostics.push({
               code: "CAPACITY_EXCEEDED",
-              message: `締切遵守のため、${pairDate} に通常容量を ${overMinutes}分 超えてペア配置しました（${pairedChunks.map((p) => p.title).join("・")} / ${linkedHw.title}）。`,
+              message: `締切遵守のため、${pairDate} に通常容量を ${overMinutes}分 超えてペア配置しました（${activePairedChunks.map((p) => p.title).join("・")} / ${linkedHw.title}）。`,
               date: pairDate,
               itemId: chunk.itemId,
               materialId: chunk.materialId,
