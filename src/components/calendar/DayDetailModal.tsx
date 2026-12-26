@@ -171,6 +171,12 @@ export function DayDetailModal({
   const totalCount = tasks.length;
 
   const handleTaskToggle = (t: StudyTask) => {
+    console.log("[DEBUG DayDetailModal handleTaskToggle]", {
+      id: t.id,
+      title: t.title,
+      isCompleted: t.isCompleted,
+      hasOnRequestCompleteTask: Boolean(onRequestCompleteTask),
+    });
     if (!t.isCompleted && onRequestCompleteTask) {
       onRequestCompleteTask(t);
     } else {

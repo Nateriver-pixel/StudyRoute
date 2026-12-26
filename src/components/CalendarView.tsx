@@ -228,6 +228,11 @@ export function CalendarView() {
   };
 
   const handleTaskToggle = (t: StudyTask) => {
+    console.log("[DEBUG CalendarView handleTaskToggle]", {
+      id: t.id,
+      title: t.title,
+      isCompleted: t.isCompleted,
+    });
     if (t.isCompleted) {
       toggleTaskCompleted(t.id);
     } else {
