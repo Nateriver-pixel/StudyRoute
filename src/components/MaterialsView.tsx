@@ -52,7 +52,10 @@ const fmtSectionRange = (s: MaterialSection) => s.rangeText?.trim() || (s.startU
 /**
  * 計画エンジン（adapter.ts / chunker.ts）と同一ルールで単元の適用中所要時間を算出する
  */
-function computeSectionEffectiveDuration(m: Material, s: MaterialSection) {
+function computeSectionEffectiveDuration(
+  m: Pick<Material, "minutesPerUnit" | "paceFactor">,
+  s: Pick<MaterialSection, "rangeText" | "startUnit" | "endUnit" | "minutesPerUnit" | "estimatedMinutes" | "durationFactor">,
+) {
   const parsedRange = parseSectionRange(s.rangeText, s.startUnit, s.endUnit);
   const unitCount = parsedRange ? parsedRange.units.length : 0;
   const paceFactor = m.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
@@ -735,6 +738,34 @@ export function MaterialsView() {
           const isPaceModified =
             Math.abs(paceFactor - PLANNER_DEFAULTS.initialPaceFactor) >= 0.001;
           const open = expandedId === m.id;
+          // 単元追加フォームの入力内容に対するリアルタイム適用計算（計画エンジンと同一ロジック）
+          const draftEffDuration = open
+            ? computeSectionEffectiveDuration(m, {
+                rangeText: secRange.trim() || undefined,
+                startUnit: 0,
+                endUnit: 0,
+                minutesPerUnit: secEst.minutesPerUnit,
+                estimatedMinutes: Math.max(1, Number(secEst.estimatedMinutes) || 30),
+                durationFactor: Math.abs(secDurationFactor - 1.0) > 0.001 ? secDurationFactor : undefined,
+              })
+            : null;
+          const draftPreviewText = (() => {
+            if (!draftEffDuration) return "";
+            const matUnitLabel = UNITS[m.unit];
+            const factorPct = Math.round(draftEffDuration.durationFactor * 100);
+            const hasCustomPace = Math.abs(draftEffDuration.paceFactor - 1.0) >= 0.001;
+            const paceSuffix = hasCustomPace ? ` × ペース${draftEffDuration.paceFactor.toFixed(2)}x` : "";
+            if (draftEffDuration.hasRange) {
+              const defaultTag = draftEffDuration.isUsingMaterialDefault ? "（教材既定）" : "";
+              return `→ 適用: ${draftEffDuration.unitCount}${matUnitLabel} × ${draftEffDuration.minutesPerUnit}分/${matUnitLabel}${defaultTag} × ${factorPct}%${paceSuffix} = 計${draftEffDuration.totalMinutes}分`;
+            }
+            if (factorPct === 100 && !hasCustomPace) {
+              return draftEffDuration.baseMinutes === draftEffDuration.totalMinutes
+                ? `→ 適用: 単元合計目安 ${draftEffDuration.totalMinutes}分`
+                : `→ 適用: 単元合計目安 ${draftEffDuration.baseMinutes}分（5分単位丸め後 計${draftEffDuration.totalMinutes}分）`;
+            }
+            return `→ 適用: 単元合計目安 ${draftEffDuration.baseMinutes}分 × ${factorPct}%${paceSuffix} = 計${draftEffDuration.totalMinutes}分`;
+          })();
           return (
             <div key={m.id} className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-2">
               <div className="flex justify-between items-start gap-2">
@@ -1036,8 +1067,14 @@ export function MaterialsView() {
                       onChange={setSecEst}
                       compact
                       label="単元合計目安"
-                      helperText="※ 範囲あり時は「分/単位 × 範囲数（未入力時は教材デフォルト）」が優先され、範囲なし時は「単元合計目安」が使われます。"
+                      activeMode={draftEffDuration?.hasRange ? "perUnit" : "total"}
+                      defaultMinutesPerUnit={m.minutesPerUnit}
                     />
+                    {draftPreviewText && (
+                      <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        {draftPreviewText}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
