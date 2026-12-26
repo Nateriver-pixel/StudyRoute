@@ -378,14 +378,12 @@ export const useStudyStore = create<StudyStoreState>()(
         })),
       deleteTask: (id) =>
         set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
-      toggleTaskCompleted: (id) => {
-        console.log("[DEBUG store toggleTaskCompleted]", { id });
+      toggleTaskCompleted: (id) =>
         set((s) => ({
           tasks: s.tasks.map((t) =>
             t.id === id ? { ...t, isCompleted: !t.isCompleted } : t,
           ),
-        }));
-      },
+        })),
       completeTaskWithFeedback: (id, actualMinutes, paceFeedback, feedback) =>
         set((s) => {
           const targetTask = s.tasks.find((t) => t.id === id);

@@ -163,20 +163,14 @@ export function DayDetailModal({
     };
   };
 
-  const totalMinutes = tasks.reduce(
-    (acc, t) => acc + (t.estimatedMinutes || 0),
+  const remainingMinutes = tasks.reduce(
+    (acc, t) => acc + (t.isCompleted ? 0 : t.estimatedMinutes || 0),
     0,
   );
   const completedCount = tasks.filter((t) => t.isCompleted).length;
   const totalCount = tasks.length;
 
   const handleTaskToggle = (t: StudyTask) => {
-    console.log("[DEBUG DayDetailModal handleTaskToggle]", {
-      id: t.id,
-      title: t.title,
-      isCompleted: t.isCompleted,
-      hasOnRequestCompleteTask: Boolean(onRequestCompleteTask),
-    });
     if (!t.isCompleted && onRequestCompleteTask) {
       onRequestCompleteTask(t);
     } else {
@@ -332,7 +326,7 @@ export function DayDetailModal({
               </h4>
               {totalCount > 0 && (
                 <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                  <span>合計時間: {formatDuration(totalMinutes)}</span>
+                  <span>残り時間: {formatDuration(remainingMinutes)}</span>
                   <span>
                     完了: {completedCount}/{totalCount}
                   </span>

@@ -228,11 +228,6 @@ export function CalendarView() {
   };
 
   const handleTaskToggle = (t: StudyTask) => {
-    console.log("[DEBUG CalendarView handleTaskToggle]", {
-      id: t.id,
-      title: t.title,
-      isCompleted: t.isCompleted,
-    });
     if (t.isCompleted) {
       toggleTaskCompleted(t.id);
     } else {
@@ -856,6 +851,10 @@ export function CalendarView() {
                 (acc, t) => acc + t.estimatedMinutes,
                 0,
               );
+              const dayRemainingMinutes = list.reduce(
+                (acc, t) => acc + (t.isCompleted ? 0 : t.estimatedMinutes),
+                0,
+              );
               const dayCompletedCount = list.filter(
                 (t) => t.isCompleted,
               ).length;
@@ -953,7 +952,8 @@ export function CalendarView() {
                             {dayTotalCount > 0 && (
                               <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-bold">
                                 <span>
-                                  計 {formatDurationHeader(dayTotalMinutes)} (
+                                  残り{" "}
+                                  {formatDurationHeader(dayRemainingMinutes)} (
                                   {dayCompletedCount}/{dayTotalCount})
                                 </span>
                                 {typeof dayCapacity === "number" &&

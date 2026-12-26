@@ -90,8 +90,6 @@ export function TaskFeedbackModal({
   const [freeComment, setFreeComment] = useState("");
   const [reviewIntervalDays, setReviewIntervalDays] = useState<number>(3);
 
-  console.log("[DEBUG TaskFeedbackModal render]", { isOpen, taskTitle });
-
   useEffect(() => {
     if (!isOpen) return;
     setRating(initialFeedback?.rating ?? "circle");
