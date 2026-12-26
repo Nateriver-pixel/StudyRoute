@@ -296,6 +296,7 @@ import type {
   DayCapacity,
   Homework,
   Material,
+  StudyBreak,
   StudyEvent,
   StudyTask,
   Understanding,
@@ -1034,8 +1035,10 @@ export interface UnallocatedItem {
 export interface GenerateStudyPlanInput {
   materials: Material[];
   events: StudyEvent[];
+  breaks?: StudyBreak[];
   homeworks: Homework[];
   capacity: DayCapacity;
+  vacationCapacity?: DayCapacity;
   planMode: PlanMode;
   todayKey: string;
   startDateKey?: string;

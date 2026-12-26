@@ -37,7 +37,7 @@ export const SUBJECT_WEIGHT: Record<string, number> = {
  * 確定済みパラメータ・デフォルト定数（冬休み版）
  */
 export const PLANNER_DEFAULTS = {
-  bufferRatio: 0.15, // バッファ率 15%（上限390分の場合、通常配分の上限は330分）
+  bufferRatio: 0.1, // バッファ率 10%（上限480分の場合、バッファ50分・通常配分の上限430分）
   defaultChartMinutesPerPage: 10, // チャート基準時間（5〜15分の真ん中）
   maxPagesPerChunk: 50, // 1タスクあたりの最大ページ数
   maxChunkMinutes: 60, // 1タスクあたりの最大所要時間（分）

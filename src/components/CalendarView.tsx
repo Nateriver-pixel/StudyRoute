@@ -212,7 +212,13 @@ export function CalendarView() {
     if (!activeProfile || !capacityProfiles) return undefined;
     const profile = capacityProfiles[activeProfile];
     if (!profile) return undefined;
-    return getEffectiveDayCapacity(profile, dateKey, events);
+    return getEffectiveDayCapacity(
+      profile,
+      dateKey,
+      events,
+      breaks,
+      capacityProfiles.vacation,
+    );
   };
 
   const renderSingleTaskRow = (t: (typeof tasks)[number]) => {
@@ -625,8 +631,10 @@ export function CalendarView() {
     const generated = generateStudyPlan({
       materials,
       events,
+      breaks,
       homeworks,
       capacity,
+      vacationCapacity: capacityProfiles.vacation,
       planMode,
       todayKey,
       startDateKey: planStartDateKey || undefined,

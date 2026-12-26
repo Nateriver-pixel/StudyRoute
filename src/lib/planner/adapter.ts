@@ -1,6 +1,7 @@
 // src/lib/planner/adapter.ts
-import type { Material, PlanCategory, StudyEvent, StudyTask, Subject } from "../../types/schemas";
+import type { Material, PlanCategory, StudyBreak, StudyEvent, StudyTask, Subject } from "../../types/schemas";
 import { SubjectSchema } from "../../types/schemas";
+import { parseRangeUnits } from "../../utils/rangeParser";
 import {
   addDays,
   computeEventExcludedMinutesOnDate,
@@ -73,9 +74,11 @@ function buildPlanDiffSummary(params: {
   effectiveStartKey: string;
   defaultDeadline: string;
   capacity: GenerateStudyPlanInput["capacity"];
+  vacationCapacity?: GenerateStudyPlanInput["vacationCapacity"];
+  breaks?: StudyBreak[];
   events: StudyEvent[];
 }): PlanDiffSummary {
-  const { previousTasks = [], nextTasks, unscheduledChunks, effectiveStartKey, defaultDeadline, capacity, events } = params;
+  const { previousTasks = [], nextTasks, unscheduledChunks, effectiveStartKey, defaultDeadline, capacity, vacationCapacity, breaks = [], events } = params;
 
   // 前回計画のうち未完了の自動生成タスクを対象に比較
   const prevAutoTasks = previousTasks.filter((t) => t.id.startsWith("plan_") && !t.isCompleted && t.category !== "fixed");
@@ -148,7 +151,7 @@ function buildPlanDiffSummary(params: {
     let availableDays = 0;
     let windowEffectiveMinutes = 0;
     for (const d of windowDates) {
-      const base = getRawDayCapacity(capacity, d);
+      const base = getRawDayCapacity(capacity, d, breaks, vacationCapacity);
       if (base <= 0) continue;
       const excl = computeEventExcludedMinutesOnDate(events, d, base);
       if (excl.isAllDay) {
@@ -211,7 +214,7 @@ function buildPlanDiffSummary(params: {
  * 既存の generateStudyPlan(input) を新決定論的エンジン (allocateSchedule) で実行するアダプター
  */
 export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): GenerateStudyPlanOutput {
-  const { materials, events, homeworks, capacity, planMode, todayKey, startDateKey, previousTasks } = input;
+  const { materials, events, breaks = [], homeworks, capacity, vacationCapacity, planMode, todayKey, startDateKey, previousTasks } = input;
 
   const effectiveStartKey = startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
   const isMin = planMode === "minimum";
@@ -275,9 +278,28 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
         deadlineCandidates.push(deadlineDate);
 
         const rawTitle = sec.title?.trim() ?? "";
-        const title = rawTitle && !rawTitle.includes(mat.name) ? `${mat.name}: ${rawTitle}` : rawTitle || mat.name;
+        const rangeText = sec.rangeText?.trim() ?? "";
+        const hasRange = Boolean(rangeText) || (sec.startUnit > 0 && sec.endUnit >= sec.startUnit);
 
-        const hasRange = Boolean(sec.rangeText?.trim()) || (sec.startUnit > 0 && sec.endUnit >= sec.startUnit);
+        // 範囲あり単元で sec.title が範囲表記のみ（sec.rangeText と同一、または全体範囲表記のみ）の場合は
+        // チャンク側の範囲付与と二重表記にならないよう教材名のみをベースタイトルにする
+        const normalizeRangeLike = (str: string) =>
+          str
+            .trim()
+            .replace(/\s+/g, "")
+            .replace(/[〜～\-ー–—]/g, "~")
+            .toLowerCase();
+        const isTitleOnlyRange =
+          hasRange &&
+          Boolean(rawTitle) &&
+          ((Boolean(rangeText) && normalizeRangeLike(rawTitle) === normalizeRangeLike(rangeText)) ||
+            parseRangeUnits(rawTitle) !== null);
+
+        const title = isTitleOnlyRange
+          ? mat.name
+          : rawTitle && !rawTitle.includes(mat.name)
+            ? `${mat.name}: ${rawTitle}`
+            : rawTitle || mat.name;
 
         items.push({
           id: `sec_${mat.id}_${sec.id}`,
@@ -379,7 +401,7 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
   const output = allocateSchedule({
     items,
     dates,
-    getRawMaxMinutes: (date) => getEffectiveDayCapacity(capacity, date, events),
+    getRawMaxMinutes: (date) => getEffectiveDayCapacity(capacity, date, events, breaks, vacationCapacity),
     bufferRatio: capacity.bufferRatio ?? PLANNER_DEFAULTS.bufferRatio,
   });
 
@@ -432,6 +454,8 @@ export function generateStudyPlanWithEngine(input: GenerateStudyPlanInput): Gene
     effectiveStartKey,
     defaultDeadline,
     capacity,
+    vacationCapacity,
+    breaks,
     events,
   });
 

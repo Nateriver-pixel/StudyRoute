@@ -3,6 +3,7 @@ import type {
   DayCapacity,
   Homework,
   Material,
+  StudyBreak,
   StudyEvent,
   StudyTask,
 } from "../../types/schemas";
@@ -53,14 +54,46 @@ export function diffDays(fromKey: string, toKey: string): number {
 }
 
 /**
+ * 指定日が breaks（長期休暇・学校休み）のいずれかの期間内かを判定する
+ */
+export function isDateInBreaks(
+  breaks: StudyBreak[] = [],
+  dateKey: string,
+): boolean {
+  if (!breaks || breaks.length === 0) return false;
+  for (const brk of breaks) {
+    const startDate = normalizeEventDateKey(brk.startDate);
+    if (!startDate) continue;
+    const rawEnd = normalizeEventDateKey(brk.endDate);
+    const endDate = rawEnd && rawEnd >= startDate ? rawEnd : startDate;
+    if (dateKey >= startDate && dateKey <= endDate) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 指定日の生のキャパシティ（分数）を取得する
+ * - overrides[dateKey] が最優先
+ * - breaks 期間中かつ vacationCapacity が渡されている場合は vacation プロファイルのキャパを適用
  */
 export function getRawDayCapacity(
   capacity: DayCapacity,
   dateKey: string,
+  breaks: StudyBreak[] = [],
+  vacationCapacity?: DayCapacity,
 ): number {
   const override = capacity.overrides[dateKey];
   if (typeof override === "number") return Math.max(0, override);
+  if (vacationCapacity && isDateInBreaks(breaks, dateKey)) {
+    const vacOverride = vacationCapacity.overrides[dateKey];
+    if (typeof vacOverride === "number") return Math.max(0, vacOverride);
+    return Math.max(
+      0,
+      vacationCapacity.weekdayMinutes[getWeekdayKey(dateKey)] ?? 0,
+    );
+  }
   return Math.max(0, capacity.weekdayMinutes[getWeekdayKey(dateKey)] ?? 0);
 }
 
@@ -183,8 +216,15 @@ export function getEffectiveDayCapacity(
   capacity: DayCapacity,
   dateKey: string,
   events: StudyEvent[] = [],
+  breaks: StudyBreak[] = [],
+  vacationCapacity?: DayCapacity,
 ): number {
-  const baseMinutes = getRawDayCapacity(capacity, dateKey);
+  const baseMinutes = getRawDayCapacity(
+    capacity,
+    dateKey,
+    breaks,
+    vacationCapacity,
+  );
   if (baseMinutes <= 0 || events.length === 0) return baseMinutes;
   const { excludedMinutes } = computeEventExcludedMinutesOnDate(
     events,
@@ -253,8 +293,10 @@ export interface PlanDiffSummary {
 export interface GenerateStudyPlanInput {
   materials: Material[];
   events: StudyEvent[];
+  breaks?: StudyBreak[];
   homeworks: Homework[];
   capacity: DayCapacity;
+  vacationCapacity?: DayCapacity;
   planMode: PlanMode;
   todayKey: string;
   startDateKey?: string;

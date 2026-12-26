@@ -1,7 +1,7 @@
 // src/lib/planner/planAllocator.test.ts
 import { describe, expect, it } from "vitest";
 import { filterPreservedTasksOnRegenerate } from "../../store/useStudyStore";
-import type { DayCapacity, Homework, Material, StudyEvent, StudyTask } from "../../types/schemas";
+import type { DayCapacity, Homework, Material, StudyBreak, StudyEvent, StudyTask } from "../../types/schemas";
 import { generateStudyPlanWithEngine } from "./adapter";
 import { buildPlanChunks, computeTotalChunkedMinutes, sanitizeTitle, updatePaceFactor } from "./chunker";
 import { computeEventExcludedMinutesOnDate, getEffectiveDayCapacity } from "./dateAndTypes";
@@ -1271,5 +1271,126 @@ describe("durationFactor, frontload_before_homework, and PlanDiffSummary tests",
         (item) => item.reason === "deadline_exceeded" && item.reasonLabel === "締切超過",
       ),
     ).toBe(true);
+  });
+
+  it("breaks（長期休暇）期間中の平日は overrides がない限り vacationCapacity が自動適用され、期間外は通常キャパが使われること", () => {
+    const regularCap: DayCapacity = {
+      profileName: "regular",
+      weekdayMinutes: { mon: 120, tue: 120, wed: 120, thu: 120, fri: 120, sat: 240, sun: 240 },
+      overrides: { "2026-12-29": 180 },
+      bufferRatio: 0.1,
+      bufferWeekdays: ["sun"],
+    };
+    const vacationCap: DayCapacity = {
+      profileName: "vacation",
+      weekdayMinutes: { mon: 480, tue: 480, wed: 480, thu: 480, fri: 480, sat: 480, sun: 480 },
+      overrides: {},
+      bufferRatio: 0.1,
+      bufferWeekdays: ["sun"],
+    };
+    const winterBreaks: StudyBreak[] = [
+      {
+        id: "brk-winter",
+        title: "冬休み",
+        kind: "long_break",
+        startDate: "2026-12-25",
+        endDate: "2027-01-07",
+      },
+    ];
+
+    // 12/28（月・冬休み中・override なし）-> vacation の 480分
+    expect(getEffectiveDayCapacity(regularCap, "2026-12-28", [], winterBreaks, vacationCap)).toBe(480);
+    // 12/29（火・冬休み中・regular に override=180 あり）-> override が最優先で 180分
+    expect(getEffectiveDayCapacity(regularCap, "2026-12-29", [], winterBreaks, vacationCap)).toBe(180);
+    // 1/8（金・冬休み期間外）-> regular の 120分
+    expect(getEffectiveDayCapacity(regularCap, "2027-01-08", [], winterBreaks, vacationCap)).toBe(120);
+  });
+
+  it("デフォルト bufferRatio (10%) で上限480分 -> bufferMinutes=50, usableMinutes=430 になること", () => {
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "math-480",
+          materialId: "chart",
+          title: "青チャート",
+          subject: "math",
+          category: "homework",
+          estimatedMinutesTotal: 420,
+        },
+      ],
+      dates: ["2026-12-28"],
+      getRawMaxMinutes: () => 480,
+    });
+
+    const slot = result.capacitySummary["2026-12-28"];
+    expect(slot.bufferMinutes).toBe(50);
+    expect(slot.usableMinutes).toBe(430);
+    expect(result.unscheduled).toHaveLength(0);
+  });
+
+  it("範囲あり単元で sec.title が全体範囲表記のみの場合は二重表記せず『教材名 (チャンク範囲)』に揃い、意味のある単元名は維持されること", () => {
+    const cap: DayCapacity = {
+      profileName: "vacation",
+      weekdayMinutes: { mon: 480, tue: 480, wed: 480, thu: 480, fri: 480, sat: 480, sun: 480 },
+      overrides: {},
+      bufferRatio: 0.1,
+      bufferWeekdays: ["sun"],
+    };
+
+    const materials: Material[] = [
+      {
+        id: "mat-tomii",
+        name: "富井の古典文法",
+        subject: "japanese",
+        unit: "page",
+        totalAmount: 302,
+        completedAmount: 0,
+        minutesPerUnit: 2,
+        priority: "high",
+        eventIds: [],
+        sections: [
+          {
+            id: "sec-range-only",
+            title: "P1~P302",
+            rangeText: "P1~P302",
+            startUnit: 1,
+            endUnit: 302,
+            isExamScope: true,
+            eventIds: [],
+            understanding: "none",
+          },
+          {
+            id: "sec-named",
+            title: "第1章 助動詞",
+            rangeText: "P1~P40",
+            startUnit: 1,
+            endUnit: 40,
+            isExamScope: true,
+            eventIds: [],
+            understanding: "none",
+          },
+        ],
+      },
+    ];
+
+    const plan = generateStudyPlanWithEngine({
+      materials,
+      events: [],
+      homeworks: [],
+      capacity: cap,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+
+    const rangeOnlyTasks = plan.tasks.filter((t) => t.sectionId === "sec-range-only");
+    expect(rangeOnlyTasks.length).toBeGreaterThan(0);
+    // 全体範囲 P1~P302 が二重表記されず「富井の古典文法 (P1〜...)」形式になること
+    expect(rangeOnlyTasks[0].title).not.toContain("P1~P302");
+    expect(rangeOnlyTasks[0].title).toMatch(/^富井の古典文法 \(P\d+〜\d+\)$/);
+
+    const namedTasks = plan.tasks.filter((t) => t.sectionId === "sec-named");
+    expect(namedTasks.length).toBeGreaterThan(0);
+    // 意味のある単元名は維持されること
+    expect(namedTasks[0].title).toMatch(/^富井の古典文法: 第1章 助動詞 \(P\d+〜\d+\)$/);
   });
 });

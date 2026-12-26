@@ -72,7 +72,7 @@ const DEFAULT_REGULAR: DayCapacity = {
     sun: 240,
   },
   overrides: {},
-  bufferRatio: 0.15,
+  bufferRatio: 0.1,
   bufferWeekdays: ["sun"],
 };
 
@@ -88,7 +88,7 @@ const DEFAULT_VACATION: DayCapacity = {
     sun: 300,
   },
   overrides: {},
-  bufferRatio: 0.15,
+  bufferRatio: 0.1,
   bufferWeekdays: ["sun"],
 };
 
@@ -600,6 +600,22 @@ export const useStudyStore = create<StudyStoreState>()(
     }),
     {
       name: "studyroute_storage_v1",
+      merge: (persistedState, currentState) => {
+        const merged = {
+          ...currentState,
+          ...(persistedState as Partial<StudyStoreState>),
+        };
+        // 旧デフォルトのバッファ率（15%）が保存されている場合は新デフォルト（10%）へ移行
+        if (merged.capacityProfiles) {
+          const migrateBuffer = (cap: DayCapacity): DayCapacity =>
+            cap.bufferRatio === 0.15 ? { ...cap, bufferRatio: 0.1 } : cap;
+          merged.capacityProfiles = {
+            regular: migrateBuffer(merged.capacityProfiles.regular),
+            vacation: migrateBuffer(merged.capacityProfiles.vacation),
+          };
+        }
+        return merged;
+      },
       partialize: (state) => {
         const {
           previousTasks: _omitTasks,

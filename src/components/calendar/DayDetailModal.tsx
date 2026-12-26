@@ -330,6 +330,9 @@ export function DayDetailModal({
               <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                 {tasks.map((t) => {
                   const info = formatTaskText(t);
+                  const isPaired = Boolean(
+                    t.isPairedLocked || t.category === "paired_input",
+                  );
                   return (
                     <div
                       key={t.id}
@@ -381,6 +384,17 @@ export function DayDetailModal({
                             }`}
                           >
                             宿題
+                          </span>
+                        )}
+                        {isPaired && (
+                          <span
+                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                              t.isCompleted
+                                ? "bg-teal-500/10 text-teal-500/50"
+                                : "bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30"
+                            }`}
+                          >
+                            セット
                           </span>
                         )}
                         <span

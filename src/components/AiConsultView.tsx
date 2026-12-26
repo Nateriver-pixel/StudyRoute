@@ -184,8 +184,10 @@ export function AiConsultView() {
       generateStudyPlan({
         materials,
         events,
+        breaks,
         homeworks,
         capacity,
+        vacationCapacity: capacityProfiles.vacation,
         planMode,
         todayKey,
         startDateKey: startDateKey || undefined,
@@ -518,8 +520,10 @@ ${itemsSummary}`;
     const generated = generateStudyPlan({
       materials: latest.materials,
       events: latest.events,
+      breaks: latest.breaks,
       homeworks: latest.homeworks,
       capacity: latestCapacity,
+      vacationCapacity: latest.capacityProfiles.vacation,
       planMode: latest.planMode,
       todayKey,
       startDateKey: startDateKey || undefined,
