@@ -232,12 +232,21 @@ export const PriorityBoostsSchema = z.object({
 });
 export type PriorityBoosts = z.infer<typeof PriorityBoostsSchema>;
 
+export const DayConstraintSchema = z.object({
+  allowedSubjects: z.array(z.string()).optional(),
+  excludedSubjects: z.array(z.string()).optional(),
+  onlyPaired: z.boolean().optional(),
+  fillRemaining: z.boolean().optional(),
+});
+export type DayConstraint = z.infer<typeof DayConstraintSchema>;
+
 export const PlannerOverridesSchema = z.object({
   ignoreBuffer: z.boolean().optional(),
   priorityBoosts: PriorityBoostsSchema.optional(),
   pairRatioOverrides: z
     .record(z.string(), z.union([z.literal(1), z.literal(2), z.literal(3)]))
     .optional(),
+  dayConstraints: z.record(z.string(), DayConstraintSchema).optional(),
   startDateKey: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)

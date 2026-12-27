@@ -2334,4 +2334,86 @@ describe("Step 5: completed & locked task protection tests", () => {
       .reduce((sum, t) => sum + t.estimatedMinutes, 0);
     expect(assignedOnLockedDate).toBeLessThanOrEqual(30);
   });
+
+  it("dayConstraints: allowedSubjects: ['japanese'] は kobun / kanbun も同一扱いし、fillRemaining: false なら他教科を入れないこと", () => {
+    const dates = ["2026-12-27", "2026-12-28"];
+    const items: PlannerInputItem[] = [
+      {
+        id: "kobun-1",
+        materialId: "mat-kobun",
+        title: "古文単語",
+        subject: "kobun",
+        category: "homework",
+        deadlineDate: "2026-12-28",
+        estimatedMinutesTotal: 40,
+      },
+      {
+        id: "math-1",
+        materialId: "mat-math",
+        title: "青チャート",
+        subject: "math",
+        category: "homework",
+        deadlineDate: "2026-12-28",
+        estimatedMinutesTotal: 60,
+      },
+    ];
+
+    const out = allocateSchedule({
+      items,
+      dates,
+      getRawMaxMinutes: () => 180,
+      dayConstraints: {
+        "2026-12-27": {
+          allowedSubjects: ["japanese"],
+          fillRemaining: false,
+        },
+      },
+    });
+
+    const day27 = out.tasks.filter((t) => t.date === "2026-12-27");
+    expect(day27.some((t) => t.subject === "kobun")).toBe(true);
+    expect(day27.some((t) => t.subject === "math")).toBe(false);
+    const day28 = out.tasks.filter((t) => t.date === "2026-12-28");
+    expect(day28.some((t) => t.subject === "math")).toBe(true);
+  });
+
+  it("dayConstraints: excludedSubjects: ['math'] かつ fillRemaining: false の日は math を除外すること", () => {
+    const dates = ["2026-12-27", "2026-12-28"];
+    const items: PlannerInputItem[] = [
+      {
+        id: "math-1",
+        materialId: "mat-math",
+        title: "青チャート",
+        subject: "math",
+        category: "homework",
+        deadlineDate: "2026-12-28",
+        estimatedMinutesTotal: 60,
+      },
+      {
+        id: "eng-1",
+        materialId: "mat-eng",
+        title: "英単語",
+        subject: "english",
+        category: "homework",
+        deadlineDate: "2026-12-28",
+        estimatedMinutesTotal: 40,
+      },
+    ];
+
+    const out = allocateSchedule({
+      items,
+      dates,
+      getRawMaxMinutes: () => 180,
+      dayConstraints: {
+        "2026-12-27": {
+          excludedSubjects: ["math"],
+          fillRemaining: false,
+        },
+      },
+    });
+
+    const day27 = out.tasks.filter((t) => t.date === "2026-12-27");
+    expect(day27.some((t) => t.subject === "math")).toBe(false);
+    expect(day27.some((t) => t.subject === "english")).toBe(true);
+  });
 });

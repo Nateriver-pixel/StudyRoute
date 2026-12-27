@@ -114,6 +114,7 @@ export function CalendarView() {
     activeProfile,
     planMode,
     plannerOverrides,
+    removeDayConstraint,
     previousTasks,
     replaceTasks,
     undoLastAiProposal,
@@ -926,6 +927,35 @@ export function CalendarView() {
                         今日
                       </span>
                     )}
+                    {(() => {
+                      const c =
+                        d.key >= todayKey
+                          ? plannerOverrides.dayConstraints?.[d.key]
+                          : undefined;
+                      if (!c) return null;
+                      const labels: string[] = [];
+                      if (c.onlyPaired) labels.push("セットのみ");
+                      if (c.allowedSubjects?.length) {
+                        labels.push(`${c.allowedSubjects.join("・")}のみ`);
+                      }
+                      if (c.excludedSubjects?.length) {
+                        labels.push(`${c.excludedSubjects.join("・")}除外`);
+                      }
+                      if (labels.length === 0) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeDayConstraint(d.key);
+                          }}
+                          className="mt-1 px-1 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[8px] font-bold leading-tight hover:bg-amber-500/30 cursor-pointer"
+                          title={`${labels.join("・")}（タップで解除）`}
+                        >
+                          {labels[0]} ×
+                        </button>
+                      );
+                    })()}
                   </div>
                   <div
                     className={`flex-1 min-w-0 ${isCompactEmptyDay ? "" : "space-y-1.5"}`}

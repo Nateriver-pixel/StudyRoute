@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  DayConstraintSchema,
   PriorityBoostsSchema,
   StudyFrameworkResultSchema,
   type DayCapacity,
@@ -36,6 +37,8 @@ export const AiConsultResultSchema = z.object({
   ignoreBuffer: z.boolean().optional(),
   priorityBoosts: PriorityBoostsSchema.optional(),
   pairRatioOverrides: z.record(z.string(), PairRatioValueSchema).optional(),
+  dayConstraints: z.record(z.string(), DayConstraintSchema).optional(),
+  clearDayConstraints: z.array(z.string()).optional(),
   startDateKey: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -279,7 +282,10 @@ export function buildConsultAiPlanPrompt(input: ConsultAiPlanInput): string {
     "- 直近の完了タスクの振り返り（つまずき・メモ）がある場合は、どの教科・教材を優先すべきかや1日のキャパ調整・アドバイス（summary）に反映すること。",
     "- 「今日（または特定日）はやらない・休みにする・時間を減らす／増やす」という相談には、該当日の `capacityOverrides`（例: 休む日は 0、3時間にする日は 180）を設定するか、「明日以降から開始」なら `startDateKey` を設定すること。",
     "- 「バッファ枠を無視して詰めたい」「空き枠までフルに使って前倒ししたい」「溢れ分を収めたい」という相談には `ignoreBuffer: true` を設定すること。",
-    "- 特定の教科・教材・宿題・セット課題を「最優先にしたい」「前倒ししたい」という相談には `priorityBoosts` に実在の `subjects`（\"english\"|\"math\"|\"japanese\"|\"science\"|\"social\"|\"info\"|\"other\"）、`materialIds`、`homeworkIds`、または `prioritizePairedTasks: true` を指定すること（存在しない架空のIDは指定しないこと）。",
+    "- 特定の教科・教材・宿題・セット課題を「最優先にしたい」「前倒ししたい」（余ったら他も入れてよい）という相談には `priorityBoosts` に実在の `subjects`（\"english\"|\"math\"|\"japanese\"|\"science\"|\"social\"|\"info\"|\"other\"）、`materialIds`、`homeworkIds`、または `prioritizePairedTasks: true` を指定すること（存在しない架空のIDは指定しないこと）。",
+    "- 「〜だけ／〜のみ／〜なし／〜を入れない」といった特定日の絞り込み制約には `dayConstraints` を使うこと（`priorityBoosts` と役割を分ける）。ユーザーが明示した具体的な日付（YYYY-MM-DD）にだけ付け、期間全体にばらまかないこと。",
+    "- `dayConstraints[date]` の `fillRemaining` は、ユーザーが「余白を残して」「他教科は絶対に入れないで」と明示したときだけ `false` にし、それ以外は `true`（または省略）とすること（対象タスク配置後に空き枠があれば通常タスクで埋める）。",
+    "- 「27日の制限を解除して」「普通に戻して」のように既存の日別制約の解除を求められたら `clearDayConstraints` に該当の日付（YYYY-MM-DD）を入れること。",
     "- セット課題の比率（宿題1回に対するインプット回数 1〜3）を変更したい相談には、`pairRatioOverrides` に実在の宿題ID（`linkedHomeworkId`）をキーとして `1` | `2` | `3` を指定すること。",
     "- 必ず指定の JSON スキーマのみを返し、前置き・後書き・マークダウンのコードフェンス（```json ... ```）は一切書かないこと。",
     "- 必ず以下のキーを含めてください：",
@@ -289,6 +295,8 @@ export function buildConsultAiPlanPrompt(input: ConsultAiPlanInput): string {
     '  - "ignoreBuffer": バッファ枠を無視して詰める場合は true（変更なしなら省略）',
     '  - "priorityBoosts": { "subjects"?: string[], "materialIds"?: string[], "homeworkIds"?: string[], "prioritizePairedTasks"?: boolean }（変更なしなら省略）',
     '  - "pairRatioOverrides": { "<homeworkId>": 1 | 2 | 3 }（変更なしなら省略）',
+    '  - "dayConstraints": { "<YYYY-MM-DD>": { "allowedSubjects"?: string[], "excludedSubjects"?: string[], "onlyPaired"?: boolean, "fillRemaining"?: boolean } }（変更なしなら省略）',
+    '  - "clearDayConstraints": ["YYYY-MM-DD", ...]（解除対象の日付がある場合のみ指定、なければ省略）',
     '  - "startDateKey": 再計算の開始日を指定する場合のみ "YYYY-MM-DD"（指定なしなら省略）',
   ].join("\n");
 }

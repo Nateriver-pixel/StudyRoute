@@ -129,6 +129,16 @@ export interface PlanPriorityBoosts {
 }
 
 /**
+ * 特定日の汎用制約
+ */
+export interface DayConstraint {
+  allowedSubjects?: string[]; // 許可する教科（japanese は kobun/kanbun も含む）
+  excludedSubjects?: string[]; // 除外する教科（japanese は kobun/kanbun も含む）
+  onlyPaired?: boolean; // true ならセット課題（端数含む）のみ対象
+  fillRemaining?: boolean; // デフォルト true（空き枠があれば他教科で埋める）。false なら余白を残す
+}
+
+/**
  * Chunker で分割された最小割り当て単位（チャンク）
  */
 export interface PlanChunk {

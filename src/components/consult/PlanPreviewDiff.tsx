@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { AiConsultResult } from "../../services/gemini";
 import type { Homework, Material, StudyTask } from "../../types/schemas";
 import type { SubjectOption } from "./ConsultFilterBar";
@@ -28,13 +29,69 @@ export interface PlanPreviewDiffProps {
 }
 
 type DiffEntry =
-  | { kind: "modified"; id: string; before: StudyTask; after: StudyTask }
-  | { kind: "removed"; id: string; task: StudyTask }
+  | { kind: "moved"; id: string; before: StudyTask; after: StudyTask }
+  | { kind: "updated"; id: string; before: StudyTask; after: StudyTask }
   | { kind: "added"; id: string; task: StudyTask };
+
+type DiffFilter = "all" | "moved" | "updated" | "added" | "removed";
 
 function extractChunkStableKey(taskId: string): string {
   const match = taskId.match(/^plan_\d{4}-\d{2}-\d{2}_(.+)$/);
   return match ? match[1] : taskId;
+}
+
+/** YYYY-MM-DD を M/D の短い表記に変換する */
+function formatShortDate(dateKey: string): string {
+  const match = dateKey.match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (!match) return dateKey;
+  return `${Number(match[1])}/${Number(match[2])}`;
+}
+
+/** 分数を「X.Xh」表記に変換する */
+function formatHours(minutes: number): string {
+  return `${(minutes / 60).toFixed(1)}h`;
+}
+
+/**
+ * 変更前タスクの中から after に対応する同一タスクを探す
+ * 優先順位: ID完全一致 → チャンク安定キー → sectionId → homeworkId
+ */
+function findMatchingBeforeTask(
+  after: StudyTask,
+  removedById: Map<string, StudyTask>,
+  removedByChunkKey: Map<string, StudyTask>,
+  removedTasks: StudyTask[],
+  matchedRemovedIds: Set<string>,
+): StudyTask | undefined {
+  const byId = removedById.get(after.id);
+  if (byId && !matchedRemovedIds.has(byId.id)) {
+    return byId;
+  }
+
+  const byChunk = removedByChunkKey.get(extractChunkStableKey(after.id));
+  if (byChunk && !matchedRemovedIds.has(byChunk.id)) {
+    return byChunk;
+  }
+
+  if (after.sectionId) {
+    const candidates = removedTasks.filter(
+      (t) => !matchedRemovedIds.has(t.id) && t.sectionId === after.sectionId,
+    );
+    if (candidates.length > 0) {
+      return candidates.find((t) => t.title === after.title) ?? candidates[0];
+    }
+  }
+
+  if (after.homeworkId) {
+    const candidates = removedTasks.filter(
+      (t) => !matchedRemovedIds.has(t.id) && t.homeworkId === after.homeworkId,
+    );
+    if (candidates.length > 0) {
+      return candidates.find((t) => t.title === after.title) ?? candidates[0];
+    }
+  }
+
+  return undefined;
 }
 
 export function PlanPreviewDiff({
@@ -54,10 +111,11 @@ export function PlanPreviewDiff({
   onReset,
   onApply,
 }: PlanPreviewDiffProps) {
-  // チャンク安定キー（plan_YYYY-MM-DD_<chunkKey>）＋ IDベースで変更（日程移動・時間変更）/ 削除 / 追加を判定
-  const removedTasks = tasks.filter((t) =>
-    proposal.taskIdsToRemove.includes(t.id),
-  );
+  const [activeFilter, setActiveFilter] = useState<DiffFilter>("all");
+
+  // ID・チャンク安定キー・実在の sectionId/homeworkId ベースで変更前と変更後を突合
+  const removeIdSet = new Set(proposal.taskIdsToRemove);
+  const removedTasks = tasks.filter((t) => removeIdSet.has(t.id));
   const removedById = new Map(removedTasks.map((t) => [t.id, t]));
   const removedByChunkKey = new Map(
     removedTasks.map((t) => [extractChunkStableKey(t.id), t]),
@@ -71,17 +129,19 @@ export function PlanPreviewDiff({
     diffEntriesByDate.set(date, list);
   };
 
+  let movedCount = 0;
+  let updatedCount = 0;
+  let addedCount = 0;
+  let unchangedCount = 0;
+
   for (const after of proposal.tasksToAdd) {
-    let before = removedById.get(after.id);
-    if (before && matchedRemovedIds.has(before.id)) {
-      before = undefined;
-    }
-    if (!before) {
-      const candidate = removedByChunkKey.get(extractChunkStableKey(after.id));
-      if (candidate && !matchedRemovedIds.has(candidate.id)) {
-        before = candidate;
-      }
-    }
+    const before = findMatchingBeforeTask(
+      after,
+      removedById,
+      removedByChunkKey,
+      removedTasks,
+      matchedRemovedIds,
+    );
 
     if (before) {
       matchedRemovedIds.add(before.id);
@@ -91,23 +151,70 @@ export function PlanPreviewDiff({
         before.title === after.title &&
         before.estimatedMinutes === after.estimatedMinutes
       ) {
+        unchangedCount += 1;
         continue;
       }
-      pushEntry(after.date, { kind: "modified", id: after.id, before, after });
+      if (before.date !== after.date) {
+        movedCount += 1;
+        pushEntry(after.date, { kind: "moved", id: after.id, before, after });
+      } else {
+        updatedCount += 1;
+        pushEntry(after.date, { kind: "updated", id: after.id, before, after });
+      }
     } else {
+      addedCount += 1;
       pushEntry(after.date, { kind: "added", id: after.id, task: after });
     }
   }
 
-  for (const before of removedTasks) {
-    if (!matchedRemovedIds.has(before.id)) {
-      pushEntry(before.date, { kind: "removed", id: before.id, task: before });
+  // 変更後の計画から完全に消えるタスクのみを「削除」として分離
+  const completelyRemovedTasks = removedTasks
+    .filter((before) => !matchedRemovedIds.has(before.id))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const removedCount = completelyRemovedTasks.length;
+
+  // 日別の変更前・変更後合計学習時間を算出
+  const beforeMinutesByDate = new Map<string, number>();
+  const afterMinutesByDate = new Map<string, number>();
+  for (const task of tasks) {
+    beforeMinutesByDate.set(
+      task.date,
+      (beforeMinutesByDate.get(task.date) ?? 0) + task.estimatedMinutes,
+    );
+    if (!removeIdSet.has(task.id)) {
+      afterMinutesByDate.set(
+        task.date,
+        (afterMinutesByDate.get(task.date) ?? 0) + task.estimatedMinutes,
+      );
     }
+  }
+  for (const task of proposal.tasksToAdd) {
+    afterMinutesByDate.set(
+      task.date,
+      (afterMinutesByDate.get(task.date) ?? 0) + task.estimatedMinutes,
+    );
   }
 
   const diffDates = Array.from(diffEntriesByDate.keys()).sort((a, b) =>
     a.localeCompare(b),
   );
+  const visibleDiffDates =
+    activeFilter === "removed"
+      ? []
+      : diffDates.filter((dateKey) => {
+          const entries = diffEntriesByDate.get(dateKey) ?? [];
+          if (activeFilter === "all") return entries.length > 0;
+          return entries.some((e) => e.kind === activeFilter);
+        });
+  const showRemovedSection =
+    removedCount > 0 && (activeFilter === "all" || activeFilter === "removed");
+
+  const hasAnyDiff =
+    movedCount > 0 || updatedCount > 0 || addedCount > 0 || removedCount > 0;
+
+  const toggleFilter = (filter: DiffFilter) => {
+    setActiveFilter((prev) => (prev === filter ? "all" : filter));
+  };
   const overrideEntries = Object.entries(proposal.capacityOverrides);
 
   const materialNameById = new Map(materials.map((m) => [m.id, m.name]));
@@ -144,6 +251,31 @@ export function PlanPreviewDiff({
       paramTags.push(
         `セット比率 (${homeworkTitleById.get(hid) ?? hid}): 1:${ratio}`,
       );
+    }
+  }
+  if (proposal.dayConstraints) {
+    for (const [dateKey, c] of Object.entries(proposal.dayConstraints)) {
+      const parts: string[] = [];
+      if (c.onlyPaired) parts.push("セットのみ");
+      if (c.allowedSubjects?.length) {
+        parts.push(
+          `${c.allowedSubjects.map((s) => subjectLabelByKey.get(s) ?? s).join("・")}のみ`,
+        );
+      }
+      if (c.excludedSubjects?.length) {
+        parts.push(
+          `${c.excludedSubjects.map((s) => subjectLabelByKey.get(s) ?? s).join("・")}除外`,
+        );
+      }
+      if (c.fillRemaining === false) parts.push("余白残す");
+      if (parts.length > 0) {
+        paramTags.push(`${formatShortDate(dateKey)}: ${parts.join("・")}`);
+      }
+    }
+  }
+  if (proposal.clearDayConstraints?.length) {
+    for (const dateKey of proposal.clearDayConstraints) {
+      paramTags.push(`${formatShortDate(dateKey)}: 制約解除`);
     }
   }
 
@@ -204,8 +336,82 @@ export function PlanPreviewDiff({
         </div>
       )}
 
+      {/* 上部サマリー＋フィルタバー */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {hasAnyDiff ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveFilter("all")}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                activeFilter === "all"
+                  ? "bg-slate-800 text-white border-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100"
+                  : "bg-white dark:bg-[#121622] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              }`}
+            >
+              すべて {movedCount + updatedCount + addedCount + removedCount}件
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleFilter("moved")}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                activeFilter === "moved"
+                  ? "bg-indigo-600 text-white border-indigo-600"
+                  : "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30 hover:bg-indigo-500/20"
+              }`}
+            >
+              移動 {movedCount}件
+            </button>
+            {updatedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => toggleFilter("updated")}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                  activeFilter === "updated"
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+                }`}
+              >
+                変更 {updatedCount}件
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => toggleFilter("added")}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                activeFilter === "added"
+                  ? "bg-emerald-600 text-white border-emerald-600"
+                  : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20"
+              }`}
+            >
+              追加 {addedCount}件
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleFilter("removed")}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                activeFilter === "removed"
+                  ? "bg-rose-600 text-white border-rose-600"
+                  : "bg-rose-500/10 text-rose-600 dark:text-rose-300 border-rose-500/30 hover:bg-rose-500/20"
+              }`}
+            >
+              削除 {removedCount}件
+            </button>
+            {unchangedCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                変更なし {unchangedCount}件
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+            変更なし
+          </span>
+        )}
+      </div>
+
       <div className="space-y-2.5 text-[11px]">
-        {diffDates.length === 0 ? (
+        {!hasAnyDiff ? (
           <div className="space-y-1">
             <p className="text-slate-400">タスクの追加・削除はありません</p>
             {Boolean(
@@ -218,76 +424,152 @@ export function PlanPreviewDiff({
             )}
           </div>
         ) : (
-          diffDates.map((dateKey) => {
-            const entries = diffEntriesByDate.get(dateKey) ?? [];
-            return (
-              <div
-                key={dateKey}
-                className="rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
-              >
-                <div className="font-black text-slate-600 dark:text-slate-300">
-                  {dateKey}
-                </div>
-                <ul className="space-y-1">
-                  {entries.map((entry, idx) => {
-                    if (entry.kind === "modified") {
-                      return (
-                        <li
-                          key={`mod_${entry.id}_${idx}`}
-                          className="px-2 py-1.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 space-y-0.5"
-                        >
-                          <div className="flex items-center gap-1.5 font-bold">
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-indigo-600 text-white">
+          <>
+            {visibleDiffDates.map((dateKey) => {
+              const allEntries = diffEntriesByDate.get(dateKey) ?? [];
+              const entries =
+                activeFilter === "all"
+                  ? allEntries
+                  : allEntries.filter((e) => e.kind === activeFilter);
+              const beforeMin = beforeMinutesByDate.get(dateKey) ?? 0;
+              const afterMin = afterMinutesByDate.get(dateKey) ?? 0;
+              const diffMin = afterMin - beforeMin;
+              const diffHoursText =
+                diffMin === 0
+                  ? "±0.0h"
+                  : `${diffMin > 0 ? "+" : ""}${(diffMin / 60).toFixed(1)}h`;
+              const diffColorClass =
+                diffMin > 0
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : diffMin < 0
+                    ? "text-sky-600 dark:text-sky-400"
+                    : "text-slate-400";
+
+              return (
+                <div
+                  key={dateKey}
+                  className="rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-slate-700 dark:text-slate-200">
+                      {dateKey}
+                    </span>
+                    <span className="text-[10px] font-bold tabular-nums text-slate-500 dark:text-slate-400">
+                      {formatHours(beforeMin)} → {formatHours(afterMin)}{" "}
+                      <span className={diffColorClass}>({diffHoursText})</span>
+                    </span>
+                  </div>
+                  <ul className="space-y-1">
+                    {entries.map((entry, idx) => {
+                      if (entry.kind === "moved") {
+                        const minutesChanged =
+                          entry.before.estimatedMinutes !==
+                          entry.after.estimatedMinutes;
+                        return (
+                          <li
+                            key={`mov_${entry.id}_${idx}`}
+                            className="px-2 py-1.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 flex flex-wrap items-center justify-between gap-1.5"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0 font-bold">
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-indigo-600 text-white shrink-0">
+                                移動
+                              </span>
+                              <span className="truncate">
+                                {entry.after.title}
+                              </span>
+                              <span className="text-[10px] font-medium opacity-80 shrink-0 tabular-nums">
+                                {minutesChanged
+                                  ? `${entry.before.estimatedMinutes}→${entry.after.estimatedMinutes}分`
+                                  : `${entry.after.estimatedMinutes}分`}
+                              </span>
+                            </div>
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 text-[10px] font-bold shrink-0 tabular-nums">
+                              {formatShortDate(entry.before.date)} →{" "}
+                              {formatShortDate(entry.after.date)}
+                            </span>
+                          </li>
+                        );
+                      }
+                      if (entry.kind === "updated") {
+                        const minutesChanged =
+                          entry.before.estimatedMinutes !==
+                          entry.after.estimatedMinutes;
+                        return (
+                          <li
+                            key={`upd_${entry.id}_${idx}`}
+                            className="px-2 py-1.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-300 flex flex-wrap items-center gap-1.5"
+                          >
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-600 text-white shrink-0">
                               変更
                             </span>
-                            <span>
-                              {entry.after.title}（
-                              {entry.after.estimatedMinutes}
-                              分）
+                            <span className="font-bold truncate">
+                              {entry.after.title}
                             </span>
-                          </div>
-                          <div className="text-[10px] opacity-80 line-through">
-                            変更前: {entry.before.date} / {entry.before.title}（
-                            {entry.before.estimatedMinutes}分）
-                          </div>
-                        </li>
-                      );
-                    }
-                    if (entry.kind === "removed") {
+                            <span className="text-[10px] font-medium opacity-80 shrink-0 tabular-nums">
+                              {minutesChanged
+                                ? `${entry.before.estimatedMinutes}→${entry.after.estimatedMinutes}分`
+                                : `${entry.after.estimatedMinutes}分`}
+                            </span>
+                          </li>
+                        );
+                      }
                       return (
                         <li
-                          key={`rem_${entry.id}_${idx}`}
-                          className="px-2 py-1 rounded bg-rose-500/10 text-rose-600 dark:text-rose-300 line-through flex items-center gap-1.5"
+                          key={`add_${entry.id}_${idx}`}
+                          className="px-2 py-1.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5"
                         >
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-600 text-white no-underline inline-block">
-                            削除
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-600 text-white shrink-0">
+                            新規
                           </span>
-                          <span>
-                            - {entry.task.title}（{entry.task.estimatedMinutes}
-                            分）
+                          <span className="font-bold truncate">
+                            {entry.task.title}
+                          </span>
+                          <span className="text-[10px] font-medium opacity-80 shrink-0 tabular-nums">
+                            {entry.task.estimatedMinutes}分
                           </span>
                         </li>
                       );
-                    }
-                    return (
-                      <li
-                        key={`add_${entry.id}_${idx}`}
-                        className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5"
-                      >
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-600 text-white">
-                          追加
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+
+            {showRemovedSection && (
+              <div className="rounded-lg bg-rose-500/5 border border-rose-500/25 p-2 space-y-1.5">
+                <div className="font-black text-rose-600 dark:text-rose-400">
+                  削除されるタスク（{removedCount}件）
+                </div>
+                <ul className="space-y-1">
+                  {completelyRemovedTasks.map((task) => (
+                    <li
+                      key={`rem_${task.id}`}
+                      className="px-2 py-1.5 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 flex items-center justify-between gap-1.5"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-600 text-white shrink-0">
+                          削除
                         </span>
-                        <span>
-                          + {entry.task.title}（{entry.task.estimatedMinutes}
-                          分）
+                        <span className="truncate font-bold">{task.title}</span>
+                        <span className="text-[10px] font-medium opacity-80 shrink-0 tabular-nums">
+                          {task.estimatedMinutes}分
                         </span>
-                      </li>
-                    );
-                  })}
+                      </div>
+                      <span className="text-[10px] font-bold opacity-80 shrink-0 tabular-nums">
+                        {formatShortDate(task.date)}
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               </div>
-            );
-          })
+            )}
+
+            {visibleDiffDates.length === 0 && !showRemovedSection && (
+              <p className="text-slate-400">
+                選択中の条件に該当するタスクはありません
+              </p>
+            )}
+          </>
         )}
 
         {overrideEntries.length > 0 && (

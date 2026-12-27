@@ -113,6 +113,7 @@ export function AiConsultView() {
     plannerOverrides,
     replaceTasks,
     applyAiProposal,
+    removeDayConstraint,
     undoLastAiProposal,
     addEvent,
     addHomework,
@@ -270,6 +271,7 @@ export function AiConsultView() {
                 ignoreBuffer: prevProposal.ignoreBuffer,
                 priorityBoosts: prevProposal.priorityBoosts,
                 pairRatioOverrides: prevProposal.pairRatioOverrides,
+                dayConstraints: prevProposal.dayConstraints,
                 startDateKey: prevProposal.startDateKey,
               },
               { materialIds: validMaterialIds, homeworkIds: validHomeworkIds },
@@ -282,6 +284,8 @@ export function AiConsultView() {
           ignoreBuffer: res.ignoreBuffer,
           priorityBoosts: res.priorityBoosts,
           pairRatioOverrides: res.pairRatioOverrides,
+          dayConstraints: res.dayConstraints,
+          clearDayConstraints: res.clearDayConstraints,
           startDateKey: res.startDateKey,
         },
         { materialIds: validMaterialIds, homeworkIds: validHomeworkIds },
@@ -400,6 +404,8 @@ ${itemsSummary}`;
       ignoreBuffer: proposal.ignoreBuffer,
       priorityBoosts: proposal.priorityBoosts,
       pairRatioOverrides: proposal.pairRatioOverrides,
+      dayConstraints: proposal.dayConstraints,
+      clearDayConstraints: proposal.clearDayConstraints,
       startDateKey: proposal.startDateKey || startDateKey || undefined,
     });
     if (
@@ -678,6 +684,48 @@ ${itemsSummary}`;
       </div>
       {tab === "reroute" ? (
         <>
+          {plannerOverrides.dayConstraints &&
+            Object.entries(plannerOverrides.dayConstraints).some(
+              ([d]) => d >= todayKey,
+            ) && (
+              <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25">
+                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  日別制約:
+                </span>
+                {Object.entries(plannerOverrides.dayConstraints)
+                  .filter(([d]) => d >= todayKey)
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([dateKey, c]) => {
+                    const labels: string[] = [];
+                    if (c.onlyPaired) labels.push("セットのみ");
+                    if (c.allowedSubjects?.length) {
+                      labels.push(
+                        `${c.allowedSubjects.map((s) => subjectOptions.find((o) => o.value === s)?.label ?? s).join("・")}のみ`,
+                      );
+                    }
+                    if (c.excludedSubjects?.length) {
+                      labels.push(
+                        `${c.excludedSubjects.map((s) => subjectOptions.find((o) => o.value === s)?.label ?? s).join("・")}除外`,
+                      );
+                    }
+                    if (c.fillRemaining === false) labels.push("余白残す");
+                    return (
+                      <button
+                        key={dateKey}
+                        type="button"
+                        onClick={() => removeDayConstraint(dateKey)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-200 hover:bg-amber-500/30 cursor-pointer"
+                        title="クリックしてこの日の制約を解除"
+                      >
+                        <span>
+                          {dateKey.slice(5).replace("-", "/")} {labels.join("・")}
+                        </span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
           {notice && (
             <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold flex items-center justify-between gap-2 flex-wrap">
               <span>{notice}</span>

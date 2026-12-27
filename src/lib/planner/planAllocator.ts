@@ -16,6 +16,7 @@ import {
   type AllocatedTask,
   type AllocateScheduleOutput,
   type DayCapacitySlot,
+  type DayConstraint,
   type PlanChunk,
   type PlanDiagnostic,
   type PlannerInputItem,
@@ -32,7 +33,51 @@ export interface AllocateScheduleInput {
   ignoreBuffer?: boolean; // true の場合はバッファ枠を天引きせず 0 として詰める
   priorityBoosts?: PlanPriorityBoosts; // 指定された教科・教材・宿題・セット課題を最優先配置する
   pairRatioOverrides?: Record<string, 1 | 2 | 3>; // セット課題（linkedHomeworkId）ごとの比率上書き
+  dayConstraints?: Record<string, DayConstraint>; // 特定日の汎用制約（過去日は呼び出し元で除外）
   completedItemIds?: string[]; // すでに完了している前提アイテムID
+}
+
+/**
+ * 教科グループを展開する（japanese は kobun / kanbun も同一扱い）
+ */
+function expandConstraintSubjects(subjects: string[]): Set<string> {
+  const expanded = new Set(subjects);
+  if (expanded.has("japanese")) {
+    expanded.add("kobun");
+    expanded.add("kanbun");
+  }
+  return expanded;
+}
+
+/**
+ * 単一チャンクが指定日の DayConstraint にマッチするかを判定する共通ヘルパー
+ */
+export function matchesDayConstraint(
+  chunk: Pick<PlanChunk, "subject" | "category" | "hasPairLink" | "linkedHomeworkId" | "homeworkId" | "itemId">,
+  constraint: DayConstraint | undefined,
+  hwIdsWithPairedLink?: Set<string>,
+): boolean {
+  if (!constraint) return true;
+  if (constraint.onlyPaired) {
+    const isPaired =
+      Boolean(chunk.hasPairLink) ||
+      Boolean(chunk.linkedHomeworkId) ||
+      (chunk.category === "homework" &&
+        hwIdsWithPairedLink !== undefined &&
+        ((chunk.homeworkId !== undefined &&
+          hwIdsWithPairedLink.has(chunk.homeworkId)) ||
+          hwIdsWithPairedLink.has(chunk.itemId)));
+    if (!isPaired) return false;
+  }
+  if (constraint.allowedSubjects && constraint.allowedSubjects.length > 0) {
+    const allowed = expandConstraintSubjects(constraint.allowedSubjects);
+    if (!allowed.has(chunk.subject)) return false;
+  }
+  if (constraint.excludedSubjects && constraint.excludedSubjects.length > 0) {
+    const excluded = expandConstraintSubjects(constraint.excludedSubjects);
+    if (excluded.has(chunk.subject)) return false;
+  }
+  return true;
 }
 
 /** 締切内に収めるために許容する1日あたりの最大オーバー時間（分） */
@@ -57,6 +102,7 @@ export function allocateSchedule(
     ignoreBuffer = false,
     priorityBoosts,
     pairRatioOverrides,
+    dayConstraints,
     completedItemIds = [],
   } = input;
 
@@ -107,6 +153,52 @@ export function allocateSchedule(
       deadlineByItemId.set(item.id, item.deadlineDate);
     }
   }
+
+  // データ上でセット紐づき（linkedHomeworkId）を持つ宿題ID集合（端数・余りチャンクも onlyPaired 対象に含める）
+  const hwIdsWithPairedLink = new Set<string>();
+  for (const item of items) {
+    if (item.category === "paired_input" && item.linkedHomeworkId) {
+      hwIdsWithPairedLink.add(item.linkedHomeworkId);
+    }
+  }
+
+  // 有効な dayConstraints（対象期間内の日付のみ）
+  const activeDayConstraints = new Map<string, DayConstraint>();
+  if (dayConstraints) {
+    const firstDate = sortedDates[0];
+    for (const [d, c] of Object.entries(dayConstraints)) {
+      if (firstDate && d < firstDate) continue; // 過去日は自動無視
+      if (
+        c &&
+        (c.onlyPaired ||
+          (c.allowedSubjects && c.allowedSubjects.length > 0) ||
+          (c.excludedSubjects && c.excludedSubjects.length > 0))
+      ) {
+        activeDayConstraints.set(d, c);
+      }
+    }
+  }
+
+  // 対象タスク優先配置後に空き枠を通常タスクで埋めるフェーズかどうか
+  let isDayConstraintFillPass = false;
+
+  const isChunkAllowedByDayConstraint = (
+    chunk: PlanChunk,
+    date: string,
+  ): boolean => {
+    if (chunk.effectiveTier === CATEGORY_TIER.fixed) return true;
+    const constraint = activeDayConstraints.get(date);
+    if (!constraint) return true;
+    if (isDayConstraintFillPass && constraint.fillRemaining !== false) {
+      return true;
+    }
+    return matchesDayConstraint(chunk, constraint, hwIdsWithPairedLink);
+  };
+
+  const isGroupAllowedByDayConstraint = (
+    chunks: PlanChunk[],
+    date: string,
+  ): boolean => chunks.every((c) => isChunkAllowedByDayConstraint(c, date));
 
   // paired_input の itemId -> 紐づく homeworkId (または itemId)
   const linkedHomeworkByItemId = new Map<string, string>();
@@ -658,6 +750,13 @@ export function allocateSchedule(
       }
       if (
         chunk &&
+        !isChunkAllowedByDayConstraint(chunk, targetSlot.date)
+      ) {
+        valid = false;
+        break;
+      }
+      if (
+        chunk &&
         !targetSlot.isRelaxedPairing &&
         !isPrerequisiteSatisfied(chunk, targetSlot.date)
       ) {
@@ -722,6 +821,16 @@ export function allocateSchedule(
           : undefined;
         if (earlierDeadline && dateEarly > earlierDeadline) continue;
         if (laterDeadline && dateLate > laterDeadline) continue;
+        if (
+          chunkEarlier &&
+          !isChunkAllowedByDayConstraint(chunkEarlier, dateEarly)
+        )
+          continue;
+        if (
+          chunkLater &&
+          !isChunkAllowedByDayConstraint(chunkLater, dateLate)
+        )
+          continue;
         if (
           chunkEarlier &&
           !earlierUnitTask.isRelaxedPairing &&
@@ -790,6 +899,7 @@ export function allocateSchedule(
     for (const date of candidateDates) {
       const slot = capacityMap[date];
       if (!slot || slot.rawMaxMinutes <= 0) continue;
+      if (!isChunkAllowedByDayConstraint(chunk, date)) continue;
       const requiredMinutes = getRequiredMinutesForSequenceOnDate(chunk, date);
       if (overflow > 0) {
         if (
@@ -850,6 +960,9 @@ export function allocateSchedule(
     for (const date of candidateDates) {
       const slot = capacityMap[date];
       if (!slot || slot.rawMaxMinutes <= 0) continue;
+      if (!isGroupAllowedByDayConstraint([...pairedChunks, hwChunk], date)) {
+        continue;
+      }
       let combinedMinutes = getRequiredMinutesForSequenceOnDate(hwChunk, date);
       for (const p of pairedChunks) {
         combinedMinutes += getRequiredMinutesForSequenceOnDate(p, date);
@@ -925,6 +1038,97 @@ export function allocateSchedule(
   const deferredForRetry: PlanChunk[] = [];
   // 先行チャンクが第1パスで配置失敗したシーケンスグループ（後続チャンクの先回り配置を防ぐ）
   const deferredSeqGroups = new Set<string>();
+
+  // 第0.5パス：dayConstraints がある日付に対象タスク（ペア単位）を優先配置する
+  // 入りきらない場合は仕様 2B としてキャパ超過を許容して押し込む
+  if (activeDayConstraints.size > 0) {
+    const constrainedDates = [...activeDayConstraints.keys()].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    for (const targetDate of constrainedDates) {
+      const slot = capacityMap[targetDate];
+      if (!slot || slot.rawMaxMinutes <= 0) continue;
+      const constraint = activeDayConstraints.get(targetDate)!;
+      const allowOverCapacity = true;
+
+      for (const chunk of sortedChunks) {
+        if (placedChunkIds.has(chunk.chunkId)) continue;
+        if (chunk.effectiveTier === CATEGORY_TIER.fixed) continue;
+        if (isFrontloadPairedInput(chunk)) continue;
+        if (chunk.deadlineDate && targetDate > chunk.deadlineDate) continue;
+        if (!matchesDayConstraint(chunk, constraint, hwIdsWithPairedLink)) {
+          continue;
+        }
+
+        if (isActivePairedInput(chunk)) {
+          const pairBundle = findPairedGroupAndHomework(chunk);
+          if (pairBundle) {
+            const { pairedChunks, hwChunk: linkedHw } = pairBundle;
+            const pairDeadline = getEarliestDeadline([
+              ...pairedChunks,
+              linkedHw,
+            ]);
+            if (pairDeadline && targetDate > pairDeadline) continue;
+            if (
+              !isGroupAllowedByDayConstraint(
+                [...pairedChunks, linkedHw],
+                targetDate,
+              )
+            ) {
+              continue;
+            }
+            const groupMinutes =
+              pairedChunks.reduce((sum, p) => sum + p.estimatedMinutes, 0) +
+              linkedHw.estimatedMinutes;
+            const overMinutes =
+              slot.assignedMinutes + groupMinutes - slot.usableMinutes;
+            if (allowOverCapacity || overMinutes <= 0) {
+              for (const p of pairedChunks) {
+                placeChunk(p, targetDate, false);
+                pairedLockedChunkIds.add(p.chunkId);
+              }
+              placeChunk(linkedHw, targetDate, false);
+              pairedLockedChunkIds.add(linkedHw.chunkId);
+              if (overMinutes > 0) {
+                diagnostics.push({
+                  code: "CAPACITY_EXCEEDED",
+                  message: `日別制約の優先配置のため、${targetDate} に通常容量を ${overMinutes}分 超えてペア配置しました（${pairedChunks.map((p) => p.title).join("・")} / ${linkedHw.title}）。`,
+                  date: targetDate,
+                  itemId: chunk.itemId,
+                  materialId: chunk.materialId,
+                });
+              }
+            }
+            continue;
+          }
+        }
+
+        if (
+          chunk.category === "homework" &&
+          hasUnplacedLinkedPairedInput(chunk)
+        ) {
+          continue;
+        }
+
+        const overMinutes =
+          slot.assignedMinutes + chunk.estimatedMinutes - slot.usableMinutes;
+        if (allowOverCapacity || overMinutes <= 0) {
+          placeChunk(chunk, targetDate, false);
+          if (overMinutes > 0) {
+            diagnostics.push({
+              code: "CAPACITY_EXCEEDED",
+              message: `日別制約の優先配置のため、${targetDate} に通常容量を ${overMinutes}分 超えて配置しました（${chunk.title}）。`,
+              date: targetDate,
+              itemId: chunk.itemId,
+              materialId: chunk.materialId,
+            });
+          }
+        }
+      }
+    }
+    // 対象タスク配置後、fillRemaining !== false の日は空き枠に通常タスクを配置できるよう開放する
+    isDayConstraintFillPass = true;
+  }
 
   // 第1パス：Canonical Comparator 順＆均等化優先で配置（宿題は締切2日前までを目標）
   for (const chunk of sortedChunks) {
@@ -1518,6 +1722,7 @@ export function allocateSchedule(
         if (toDate === fromDate) continue;
         if (deadline && toDate > deadline) continue;
         if (toDate < minSeqDate || toDate > maxSeqDate) continue;
+        if (!isChunkAllowedByDayConstraint(chunk, toDate)) continue;
 
         const targetSlot = capacityMap[toDate];
         if (

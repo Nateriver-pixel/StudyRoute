@@ -516,6 +516,13 @@ export function generateStudyPlanWithEngine(
     ignoreBuffer: plannerOverrides?.ignoreBuffer,
     priorityBoosts: plannerOverrides?.priorityBoosts,
     pairRatioOverrides: plannerOverrides?.pairRatioOverrides,
+    dayConstraints: plannerOverrides?.dayConstraints
+      ? Object.fromEntries(
+          Object.entries(plannerOverrides.dayConstraints).filter(
+            ([date]) => date >= effectiveStartKey,
+          ),
+        )
+      : undefined,
   });
 
   // --- 5. 出力型の変換 ---

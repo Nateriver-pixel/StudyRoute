@@ -11,6 +11,7 @@ import {
   StudyLogSchema,
   StudyTaskSchema,
   type DayCapacity,
+  type DayConstraint,
   type Homework,
   type Material,
   type MaterialSection,
@@ -190,6 +191,13 @@ export function mergePlannerOverrides(
     next.pairRatioOverrides = mergedRatios;
   }
 
+  if (patch.dayConstraints) {
+    next.dayConstraints = {
+      ...(next.dayConstraints ?? {}),
+      ...patch.dayConstraints,
+    };
+  }
+
   if (
     patch.startDateKey &&
     /^\d{4}-\d{2}-\d{2}$/.test(patch.startDateKey)
@@ -269,8 +277,11 @@ export interface StudyStoreState {
     ignoreBuffer?: boolean;
     priorityBoosts?: PriorityBoosts;
     pairRatioOverrides?: Record<string, 1 | 2 | 3>;
+    dayConstraints?: Record<string, DayConstraint>;
+    clearDayConstraints?: string[];
     startDateKey?: string;
   }) => void;
+  removeDayConstraint: (date: string) => void;
   clearPlannerOverrides: () => void;
   undoLastAiProposal: () => void;
 
@@ -625,6 +636,8 @@ export const useStudyStore = create<StudyStoreState>()(
         ignoreBuffer,
         priorityBoosts,
         pairRatioOverrides,
+        dayConstraints,
+        clearDayConstraints,
         startDateKey,
       }) =>
         set((s) => {
@@ -645,12 +658,13 @@ export const useStudyStore = create<StudyStoreState>()(
             [profile]: nextActiveCapacity,
           };
 
-          const nextPlannerOverrides = mergePlannerOverrides(
+          const mergedPlannerOverrides = mergePlannerOverrides(
             s.plannerOverrides,
             {
               ignoreBuffer,
               priorityBoosts,
               pairRatioOverrides,
+              dayConstraints,
               startDateKey,
             },
             {
@@ -658,6 +672,21 @@ export const useStudyStore = create<StudyStoreState>()(
               homeworkIds: validHomeworkIds,
             },
           );
+          const nextDayConstraints: Record<string, DayConstraint> = {};
+          const clearSet = new Set(clearDayConstraints ?? []);
+          for (const [d, c] of Object.entries(
+            mergedPlannerOverrides.dayConstraints ?? {},
+          )) {
+            if (d < todayKey || clearSet.has(d)) continue;
+            nextDayConstraints[d] = c;
+          }
+          const nextPlannerOverrides: PlannerOverrides = {
+            ...mergedPlannerOverrides,
+            dayConstraints:
+              Object.keys(nextDayConstraints).length > 0
+                ? nextDayConstraints
+                : undefined,
+          };
 
           // pairRatioOverrides が指定された場合、教材単元自体の pairRatio 設定も同期しておく
           const validPairOverrides = nextPlannerOverrides.pairRatioOverrides;
@@ -720,6 +749,22 @@ export const useStudyStore = create<StudyStoreState>()(
             plannerOverrides: nextPlannerOverrides,
             tasks: combinedTasks,
             capacityProfiles: nextCapacityProfiles,
+          };
+        }),
+      removeDayConstraint: (date) =>
+        set((s) => {
+          const prev = s.plannerOverrides.dayConstraints;
+          if (!prev || !(date in prev)) return s;
+          const nextDayConstraints = { ...prev };
+          delete nextDayConstraints[date];
+          return {
+            plannerOverrides: {
+              ...s.plannerOverrides,
+              dayConstraints:
+                Object.keys(nextDayConstraints).length > 0
+                  ? nextDayConstraints
+                  : undefined,
+            },
           };
         }),
       clearPlannerOverrides: () => set({ plannerOverrides: {} }),
