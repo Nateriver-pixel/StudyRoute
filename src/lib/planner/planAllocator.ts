@@ -19,6 +19,7 @@ import {
   type PlanChunk,
   type PlanDiagnostic,
   type PlannerInputItem,
+  type PlanPriorityBoosts,
   type UnscheduledChunk,
 } from "./types";
 
@@ -28,6 +29,9 @@ export interface AllocateScheduleInput {
   getRawMaxMinutes: (date: string) => number;
   fixedMinutesByDate?: Record<string, number>;
   bufferRatio?: number;
+  ignoreBuffer?: boolean; // true の場合はバッファ枠を天引きせず 0 として詰める
+  priorityBoosts?: PlanPriorityBoosts; // 指定された教科・教材・宿題・セット課題を最優先配置する
+  pairRatioOverrides?: Record<string, 1 | 2 | 3>; // セット課題（linkedHomeworkId）ごとの比率上書き
   completedItemIds?: string[]; // すでに完了している前提アイテムID
 }
 
@@ -50,9 +54,13 @@ export function allocateSchedule(
     getRawMaxMinutes,
     fixedMinutesByDate = {},
     bufferRatio = PLANNER_DEFAULTS.bufferRatio,
+    ignoreBuffer = false,
+    priorityBoosts,
+    pairRatioOverrides,
     completedItemIds = [],
   } = input;
 
+  const effectiveBufferRatio = ignoreBuffer ? 0 : bufferRatio;
   const sortedDates = [...dates].sort((a, b) => a.localeCompare(b));
   const rawChunks = buildPlanChunks(items);
 
@@ -60,7 +68,7 @@ export function allocateSchedule(
     dates: sortedDates,
     getRawMaxMinutes,
     fixedMinutesByDate,
-    bufferRatio,
+    bufferRatio: effectiveBufferRatio,
   });
 
   const tasks: AllocatedTask[] = [];
@@ -118,10 +126,15 @@ export function allocateSchedule(
           : "pair_ratio";
       linkModeByItemId.set(item.id, mode);
       if (mode === "pair_ratio") {
+        const overrideRatio = pairRatioOverrides?.[item.linkedHomeworkId];
         const ratio: 1 | 2 | 3 =
-          item.pairRatio === 2 || item.pairRatio === 3 ? item.pairRatio : 1;
+          overrideRatio === 1 || overrideRatio === 2 || overrideRatio === 3
+            ? overrideRatio
+            : item.pairRatio === 2 || item.pairRatio === 3
+              ? item.pairRatio
+              : 1;
         const prevRatio = pairRatioByHwId.get(item.linkedHomeworkId) ?? 1;
-        if (ratio > prevRatio) {
+        if (overrideRatio !== undefined || ratio > prevRatio) {
           pairRatioByHwId.set(item.linkedHomeworkId, ratio);
         }
       }
@@ -221,6 +234,8 @@ export function allocateSchedule(
     }
     for (let i = cursor; i < list.length; i++) {
       unpairedChunkIds.add(list[i].chunkId);
+      // ペア枠から溢れて単体扱いになる超過チャンクは単体タスクと同列に戻す
+      list[i].hasPairLink = false;
     }
   }
 
@@ -228,6 +243,49 @@ export function allocateSchedule(
     chunk.category === "paired_input" &&
     !isFrontloadPairedInput(chunk) &&
     !unpairedChunkIds.has(chunk.chunkId);
+
+  // priorityBoosts が指定されている場合、該当するチャンク（および紐づくペア相方）に isPriorityBoosted を付与する
+  if (priorityBoosts) {
+    const boostSubjects = new Set(priorityBoosts.subjects ?? []);
+    const boostMaterialIds = new Set(priorityBoosts.materialIds ?? []);
+    const boostHomeworkIds = new Set(priorityBoosts.homeworkIds ?? []);
+    const boostPaired = Boolean(priorityBoosts.prioritizePairedTasks);
+
+    const boostedHwKeys = new Set<string>(boostHomeworkIds);
+    for (const c of rawChunks) {
+      const hitDirect =
+        boostSubjects.has(c.subject) ||
+        boostMaterialIds.has(c.materialId) ||
+        (c.homeworkId !== undefined && boostHomeworkIds.has(c.homeworkId)) ||
+        boostHomeworkIds.has(c.itemId) ||
+        (boostPaired && Boolean(c.hasPairLink));
+      if (hitDirect) {
+        c.isPriorityBoosted = true;
+        if (c.category === "homework") {
+          boostedHwKeys.add(c.itemId);
+          if (c.homeworkId) boostedHwKeys.add(c.homeworkId);
+        } else if (c.linkedHomeworkId && c.hasPairLink) {
+          boostedHwKeys.add(c.linkedHomeworkId);
+        }
+      }
+    }
+    // ペアの片方がブーストされた場合、もう片方（ペア対象のチャンクのみ）も連動してブーストする
+    if (boostedHwKeys.size > 0) {
+      for (const c of rawChunks) {
+        if (!c.hasPairLink) continue;
+        if (
+          (c.category === "homework" &&
+            (boostedHwKeys.has(c.itemId) ||
+              (c.homeworkId !== undefined &&
+                boostedHwKeys.has(c.homeworkId)))) ||
+          (c.linkedHomeworkId !== undefined &&
+            boostedHwKeys.has(c.linkedHomeworkId))
+        ) {
+          c.isPriorityBoosted = true;
+        }
+      }
+    }
+  }
 
   const sortedChunks = sortPlanChunks(rawChunks);
 
@@ -889,7 +947,14 @@ export function allocateSchedule(
         const { pairedChunks, hwChunk: linkedHw } = pairBundle;
         const pairDeadline = getEarliestDeadline([...pairedChunks, linkedHw]);
         const earlyDates = getEarlyWindowDates(pairDeadline, true);
-        const orderedDates = sortDatesBalanced(earlyDates, chunk.materialId);
+        const preferEarlierPair =
+          Boolean(chunk.isPriorityBoosted) ||
+          Boolean(linkedHw.isPriorityBoosted);
+        const orderedDates = sortDatesBalanced(
+          earlyDates,
+          chunk.materialId,
+          preferEarlierPair,
+        );
 
         const pairDate = findBestPairGroupDate(
           pairedChunks,
@@ -924,12 +989,15 @@ export function allocateSchedule(
 
     if (chunk.category === "homework" && hasUnplacedLinkedPairedInput(chunk)) {
       deferredForRetry.push(chunk);
+      if (seqKey) deferredSeqGroups.add(seqKey);
       continue;
     }
 
     const earlyDates = getCandidateDatesForChunk(chunk, true);
     const preferEarlier =
-      chunk.understanding === "ng" || chunk.understanding === "shaky";
+      Boolean(chunk.isPriorityBoosted) ||
+      chunk.understanding === "ng" ||
+      chunk.understanding === "shaky";
     const orderedDates = sortDatesBalanced(
       earlyDates,
       chunk.materialId,
@@ -961,6 +1029,9 @@ export function allocateSchedule(
       const pairBundle = findPairedGroupAndHomework(chunk);
       if (pairBundle) {
         const { pairedChunks, hwChunk: linkedHw } = pairBundle;
+        const preferEarlierPair =
+          Boolean(chunk.isPriorityBoosted) ||
+          Boolean(linkedHw.isPriorityBoosted);
         const findPairDateNormal = (
           candidatePaired: PlanChunk[],
         ): string | null => {
@@ -968,10 +1039,12 @@ export function allocateSchedule(
           const earlyDates = sortDatesBalanced(
             getEarlyWindowDates(deadline, true),
             chunk.materialId,
+            preferEarlierPair,
           );
           const fullDates = sortDatesBalanced(
             deadline ? sortedDates.filter((d) => d <= deadline) : sortedDates,
             chunk.materialId,
+            preferEarlierPair,
           );
           return (
             findBestPairGroupDate(candidatePaired, linkedHw, earlyDates, {
@@ -1086,7 +1159,9 @@ export function allocateSchedule(
     }
 
     const preferEarlier =
-      chunk.understanding === "ng" || chunk.understanding === "shaky";
+      Boolean(chunk.isPriorityBoosted) ||
+      chunk.understanding === "ng" ||
+      chunk.understanding === "shaky";
     const earlyDates = sortDatesBalanced(
       getCandidateDatesForChunk(chunk, true),
       chunk.materialId,

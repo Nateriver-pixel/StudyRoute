@@ -13,6 +13,7 @@ export {
   type TaskRating,
   type TaskFeedback,
   type PlannerInputItem,
+  type PlanPriorityBoosts,
   type PlanChunk,
   type DayCapacitySlot,
   type AllocatedTask,

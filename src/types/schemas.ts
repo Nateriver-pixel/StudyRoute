@@ -217,10 +217,33 @@ export const StudyTaskSchema = z.object({
   prerequisiteItemId: z.string().optional(),
   linkedHomeworkId: z.string().optional(),
   isPairedLocked: z.boolean().optional(),
+  isLockedDate: z.boolean().optional(),
+  orderInDay: z.number().int().min(0).optional(),
   understanding: UnderstandingSchema.optional(),
   feedback: TaskFeedbackSchema.optional(),
 });
 export type StudyTask = z.infer<typeof StudyTaskSchema>;
+
+export const PriorityBoostsSchema = z.object({
+  subjects: z.array(SubjectSchema).default([]),
+  materialIds: z.array(z.string()).default([]),
+  homeworkIds: z.array(z.string()).default([]),
+  prioritizePairedTasks: z.boolean().optional(),
+});
+export type PriorityBoosts = z.infer<typeof PriorityBoostsSchema>;
+
+export const PlannerOverridesSchema = z.object({
+  ignoreBuffer: z.boolean().optional(),
+  priorityBoosts: PriorityBoostsSchema.optional(),
+  pairRatioOverrides: z
+    .record(z.string(), z.union([z.literal(1), z.literal(2), z.literal(3)]))
+    .optional(),
+  startDateKey: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+export type PlannerOverrides = z.infer<typeof PlannerOverridesSchema>;
 
 export const DayCapacitySchema = z.object({
   profileName: z.enum(["regular", "vacation"]),

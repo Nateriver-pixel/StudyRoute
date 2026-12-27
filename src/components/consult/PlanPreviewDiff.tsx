@@ -1,14 +1,19 @@
 import type { AiConsultResult } from "../../services/gemini";
-import type { StudyTask } from "../../types/schemas";
+import type { Homework, Material, StudyTask } from "../../types/schemas";
 import type { SubjectOption } from "./ConsultFilterBar";
 
 export interface ProposalWithMeta extends AiConsultResult {
+  tasksToAdd: StudyTask[];
+  taskIdsToRemove: string[];
+  warnings?: string[];
   excludedScopeCount?: number;
 }
 
 export interface PlanPreviewDiffProps {
   proposal: ProposalWithMeta;
   tasks: StudyTask[];
+  materials?: Material[];
+  homeworks?: Homework[];
   loading: boolean;
   filterStartDate: string;
   filterEndDate: string;
@@ -27,9 +32,16 @@ type DiffEntry =
   | { kind: "removed"; id: string; task: StudyTask }
   | { kind: "added"; id: string; task: StudyTask };
 
+function extractChunkStableKey(taskId: string): string {
+  const match = taskId.match(/^plan_\d{4}-\d{2}-\d{2}_(.+)$/);
+  return match ? match[1] : taskId;
+}
+
 export function PlanPreviewDiff({
   proposal,
   tasks,
+  materials = [],
+  homeworks = [],
   loading,
   filterStartDate,
   filterEndDate,
@@ -42,12 +54,15 @@ export function PlanPreviewDiff({
   onReset,
   onApply,
 }: PlanPreviewDiffProps) {
-  // taskId（id）ベースで厳密に差分判定（変更 / 削除 / 追加）
+  // チャンク安定キー（plan_YYYY-MM-DD_<chunkKey>）＋ IDベースで変更（日程移動・時間変更）/ 削除 / 追加を判定
   const removedTasks = tasks.filter((t) =>
     proposal.taskIdsToRemove.includes(t.id),
   );
   const removedById = new Map(removedTasks.map((t) => [t.id, t]));
-  const addedById = new Map(proposal.tasksToAdd.map((t) => [t.id, t]));
+  const removedByChunkKey = new Map(
+    removedTasks.map((t) => [extractChunkStableKey(t.id), t]),
+  );
+  const matchedRemovedIds = new Set<string>();
 
   const diffEntriesByDate = new Map<string, DiffEntry[]>();
   const pushEntry = (date: string, entry: DiffEntry) => {
@@ -57,8 +72,27 @@ export function PlanPreviewDiff({
   };
 
   for (const after of proposal.tasksToAdd) {
-    const before = removedById.get(after.id);
+    let before = removedById.get(after.id);
+    if (before && matchedRemovedIds.has(before.id)) {
+      before = undefined;
+    }
+    if (!before) {
+      const candidate = removedByChunkKey.get(extractChunkStableKey(after.id));
+      if (candidate && !matchedRemovedIds.has(candidate.id)) {
+        before = candidate;
+      }
+    }
+
     if (before) {
+      matchedRemovedIds.add(before.id);
+      // 日付・タイトル・時間がすべて同一の未変更タスクは差分表示から省く
+      if (
+        before.date === after.date &&
+        before.title === after.title &&
+        before.estimatedMinutes === after.estimatedMinutes
+      ) {
+        continue;
+      }
       pushEntry(after.date, { kind: "modified", id: after.id, before, after });
     } else {
       pushEntry(after.date, { kind: "added", id: after.id, task: after });
@@ -66,7 +100,7 @@ export function PlanPreviewDiff({
   }
 
   for (const before of removedTasks) {
-    if (!addedById.has(before.id)) {
+    if (!matchedRemovedIds.has(before.id)) {
       pushEntry(before.date, { kind: "removed", id: before.id, task: before });
     }
   }
@@ -75,6 +109,43 @@ export function PlanPreviewDiff({
     a.localeCompare(b),
   );
   const overrideEntries = Object.entries(proposal.capacityOverrides);
+
+  const materialNameById = new Map(materials.map((m) => [m.id, m.name]));
+  const homeworkTitleById = new Map(homeworks.map((h) => [h.id, h.title]));
+  const subjectLabelByKey = new Map(
+    subjectOptions.map((o) => [o.value, o.label]),
+  );
+
+  const paramTags: string[] = [];
+  if (proposal.ignoreBuffer) {
+    paramTags.push("バッファ枠を解除して詰める");
+  }
+  if (proposal.startDateKey) {
+    paramTags.push(`開始日: ${proposal.startDateKey}`);
+  }
+  if (proposal.priorityBoosts) {
+    const { subjects, materialIds, homeworkIds, prioritizePairedTasks } =
+      proposal.priorityBoosts;
+    if (prioritizePairedTasks) {
+      paramTags.push("セット課題を最優先");
+    }
+    for (const sub of subjects ?? []) {
+      paramTags.push(`優先教科: ${subjectLabelByKey.get(sub) ?? sub}`);
+    }
+    for (const mid of materialIds ?? []) {
+      paramTags.push(`優先教材: ${materialNameById.get(mid) ?? mid}`);
+    }
+    for (const hid of homeworkIds ?? []) {
+      paramTags.push(`優先宿題: ${homeworkTitleById.get(hid) ?? hid}`);
+    }
+  }
+  if (proposal.pairRatioOverrides) {
+    for (const [hid, ratio] of Object.entries(proposal.pairRatioOverrides)) {
+      paramTags.push(
+        `セット比率 (${homeworkTitleById.get(hid) ?? hid}): 1:${ratio}`,
+      );
+    }
+  }
 
   return (
     <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-indigo-500/30 p-3 space-y-3">
@@ -105,6 +176,19 @@ export function PlanPreviewDiff({
       <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
         {proposal.summary}
       </p>
+
+      {paramTags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {paramTags.map((tag, idx) => (
+            <span
+              key={idx}
+              className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
 
       {Boolean(
         proposal.excludedScopeCount && proposal.excludedScopeCount > 0,

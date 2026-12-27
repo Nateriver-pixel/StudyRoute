@@ -269,11 +269,16 @@ export function generateStudyPlanWithEngine(
     planMode,
     todayKey,
     startDateKey,
+    plannerOverrides,
     previousTasks,
   } = input;
 
+  const resolvedStartDateKey =
+    startDateKey ?? plannerOverrides?.startDateKey;
   const effectiveStartKey =
-    startDateKey && startDateKey > todayKey ? startDateKey : todayKey;
+    resolvedStartDateKey && resolvedStartDateKey > todayKey
+      ? resolvedStartDateKey
+      : todayKey;
   const isMin = planMode === "minimum";
 
   const activeEvents = events
@@ -489,22 +494,41 @@ export function generateStudyPlanWithEngine(
   );
   const dates = buildDateRange(effectiveStartKey, maxDeadline);
 
+  // --- 3.5. ピン留め（isLockedDate）された未完了タスクの時間を固定枠として差し引く ---
+  const fixedMinutesByDate: Record<string, number> = {};
+  if (input.previousTasks) {
+    for (const prev of input.previousTasks) {
+      if (!prev.isCompleted && prev.isLockedDate === true) {
+        fixedMinutesByDate[prev.date] =
+          (fixedMinutesByDate[prev.date] ?? 0) + prev.estimatedMinutes;
+      }
+    }
+  }
+
   // --- 4. 新エンジン実行 ---
   const output = allocateSchedule({
     items,
     dates,
     getRawMaxMinutes: (date) =>
       getEffectiveDayCapacity(capacity, date, events, breaks, vacationCapacity),
+    fixedMinutesByDate,
     bufferRatio: capacity.bufferRatio ?? PLANNER_DEFAULTS.bufferRatio,
+    ignoreBuffer: plannerOverrides?.ignoreBuffer,
+    priorityBoosts: plannerOverrides?.priorityBoosts,
+    pairRatioOverrides: plannerOverrides?.pairRatioOverrides,
   });
 
   // --- 5. 出力型の変換 ---
   const materialMap = new Map<string, Material>(
     materials.map((m) => [m.id, m]),
   );
+  const itemById = new Map<string, PlannerInputItem>(
+    items.map((it) => [it.id, it]),
+  );
 
   const tasks: StudyTask[] = output.tasks.map((t) => {
     const mat = materialMap.get(t.materialId);
+    const srcItem = itemById.get(t.itemId);
     return {
       id: `plan_${todayKey}_${t.chunkId}`,
       date: t.date,
@@ -518,7 +542,9 @@ export function generateStudyPlanWithEngine(
       isCompleted: false,
       isBufferSlot: false,
       category: t.category,
+      linkedHomeworkId: srcItem?.linkedHomeworkId,
       isPairedLocked: t.isPairedLocked,
+      orderInDay: t.orderInDay,
     };
   });
 

@@ -25,6 +25,7 @@ export type PlanUnderstanding = "perfect" | "ok" | "shaky" | "ng";
 export const SUBJECT_WEIGHT: Record<string, number> = {
   english: 100,
   math: 100,
+  science: 70,
   physics: 70,
   chemistry: 70,
   biology: 50,
@@ -120,6 +121,13 @@ export interface PlannerInputItem {
   understanding?: PlanUnderstanding; // 単元理解度（ng / shaky を優先配置）
 }
 
+export interface PlanPriorityBoosts {
+  subjects?: string[];
+  materialIds?: string[];
+  homeworkIds?: string[];
+  prioritizePairedTasks?: boolean;
+}
+
 /**
  * Chunker で分割された最小割り当て単位（チャンク）
  */
@@ -140,6 +148,9 @@ export interface PlanChunk {
   units: number[];
   estimatedMinutes: number; // 5分単位切り上げ済み（最低5分）
   prerequisiteItemId?: string;
+  linkedHomeworkId?: string;
+  hasPairLink?: boolean;
+  isPriorityBoosted?: boolean;
   chunkIndex: number;
   understanding?: PlanUnderstanding;
 }

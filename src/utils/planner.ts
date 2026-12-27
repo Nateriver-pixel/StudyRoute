@@ -1,8 +1,7 @@
 /**
- * AIの応答や自動生成計画に対する強制ペア配置・単体インプット移動の補正処理
- * - 「富井の古典文法」を含むタスクと「新しい古典文法 演習ノート」を含むタスクを同じ日付に揃える
- * - 「漢文早覚え」を含むタスクと「漢文必携チェックノート」を含むタスクを同じ日付に揃える
- * - 宿題（アウトプット）が無い日にインプットだけ単体で残っている場合は、最も近い宿題のある日へ移動させる
+ * AIの応答に対するデータ駆動（linkedHomeworkId ベース）のペア配置・孤立インプット移動の補正処理
+ * - linkedHomeworkId を持つインプットタスクと、対応する homeworkId を持つ宿題タスクを同じ日付に揃える
+ * - 対応する宿題が無い日にインプットだけ孤立して残っている場合は、最も近い宿題のある日へ移動させる
  */
 function getTaskMaterialKey(t: {
   homeworkId?: string;
@@ -29,69 +28,146 @@ function getTaskMaterialKey(t: {
   }
   return cleaned;
 }
+/**
+ * タスクタイトル内の分数表記（例: "(1/3)", "（2／3）"）を解析するヘルパー
+ */
+function parseFractionChunkInfo(
+  title: string,
+): { baseTitle: string; index: number; total: number } | null {
+  const match = title.match(
+    /^(.*?)\s*[(（]\s*([0-9０-９]+)\s*[/／]\s*([0-9０-９]+)\s*[)）]\s*$/,
+  );
+  if (!match) return null;
+  const toHalfNum = (s: string) =>
+    parseInt(
+      s.replace(/[０-９]/g, (ch) =>
+        String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+      ),
+      10,
+    );
+  const index = toHalfNum(match[2]);
+  const total = toHalfNum(match[3]);
+  if (!Number.isFinite(index) || !Number.isFinite(total) || total <= 1) {
+    return null;
+  }
+  return {
+    baseTitle: match[1].trim(),
+    index,
+    total,
+  };
+}
+
+/**
+ * 日付昇順 → タイトル内の分割番号（1/3, 2/3, 3/3 等）またはページ・例題番号昇順 でソートするための比較関数
+ */
+function compareByDateThenSplitOrder(a: StudyTask, b: StudyTask): number {
+  const dateCmp = a.date.localeCompare(b.date);
+  if (dateCmp !== 0) return dateCmp;
+
+  const fracA = parseFractionChunkInfo(a.title);
+  const fracB = parseFractionChunkInfo(b.title);
+  if (fracA && fracB && fracA.baseTitle === fracB.baseTitle) {
+    if (fracA.index !== fracB.index) return fracA.index - fracB.index;
+  } else if (fracA && !fracB) {
+    return -1;
+  } else if (!fracA && fracB) {
+    return 1;
+  }
+
+  const numA = extractTaskNumberKey(a.title);
+  const numB = extractTaskNumberKey(b.title);
+  if (numA !== numB) return numA - numB;
+
+  return a.title.localeCompare(b.title, "ja");
+}
+
+/**
+ * 同じベースタイトルを持つ分割タスク（(1/3), (2/3), (3/3) 等）の日付スロットが番号昇順になるよう再正規化する
+ */
+function normalizeSplitTaskDateOrder(tasks: StudyTask[]): void {
+  const groups = new Map<
+    string,
+    Array<{ task: StudyTask; index: number }>
+  >();
+
+  for (const task of tasks) {
+    if (task.isCompleted) continue;
+    const frac = parseFractionChunkInfo(task.title);
+    if (!frac) continue;
+    const groupKey = `${task.subject}__${task.homeworkId ?? ""}__${task.sectionId ?? ""}__${frac.baseTitle}`;
+    const list = groups.get(groupKey) ?? [];
+    list.push({ task, index: frac.index });
+    groups.set(groupKey, list);
+  }
+
+  for (const list of groups.values()) {
+    if (list.length <= 1) continue;
+    const sortedDates = list
+      .map((entry) => entry.task.date)
+      .sort((a, b) => a.localeCompare(b));
+    const sortedByIndex = [...list].sort((a, b) => a.index - b.index);
+    for (let i = 0; i < sortedByIndex.length; i++) {
+      sortedByIndex[i].task.date = sortedDates[i];
+    }
+  }
+}
+
 export function applyForcedPairingCorrection(tasks: StudyTask[]): StudyTask[] {
   const cloned = tasks.map((t) => ({ ...t }));
 
-  const alignPairs = (keywordA: string, keywordB: string) => {
-    const tasksA = cloned.filter((t) => t.title.includes(keywordA));
-    const tasksB = cloned.filter((t) => t.title.includes(keywordB));
-    if (tasksA.length === 0 || tasksB.length === 0) return;
-    for (let i = 0; i < Math.min(tasksA.length, tasksB.length); i++) {
-      const a = tasksA[i];
-      const b = tasksB[i];
-      if (a.date !== b.date) {
-        b.date = a.date;
+  // linkedHomeworkId ごとに未完了インプットタスクをグループ化
+  const inputsByHomeworkId = new Map<string, StudyTask[]>();
+  for (const t of cloned) {
+    if (t.isCompleted || !t.linkedHomeworkId || t.homeworkId) continue;
+    const list = inputsByHomeworkId.get(t.linkedHomeworkId) ?? [];
+    list.push(t);
+    inputsByHomeworkId.set(t.linkedHomeworkId, list);
+  }
+
+  for (const [linkedHwId, inputList] of inputsByHomeworkId.entries()) {
+    const sortedInputs = inputList.sort(compareByDateThenSplitOrder);
+    const sortedOutputs = cloned
+      .filter((t) => !t.isCompleted && t.homeworkId === linkedHwId)
+      .sort(compareByDateThenSplitOrder);
+
+    if (sortedInputs.length === 0 || sortedOutputs.length === 0) continue;
+
+    // 1. 先頭から順に日付昇順・分割番号昇順でインプットと宿題を同一日に揃える
+    for (
+      let i = 0;
+      i < Math.min(sortedInputs.length, sortedOutputs.length);
+      i++
+    ) {
+      const inTask = sortedInputs[i];
+      const outTask = sortedOutputs[i];
+      if (inTask.date !== outTask.date) {
+        outTask.date = inTask.date;
       }
     }
-  };
 
-  alignPairs("富井の古典文法", "新しい古典文法");
-  alignPairs("漢文早覚え", "漢文必携チェックノート");
-
-  const fixIsolatedInputs = (inputKeyword: string, outputKeyword: string) => {
-    const inputTasks = cloned.filter(
-      (t) => t.title.includes(inputKeyword) && !t.isCompleted,
-    );
-    for (const inTask of inputTasks) {
-      const hasOutputOnSameDate = cloned.some(
-        (t) =>
-          t.date === inTask.date &&
-          t.title.includes(outputKeyword) &&
-          !t.isCompleted &&
-          t.id !== inTask.id,
+    // 2. 対応する宿題が無い日にインプットだけ孤立している場合は、最も近い宿題のある日へ移動させる
+    for (const inTask of sortedInputs) {
+      const hasOutputOnSameDate = sortedOutputs.some(
+        (o) => o.date === inTask.date && o.id !== inTask.id,
       );
       if (!hasOutputOnSameDate) {
-        const outputTasks = cloned.filter(
-          (t) => t.title.includes(outputKeyword) && !t.isCompleted,
-        );
-        if (outputTasks.length > 0) {
-          // 同一日にアウトプットが既に集中しすぎていないか（最大2タスク以下を優先）考慮しつつ最も近い日を探す
-          outputTasks.sort((o1, o2) => {
-            const count1 = cloned.filter(
-              (t) => t.date === o1.date && t.title.includes(outputKeyword),
-            ).length;
-            const count2 = cloned.filter(
-              (t) => t.date === o2.date && t.title.includes(outputKeyword),
-            ).length;
-            const dist1 = Math.abs(
-              new Date(o1.date).getTime() - new Date(inTask.date).getTime(),
-            );
-            const dist2 = Math.abs(
-              new Date(o2.date).getTime() - new Date(inTask.date).getTime(),
-            );
-            // 同日に既に2つ以上ある日は後回し
-            if (count1 >= 2 && count2 < 2) return 1;
-            if (count2 >= 2 && count1 < 2) return -1;
-            return dist1 - dist2;
-          });
-          inTask.date = outputTasks[0].date;
-        }
+        const candidates = [...sortedOutputs].sort((o1, o2) => {
+          const count1 = sortedOutputs.filter((t) => t.date === o1.date).length;
+          const count2 = sortedOutputs.filter((t) => t.date === o2.date).length;
+          const dist1 = Math.abs(
+            new Date(o1.date).getTime() - new Date(inTask.date).getTime(),
+          );
+          const dist2 = Math.abs(
+            new Date(o2.date).getTime() - new Date(inTask.date).getTime(),
+          );
+          if (count1 >= 2 && count2 < 2) return 1;
+          if (count2 >= 2 && count1 < 2) return -1;
+          return dist1 - dist2;
+        });
+        inTask.date = candidates[0].date;
       }
     }
-  };
-
-  fixIsolatedInputs("富井の古典文法", "新しい古典文法");
-  fixIsolatedInputs("漢文早覚え", "漢文必携チェックノート");
+  }
 
   return cloned;
 }
@@ -101,11 +177,9 @@ export function applyForcedPairingCorrection(tasks: StudyTask[]): StudyTask[] {
  * 1. 形式の正規化（絶対ルール）：
  *    - すべてのタスクの estimatedMinutes を5分単位に丸める（最小5分）。
  *    - ページ範囲を持つタスクが50ページを超えている場合、1タスク50ページ以下になるよう分割する（時間も比例配分して5分単位に丸める）。
- * 2. インプット・アウトプットのペア配置強制：
- *    - セットA：「富井の古典文法」を含むタスク と 「新しい古典文法 演習ノート」を含むタスク
- *    - セットB：「漢文早覚え」を含むタスク と 「漢文必携チェックノート」を含むタスク
- *    - アウトプット（宿題）が配置されている日付に、対応するインプットも必ず同一日に揃える。
- *    - 宿題が無い日にインプットだけ単体で残っている場合は、最も近い宿題のある日へ移動させる。
+ * 2. インプット・アウトプットのペア配置補正（linkedHomeworkId ベース）：
+ *    - linkedHomeworkId で紐づいたインプットと宿題（アウトプット）を同一日に揃える。
+ *    - 宿題が無い日にインプットだけ孤立して残っている場合は、最も近い宿題のある日へ移動させる。
  * 3. 足りない分の自動補充（Fill）：
  *    - 対象日ごとにユーザー設定のキャパシティ（getRawDayCapacity(date)）を取得し、AIが生成したその日の合計時間と比較する。
  *    - すでにキャパの85%以上埋まっている日はAIの配分を尊重して触らない。
@@ -282,11 +356,12 @@ export function normalizeAndEnforcePlan(
     }
   }
 
-  // 再びフラットな配列に戻してソート
+  // 再びフラットな配列に戻し、同じベースタイトルを持つ分割タスク（(1/3), (2/3), (3/3) 等）の日付スロットを番号昇順に再正規化してからソート
   const finalTasks: StudyTask[] = [];
   for (const [, dayTasks] of tasksByDate.entries()) {
     finalTasks.push(...dayTasks);
   }
+  normalizeSplitTaskDateOrder(finalTasks);
   finalTasks.sort(compareStudyTasks);
 
   return finalTasks;
@@ -476,7 +551,11 @@ function priorityWeight(priority: "high" | "medium" | "low"): number {
  * タスクタイトルやレンジテキストから数値（例題番号・ページ番号等）を抽出し、ソート用の数値を返すヘルパー
  */
 export function extractTaskNumberKey(title: string): number {
-  // 例: 「例題 2」や「P92」「(P92〜106)」などの最初の数字を抽出
+  // 1. (n/m) / （n／m） 形式の分割表記がある場合は、タイトル内の別数字より優先して n を返す
+  const frac = parseFractionChunkInfo(title);
+  if (frac) return frac.index;
+
+  // 2. 例: 「例題 2」や「P92」「(P92〜106)」などの最初の数字を抽出
   const match = title.match(/(?:例題|問題|問|P\.?|ページ)?\s*([0-9０-９]+)/i);
   if (match) {
     const numStr = match[1].replace(/[０-９]/g, (s) =>
@@ -497,19 +576,59 @@ export function compareStudyTasks(
     subject: string;
     date?: string;
     estimatedMinutes?: number;
+    orderInDay?: number;
+    chunkIndex?: number;
+    category?: StudyTask["category"];
+    homeworkId?: string;
+    linkedHomeworkId?: string;
   },
   b: {
     title: string;
     subject: string;
     date?: string;
     estimatedMinutes?: number;
+    orderInDay?: number;
+    chunkIndex?: number;
+    category?: StudyTask["category"];
+    homeworkId?: string;
+    linkedHomeworkId?: string;
   },
 ): number {
   // 1. まず日付順（もし日付があれば）
   if (a.date && b.date && a.date !== b.date) {
     return a.date.localeCompare(b.date);
   }
-  // 2. 同一教科（またはサブジェクト名）のグループ化
+  // 2. 同日内で紐づく paired_input と homework が揃っている場合は、常にインプットを宿題より先に並べる
+  if (
+    a.linkedHomeworkId &&
+    b.homeworkId &&
+    a.linkedHomeworkId === b.homeworkId
+  ) {
+    return -1;
+  }
+  if (
+    b.linkedHomeworkId &&
+    a.homeworkId &&
+    b.linkedHomeworkId === a.homeworkId
+  ) {
+    return 1;
+  }
+  // 3. planAllocator が算出した同日内の順序（orderInDay / chunkIndex）があればそれを最優先で比較
+  if (
+    typeof a.orderInDay === "number" &&
+    typeof b.orderInDay === "number" &&
+    a.orderInDay !== b.orderInDay
+  ) {
+    return a.orderInDay - b.orderInDay;
+  }
+  if (
+    typeof a.chunkIndex === "number" &&
+    typeof b.chunkIndex === "number" &&
+    a.chunkIndex !== b.chunkIndex
+  ) {
+    return a.chunkIndex - b.chunkIndex;
+  }
+  // 4. 同一教科（またはサブジェクト名）のグループ化
   const normSubA = normalizeSubjectName(a.subject) ?? "other";
   const normSubB = normalizeSubjectName(b.subject) ?? "other";
   if (normSubA !== normSubB) {
@@ -518,7 +637,7 @@ export function compareStudyTasks(
     if (phaseA !== phaseB) return phaseA - phaseB;
     return normSubA.localeCompare(normSubB, "ja");
   }
-  // 3. 教材名・タイトルベースのソート（例題番号・ページ番号等の昇順）
+  // 5. 教材名・タイトルベースのソート（例題番号・ページ番号・分割番号の昇順）
   // タイトルから純粋なベース部分（括弧前など）を比較
   const baseA = a.title.split("(")[0].trim();
   const baseB = b.title.split("(")[0].trim();
@@ -526,13 +645,18 @@ export function compareStudyTasks(
     const cmpBase = baseA.localeCompare(baseB, "ja");
     if (cmpBase !== 0) return cmpBase;
   }
-  // 4. 番号（例題番号やページ番号）の数値昇順
+  const fracA = parseFractionChunkInfo(a.title);
+  const fracB = parseFractionChunkInfo(b.title);
+  if (fracA && fracB && fracA.index !== fracB.index) {
+    return fracA.index - fracB.index;
+  }
+  // 6. 番号（例題番号やページ番号）の数値昇順
   const numA = extractTaskNumberKey(a.title);
   const numB = extractTaskNumberKey(b.title);
   if (numA !== numB) {
     return numA - numB;
   }
-  // 5. フルタイトル文字列の比較
+  // 7. フルタイトル文字列の比較
   return a.title.localeCompare(b.title, "ja");
 }
 
@@ -1042,6 +1166,7 @@ export interface GenerateStudyPlanInput {
   planMode: PlanMode;
   todayKey: string;
   startDateKey?: string;
+  plannerOverrides?: import("../types/schemas").PlannerOverrides;
   unallocatedPool?: StudyTask[];
   previousTasks?: StudyTask[];
 }

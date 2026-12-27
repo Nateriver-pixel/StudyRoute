@@ -1,104 +1,41 @@
 import { z } from "zod";
 import {
+  PriorityBoostsSchema,
   StudyFrameworkResultSchema,
-  StudyTaskSchema,
   type DayCapacity,
   type Homework,
   type Material,
+  type PlannerOverrides,
+  type StudyBreak,
   type StudyEvent,
   type StudyFrameworkResult,
   type StudyTask,
 } from "../../types/schemas";
 import type { PlanMode } from "../../store/useStudyStore";
 import { callGeminiBackend, cleanCodeFence } from "../../utils/geminiClient";
-import { formatUnitsToRange } from "../../utils/rangeParser";
-import { addDays } from "../../lib/planner/dateAndTypes";
+import {
+  addDays,
+  getEffectiveDayCapacity,
+} from "../../lib/planner/dateAndTypes";
 import { assertAiResponseOk, parseJsonObject } from "../geminiHelpers";
+
+const PairRatioValueSchema = z.preprocess((val) => {
+  if (typeof val === "string") {
+    const n = Number(val);
+    if (n === 1 || n === 2 || n === 3) return n;
+  }
+  return val;
+}, z.union([z.literal(1), z.literal(2), z.literal(3)]));
 
 export const AiConsultResultSchema = z.object({
   summary: z.string().min(1),
-  changeScope: z.enum(["minor", "major"]),
-  tasksToAdd: z
-    .preprocess((val) => {
-      if (!Array.isArray(val)) return val;
-      // 万が一50P超のタスクがAIから返ってきた場合に50P以下に再分割するガード処理
-      const expandedTasks: StudyTask[] = [];
-      for (const t of val) {
-        if (!t || typeof t !== "object") {
-          expandedTasks.push(t);
-          continue;
-        }
-        const taskObj = t as StudyTask;
-        const title = taskObj.title ?? "";
-        // タイトルやrangeからページ範囲を検出（例: (P1〜P304) など）
-        const rangeMatch = title.match(
-          /\((?:[PｐP.　]*)([0-9０-９]+)\s*[〜〜\-ー〜～]\s*([0-9０-９]+)\)/i,
-        );
-        if (rangeMatch) {
-          const toNum = (s: string) =>
-            parseInt(
-              s.replace(/[０-９]/g, (ch) =>
-                String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
-              ),
-              10,
-            );
-          const start = toNum(rangeMatch[1]);
-          const end = toNum(rangeMatch[2]);
-          if (
-            Number.isFinite(start) &&
-            Number.isFinite(end) &&
-            end - start + 1 > 50
-          ) {
-            // 50ページごとに分割
-            const units: number[] = [];
-            for (let u = start; u <= end; u++) units.push(u);
-            const prefix = "P";
-            const baseTitle = title.replace(/\s*\([^)]+\)$/, "").trim();
-
-            const maxP = 50;
-            const numChunks = Math.ceil(units.length / maxP);
-            let startIdx = 0;
-            const totalMin = taskObj.estimatedMinutes ?? units.length * 2;
-            let remainingMin = totalMin;
-
-            for (let c = 0; c < numChunks; c++) {
-              const isLast = c === numChunks - 1;
-              const endIdx = isLast
-                ? units.length
-                : Math.min(units.length, startIdx + maxP);
-              const slice = units.slice(startIdx, endIdx);
-              startIdx = endIdx;
-
-              const chunkRangeStr = formatUnitsToRange(slice, prefix);
-              const chunkTitle = `${baseTitle} (${chunkRangeStr})`;
-              const chunkMin = isLast
-                ? remainingMin
-                : Math.max(
-                    5,
-                    Math.round((totalMin * slice.length) / units.length),
-                  );
-              remainingMin -= chunkMin;
-
-              expandedTasks.push({
-                ...taskObj,
-                id: c === 0 && taskObj.id ? taskObj.id : `${taskObj.id}_c${c}`,
-                title: chunkTitle,
-                plannedAmount: slice.length,
-                estimatedMinutes: Math.max(5, Math.round(chunkMin / 5) * 5),
-              });
-            }
-            continue;
-          }
-        }
-        expandedTasks.push(taskObj);
-      }
-      return expandedTasks;
-    }, z.array(StudyTaskSchema))
-    .default([]),
-  taskIdsToRemove: z.array(z.string()).default([]),
+  changeScope: z.enum(["minor", "major"]).default("minor"),
   capacityOverrides: z
     .record(z.string(), z.number().finite().min(0))
     .default({}),
+  ignoreBuffer: z.boolean().optional(),
+  priorityBoosts: PriorityBoostsSchema.optional(),
+  pairRatioOverrides: z.record(z.string(), PairRatioValueSchema).optional(),
   startDateKey: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -111,10 +48,13 @@ export interface ConsultAiPlanInput {
   todayKey: string;
   planMode: PlanMode;
   events: StudyEvent[];
+  breaks?: StudyBreak[];
   materials: Material[];
   homeworks: Homework[];
   tasks: StudyTask[];
   capacity: DayCapacity;
+  vacationCapacity?: DayCapacity;
+  currentPlannerOverrides?: PlannerOverrides;
   targetStartDate?: string;
   targetEndDate?: string;
   targetSubject?: string;
@@ -123,7 +63,7 @@ export interface ConsultAiPlanInput {
 }
 
 /**
- * 学習計画の相談・リスケ提案用プロンプトを構築する。
+ * 学習計画の相談・リスケ提案用プロンプトを構築する（パラメータ変更差分出力方式）。
  */
 export function buildConsultAiPlanPrompt(input: ConsultAiPlanInput): string {
   const {
@@ -131,27 +71,140 @@ export function buildConsultAiPlanPrompt(input: ConsultAiPlanInput): string {
     todayKey,
     planMode,
     events,
+    breaks = [],
     materials,
     homeworks,
     tasks,
     capacity,
+    vacationCapacity,
+    currentPlannerOverrides,
     targetStartDate,
     targetEndDate,
     targetSubject,
     previousProposal,
     refinementInstruction,
   } = input;
-  const upcomingTasks = tasks
-    .filter((t) => {
-      if (t.isCompleted) return false;
-      if (targetStartDate && t.date < targetStartDate) return false;
-      if (!targetStartDate && t.date < todayKey) return false;
-      if (targetEndDate && t.date > targetEndDate) return false;
-      if (targetSubject && t.subject !== targetSubject) return false;
-      return true;
-    })
-    .slice(0, 40);
-  // 直近7日以内の完了済みタスクから commentChips または freeComment があるものを最大10件抽出
+
+  const startBound = targetStartDate || todayKey;
+  const endBound = targetEndDate || addDays(startBound, 14);
+
+  // 1. 対象期間の日別キャパシティ・現在の配置合計サマリー（最大21日分）
+  const dailyCapacitySummaries: Array<{
+    date: string;
+    effectiveCapacityMinutes: number;
+    overrideMinutes?: number;
+    currentlyAssignedMinutes: number;
+    pendingTaskCount: number;
+  }> = [];
+  let cursorDate = startBound;
+  for (let i = 0; i < 21 && cursorDate <= endBound; i++) {
+    const dayTasks = tasks.filter(
+      (t) => !t.isCompleted && t.date === cursorDate,
+    );
+    dailyCapacitySummaries.push({
+      date: cursorDate,
+      effectiveCapacityMinutes: getEffectiveDayCapacity(
+        capacity,
+        cursorDate,
+        events,
+        breaks,
+        vacationCapacity,
+      ),
+      overrideMinutes: capacity.overrides[cursorDate],
+      currentlyAssignedMinutes: dayTasks.reduce(
+        (sum, t) => sum + t.estimatedMinutes,
+        0,
+      ),
+      pendingTaskCount: dayTasks.length,
+    });
+    cursorDate = addDays(cursorDate, 1);
+  }
+
+  // 2. 教科・教材ごとの未完了タスク残り量サマリー（全タスク明細は渡さず軽量集計）
+  const pendingTasks = tasks.filter(
+    (t) =>
+      !t.isCompleted && (!targetSubject || t.subject === targetSubject),
+  );
+  const pendingBySubject: Record<
+    string,
+    { taskCount: number; totalMinutes: number; earliestDate?: string; latestDate?: string }
+  > = {};
+  for (const t of pendingTasks) {
+    const entry = pendingBySubject[t.subject] ?? {
+      taskCount: 0,
+      totalMinutes: 0,
+    };
+    entry.taskCount += 1;
+    entry.totalMinutes += t.estimatedMinutes;
+    if (!entry.earliestDate || t.date < entry.earliestDate) {
+      entry.earliestDate = t.date;
+    }
+    if (!entry.latestDate || t.date > entry.latestDate) {
+      entry.latestDate = t.date;
+    }
+    pendingBySubject[t.subject] = entry;
+  }
+
+  // 3. 未完了宿題（ID・教科・締切・目安時間）
+  const pendingHomeworks = homeworks
+    .filter((h) => !h.isDone)
+    .slice(0, 25)
+    .map((h) => ({
+      id: h.id,
+      title: h.title,
+      subject: h.subject,
+      dueDate: h.dueDate,
+      rangeText: h.rangeText || undefined,
+      estimatedMinutes: h.estimatedMinutes,
+      priority: h.priority,
+    }));
+
+  // 4. 教材・単元の残り量とセット紐づき（linkedHomeworkId / pairRatio / linkMode）サマリー
+  const matSummaries = materials.slice(0, 25).map((m) => {
+    const pairedSections = m.sections
+      .filter((s) => Boolean(s.linkedHomeworkId))
+      .map((s) => ({
+        sectionId: s.id,
+        title: s.title,
+        rangeText: s.rangeText,
+        linkedHomeworkId: s.linkedHomeworkId,
+        linkMode: s.linkMode ?? "pair_ratio",
+        pairRatio: s.pairRatio ?? 1,
+      }));
+    return {
+      id: m.id,
+      name: m.name,
+      subject: m.subject,
+      remaining: Math.max(0, m.totalAmount - m.completedAmount),
+      unit: m.unit,
+      minutesPerUnit: m.minutesPerUnit,
+      paceFactor: m.paceFactor ?? 1.0,
+      priority: m.priority,
+      activeSectionCount: m.sections.filter(
+        (s) => s.isExamScope || s.isMiniGoal,
+      ).length,
+      pairedSections: pairedSections.length > 0 ? pairedSections : undefined,
+    };
+  });
+
+  // 5. ミニ目標サマリー
+  const miniGoalSummaries = materials.flatMap((m) =>
+    m.sections
+      .filter((s) => s.isMiniGoal)
+      .map((s) => ({
+        sectionId: s.id,
+        title: s.title,
+        subject: m.subject,
+        materialId: m.id,
+        materialName: m.name,
+        targetDate: s.miniGoalTargetDate,
+        eventId: s.miniGoalEventId,
+        understanding: s.understanding,
+        linkedHomeworkId: s.linkedHomeworkId,
+      })),
+  );
+
+  // 6. 直近7日以内の完了タスクの振り返り（つまずき・メモ）最大10件
   const feedbackStartDate = addDays(todayKey, -7);
   const recentFeedbacks = tasks
     .filter((t) => {
@@ -177,56 +230,43 @@ export function buildConsultAiPlanPrompt(input: ConsultAiPlanInput): string {
       commentChips: t.feedback?.commentChips ?? [],
       freeComment: t.feedback?.freeComment?.trim() ?? "",
     }));
+
   const activeEvents = events
     .filter((e) => !e.isArchived && e.targetDate >= todayKey)
-    .slice(0, 10);
-  const pendingHomeworks = homeworks.filter((h) => !h.isDone).slice(0, 20);
-  const matSummaries = materials.slice(0, 20).map((m) => ({
-    id: m.id,
-    name: m.name,
-    subject: m.subject,
-    remaining: Math.max(0, m.totalAmount - m.completedAmount),
-    unit: m.unit,
-    minutesPerUnit: m.minutesPerUnit,
-    priority: m.priority,
-  }));
-  const miniGoalSummaries = materials.flatMap((m) =>
-    m.sections
-      .filter((s) => s.isMiniGoal)
-      .map((s) => ({
-        title: s.title,
-        subject: m.subject,
-        materialName: m.name,
-        targetDate: s.miniGoalTargetDate,
-        eventId: s.miniGoalEventId,
-        understanding: s.understanding,
-      })),
-  );
+    .slice(0, 10)
+    .map((e) => ({
+      id: e.id,
+      title: e.title,
+      type: e.type,
+      targetDate: e.targetDate,
+      endDate: e.endDate,
+      timeBlockMode: e.timeBlockMode,
+    }));
 
   const refinementBlock =
     previousProposal && refinementInstruction
       ? [
           "",
-          "【反復調整モード（前回の提案に対する追加修正指示）】",
-          "ゼロから計画を作り直さず、以下の「直前の提案案」をベースにし、今回の「追加の修正指示」を反映した差分・調整案を生成すること：",
-          `直前の提案サマリー: ${previousProposal.summary}`,
-          `直前の追加予定タスク: ${JSON.stringify(previousProposal.tasksToAdd)}`,
-          `直前の削除予定タスクID: ${JSON.stringify(previousProposal.taskIdsToRemove)}`,
+          "【反復調整モード（前回の提案パラメータに対する追加修正指示）】",
+          "以下の「直前の提案パラメータ」をベースにし、今回の「追加の修正指示」を反映した新しいパラメータ変更案を生成すること：",
+          `直前の提案パラメータ: ${JSON.stringify(previousProposal)}`,
           `追加の修正指示: ${refinementInstruction}`,
         ].join("\n")
       : "";
 
   return [
     "あなたは学習管理アプリ StudyRoute のAIプランナーです。",
-    "ユーザーの相談内容と現在の学習データをもとに、リスケジュール・計画調整案を JSON のみで返してください。",
+    "ユーザーの相談内容と現在の学習サマリーをもとに、決定論的スケジューラ（planAllocator）へ渡す「設定パラメータの変更差分」のみを JSON で返してください。",
     `今日の日付: ${todayKey}`,
-    `現在のモード: ${planMode === "minimum" ? "最低限(highのみ/締切3日前/キャパ75%)" : "バランス(high+medium/締切7日前/キャパ100%)"}`,
-    `現在のキャパ設定: ${JSON.stringify(capacity)}（※曜日別設定・長期休暇キャパシティおよび個別 overrides の設定が最優先されます。180分などの低い上限で勝手に打ち切らず、設定された分数やoverridesを100%（minimumモード時は75%）そのまま尊重してください）`,
+    `現在のモード: ${planMode === "minimum" ? "最低限(highのみ)" : "バランス(high+medium)"}`,
+    `現在のキャパ設定: ${JSON.stringify(capacity)}`,
+    `現在適用中のプランナー上書き設定: ${JSON.stringify(currentPlannerOverrides ?? {})}`,
+    `対象期間の日別実効キャパ・配置状況サマリー: ${JSON.stringify(dailyCapacitySummaries)}`,
+    `教科別の未完了タスク残り量サマリー: ${JSON.stringify(pendingBySubject)}`,
     `直近イベント: ${JSON.stringify(activeEvents)}`,
-    `未完了宿題: ${JSON.stringify(pendingHomeworks)}`,
-    `教材一覧: ${JSON.stringify(matSummaries)}`,
-    `登録済みミニ目標（期限・対象教材・達成条件）: ${JSON.stringify(miniGoalSummaries)}`,
-    `今日以降の未完了タスク: ${JSON.stringify(upcomingTasks)}`,
+    `未完了宿題一覧（ID・締切・教科）: ${JSON.stringify(pendingHomeworks)}`,
+    `教材・セット紐づきサマリー（ID・残り量・pairedSections）: ${JSON.stringify(matSummaries)}`,
+    `登録済みミニ目標サマリー: ${JSON.stringify(miniGoalSummaries)}`,
     `直近の完了タスクの振り返り（つまずき・メモ）: ${JSON.stringify(recentFeedbacks)}`,
     `対象期間: ${targetStartDate || todayKey} 〜 ${targetEndDate || "未指定"}`,
     `対象教科: ${targetSubject || "全教科"}`,
@@ -235,25 +275,21 @@ export function buildConsultAiPlanPrompt(input: ConsultAiPlanInput): string {
     `ユーザーの相談: ${prompt}`,
     "",
     "【出力ルール（厳守）】",
-    "- 直近の完了タスクの振り返り（つまずき・メモ）がある場合は、どの教材でつまずいたか・残されたメモを踏まえて時間配分や復習配置・アドバイスに反映すること。",
-    "- 1タスクの estimatedMinutes は必ず最大60分以下にし、60分を超える場合は複数タスクに分割すること。",
-    "- ページ範囲を持つタスク（P.〜等）は1タスクあたり絶対に50ページ以下（最大50P）に分割すること。",
-    "- インプット教材（例：「富井の古典文法」「漢文早覚え速答法」等の解説・インプット教材）とアウトプット（例：「国語の宿題」「問題演習」等）がセット配置として指定された場合、別日に分離させず必ず同一日にペアで配置すること。",
-    '- 渡された対象範囲（対象期間・対象教科）のタスクのみ最小限の差分で変更し、範囲外のタスクは追加・削除しないこと。大幅な変更でない限り "changeScope": "minor" とすること。',
-    "- タスクを移動・変更・削除・追加する際のルール：",
-    "  - タスクの日程移動・時間変更・タイトル変更・分割を行う場合は、既存タスクを「taskIdsToRemove に既存タスクの id を指定して削除」し、「tasksToAdd に変更後の新しいタスクを追加」することで表現してください。",
-    '  - 既存の未完了タスクを消す・変更する際は、必ず提供された「今日以降の未完了タスク」内にある正確な "id" を "taskIdsToRemove" に指定してください（存在しない架空のIDは絶対に含めないこと）。',
-    '  - 新しいタスクを作る、または移動・変更先のタスクを作るなら、必ず "tasksToAdd" に完全な StudyTask オブジェクトを含めてください。',
-    '- タスクの追加・削除を行わない場合（アドバイスのみの場合や、capacityOverrides のみの変更のときなど）は、なぜタスクを追加・削除しないのか、現状維持でよい理由やアドバイスの根拠を必ず "summary" に明記してください。',
-    "- 必ず指定の JSON スキーマのみを返し、スキーマ外の自由レポート、前置き、後書き、補足文、マークダウンのコードフェンス（```json ... ```）は一切書かないでください。",
-    '- 短いアドバイス・変更理由は必ず JSON 内の "summary" フィールドにのみ記載してください。',
+    "- AIはタスク配列の生成・削除・移動（tasksToAdd / taskIdsToRemove 等）を一切行わず、下記のパラメータ変更 JSON のみを返すこと。実際のタスク配置・前倒し・ペアリング・分割順序はアプリ側の決定論的エンジンが再計算します。",
+    "- 直近の完了タスクの振り返り（つまずき・メモ）がある場合は、どの教科・教材を優先すべきかや1日のキャパ調整・アドバイス（summary）に反映すること。",
+    "- 「今日（または特定日）はやらない・休みにする・時間を減らす／増やす」という相談には、該当日の `capacityOverrides`（例: 休む日は 0、3時間にする日は 180）を設定するか、「明日以降から開始」なら `startDateKey` を設定すること。",
+    "- 「バッファ枠を無視して詰めたい」「空き枠までフルに使って前倒ししたい」「溢れ分を収めたい」という相談には `ignoreBuffer: true` を設定すること。",
+    "- 特定の教科・教材・宿題・セット課題を「最優先にしたい」「前倒ししたい」という相談には `priorityBoosts` に実在の `subjects`（\"english\"|\"math\"|\"japanese\"|\"science\"|\"social\"|\"info\"|\"other\"）、`materialIds`、`homeworkIds`、または `prioritizePairedTasks: true` を指定すること（存在しない架空のIDは指定しないこと）。",
+    "- セット課題の比率（宿題1回に対するインプット回数 1〜3）を変更したい相談には、`pairRatioOverrides` に実在の宿題ID（`linkedHomeworkId`）をキーとして `1` | `2` | `3` を指定すること。",
+    "- 必ず指定の JSON スキーマのみを返し、前置き・後書き・マークダウンのコードフェンス（```json ... ```）は一切書かないこと。",
     "- 必ず以下のキーを含めてください：",
-    '  - "summary": 短いアドバイス・変更理由（日本語）',
-    '  - "changeScope": "minor" | "major"（1日の枠内の微修正か、複数日にまたがる大きな変更か）',
-    '  - "tasksToAdd": 追加する StudyTask の配列（id, date(YYYY-MM-DD), title, subject, estimatedMinutes(>=1), isCompleted(false), isBufferSlot(boolean) を必須とする）',
-    '  - "taskIdsToRemove": 削除・差し替える既存タスクの id 配列',
-    '  - "capacityOverrides": 日付ごとのキャパ変更提案（例: { "2026-12-20": 150 }。変更なしなら {}）',
-    '  - "startDateKey": ユーザーが計画の開始日を指定した場合は YYYY-MM-DD 形式で設定（指定がなければ省略）',
+    '  - "summary": 変更方針・アドバイスの説明文（日本語、必須）',
+    '  - "changeScope": "minor" | "major"（1〜2日程度の微調整なら "minor"、全体優先度や複数日にまたがる変更なら "major"）',
+    '  - "capacityOverrides": 日付(YYYY-MM-DD)ごとの利用可能時間（分、0以上の数値）の上書きオブジェクト（変更なしなら {}）',
+    '  - "ignoreBuffer": バッファ枠を無視して詰める場合は true（変更なしなら省略）',
+    '  - "priorityBoosts": { "subjects"?: string[], "materialIds"?: string[], "homeworkIds"?: string[], "prioritizePairedTasks"?: boolean }（変更なしなら省略）',
+    '  - "pairRatioOverrides": { "<homeworkId>": 1 | 2 | 3 }（変更なしなら省略）',
+    '  - "startDateKey": 再計算の開始日を指定する場合のみ "YYYY-MM-DD"（指定なしなら省略）',
   ].join("\n");
 }
 

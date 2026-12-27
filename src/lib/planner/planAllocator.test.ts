@@ -2217,3 +2217,121 @@ describe("phase C: triangle auto-review & AI consult feedback context", () => {
     expect(promptText).not.toContain("コメントなしの完了タスク");
   });
 });
+
+describe("Step 5: completed & locked task protection tests", () => {
+  it("isCompleted: true のタスクが計画再生成時に消えたり重複したりしないこと", () => {
+    const completedPlanTask: StudyTask = {
+      id: "plan_2026-12-26_done_1",
+      date: "2026-12-26",
+      title: "完了済みの自動生成タスク",
+      subject: "math",
+      estimatedMinutes: 45,
+      isCompleted: true,
+      isBufferSlot: false,
+    };
+    const uncompletedPlanTask: StudyTask = {
+      id: "plan_2026-12-26_todo_1",
+      date: "2026-12-27",
+      title: "未完了の自動生成タスク",
+      subject: "english",
+      estimatedMinutes: 30,
+      isCompleted: false,
+      isBufferSlot: false,
+    };
+
+    useStudyStore.setState({ tasks: [completedPlanTask, uncompletedPlanTask] });
+
+    const regeneratedTasks: StudyTask[] = [
+      {
+        id: "plan_2026-12-27_new_1",
+        date: "2026-12-27",
+        title: "再生成されたタスク",
+        subject: "english",
+        estimatedMinutes: 30,
+        isCompleted: false,
+        isBufferSlot: false,
+      },
+    ];
+
+    useStudyStore.getState().replaceTasks(regeneratedTasks, "2026-12-27");
+    const resultTasks = useStudyStore.getState().tasks;
+
+    const completedMatches = resultTasks.filter(
+      (t) => t.id === completedPlanTask.id,
+    );
+    expect(completedMatches).toHaveLength(1);
+    expect(completedMatches[0].isCompleted).toBe(true);
+    expect(
+      resultTasks.some((t) => t.id === uncompletedPlanTask.id),
+    ).toBe(false);
+    expect(resultTasks.some((t) => t.id === "plan_2026-12-27_new_1")).toBe(
+      true,
+    );
+  });
+
+  it("isLockedDate: true の未完了タスクが計画再生成時に別日へ移動されず、その分数が該当日の利用可能容量から差し引かれること", () => {
+    const lockedTask: StudyTask = {
+      id: "plan_2026-12-26_locked_1",
+      date: "2026-12-27",
+      title: "ピン留め固定タスク",
+      subject: "science",
+      estimatedMinutes: 90,
+      isCompleted: false,
+      isBufferSlot: false,
+      isLockedDate: true,
+    };
+
+    // filterPreservedTasksOnRegenerate でピン留めタスクが保持されること
+    const preserved = filterPreservedTasksOnRegenerate([lockedTask]);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0].date).toBe("2026-12-27");
+    expect(preserved[0].isLockedDate).toBe(true);
+
+    const cap: DayCapacity = {
+      profileName: "vacation",
+      weekdayMinutes: {
+        mon: 120,
+        tue: 120,
+        wed: 120,
+        thu: 120,
+        fri: 120,
+        sat: 120,
+        sun: 120,
+      },
+      overrides: {},
+      bufferRatio: 0,
+      bufferWeekdays: [],
+    };
+    const homeworks: Homework[] = [
+      {
+        id: "hw-cap-check",
+        title: "新規宿題",
+        subject: "math",
+        rangeText: "P.1-5",
+        dueDate: "2026-12-28",
+        estimatedMinutes: 60,
+        isDone: false,
+        priority: "high",
+        createdAt: 1,
+      },
+    ];
+
+    const plan = generateStudyPlanWithEngine({
+      materials: [],
+      events: [],
+      breaks: [],
+      homeworks,
+      capacity: cap,
+      planMode: "balanced",
+      todayKey: "2026-12-27",
+      previousTasks: [lockedTask],
+    });
+
+    // 2026-12-27 の残り容量は 120 - 90 = 30分 なので、60分の新規宿題は 2026-12-28 に回るか、
+    // 2026-12-27 に入る分は 30分以内に収まること
+    const assignedOnLockedDate = plan.tasks
+      .filter((t) => t.date === "2026-12-27")
+      .reduce((sum, t) => sum + t.estimatedMinutes, 0);
+    expect(assignedOnLockedDate).toBeLessThanOrEqual(30);
+  });
+});

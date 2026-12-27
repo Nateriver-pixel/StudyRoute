@@ -216,12 +216,42 @@ export function computeTotalChunkedMinutes(params: {
 export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
   const chunks: PlanChunk[] = [];
 
+  // セット課題（ペア紐づき）を構成する宿題IDとインプットアイテムIDを事前に収集
+  const activeHomeworkKeys = new Set<string>();
+  for (const item of items) {
+    if (item.category === "homework") {
+      activeHomeworkKeys.add(item.id);
+      if (item.homeworkId) {
+        activeHomeworkKeys.add(item.homeworkId);
+      }
+    }
+  }
+  const pairedHomeworkKeys = new Set<string>();
+  for (const item of items) {
+    if (
+      item.category === "paired_input" &&
+      item.linkedHomeworkId &&
+      activeHomeworkKeys.has(item.linkedHomeworkId)
+    ) {
+      pairedHomeworkKeys.add(item.linkedHomeworkId);
+    }
+  }
+
   for (const item of items) {
     const cleanBaseTitle = sanitizeTitle(item.title);
     const effectiveTier = resolveEffectiveTier(item);
     const subjectWeight = getSubjectWeight(item.subject);
     const paceFactor = item.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor;
     const durationFactor = resolveDurationFactor(item.durationFactor);
+    const hasPairLink =
+      (item.category === "paired_input" &&
+        Boolean(
+          item.linkedHomeworkId &&
+            activeHomeworkKeys.has(item.linkedHomeworkId),
+        )) ||
+      (item.category === "homework" &&
+        (pairedHomeworkKeys.has(item.id) ||
+          Boolean(item.homeworkId && pairedHomeworkKeys.has(item.homeworkId))));
 
     // 1. 範囲を整数区間に展開
     const parsedRange = parseSectionRange(
@@ -270,6 +300,8 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
           units: [],
           estimatedMinutes: chunkMinutesList[i],
           prerequisiteItemId: item.prerequisiteItemId,
+          linkedHomeworkId: item.linkedHomeworkId,
+          hasPairLink,
           chunkIndex: i,
           understanding: item.understanding,
         });
@@ -325,6 +357,8 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
         units: slice,
         estimatedMinutes,
         prerequisiteItemId: item.prerequisiteItemId,
+        linkedHomeworkId: item.linkedHomeworkId,
+        hasPairLink,
         chunkIndex: i,
         understanding: item.understanding,
       });

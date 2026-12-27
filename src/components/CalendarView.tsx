@@ -113,6 +113,7 @@ export function CalendarView() {
     capacityProfiles,
     activeProfile,
     planMode,
+    plannerOverrides,
     previousTasks,
     replaceTasks,
     undoLastAiProposal,
@@ -122,7 +123,8 @@ export function CalendarView() {
     addBreak,
     updateBreak,
     deleteBreak,
-    updateTask,
+    moveTaskToDate,
+    toggleTaskDateLock,
     completeTaskWithFeedback,
     toggleTaskCompleted,
     updateMaterialSection,
@@ -152,6 +154,8 @@ export function CalendarView() {
   );
   const [feedbackTargetTask, setFeedbackTargetTask] =
     useState<StudyTask | null>(null);
+  const [moveTargetTask, setMoveTargetTask] = useState<StudyTask | null>(null);
+  const [moveCustomDate, setMoveCustomDate] = useState("");
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [planStartDateKey, setPlanStartDateKey] = useState("");
   const [planToast, setPlanToast] = useState<string | null>(null);
@@ -212,6 +216,19 @@ export function CalendarView() {
     const h = Math.floor(mins / 60);
     const m = mins % 60;
     return `${h}時間${m}分`;
+  };
+
+  /** 月間カレンダー用の短い時間表記（例: 5.5h / 11h / 45m） */
+  const formatCompactHours = (mins: number) => {
+    if (mins <= 0) return "";
+    if (mins < 60) return `${mins}m`;
+    const h = Math.round((mins / 60) * 10) / 10;
+    return `${Number.isInteger(h) ? h : h.toFixed(1)}h`;
+  };
+
+  const openMoveTaskModal = (t: StudyTask) => {
+    setMoveTargetTask(t);
+    setMoveCustomDate(t.date);
   };
 
   const getDayCapacity = (dateKey: string): number | undefined => {
@@ -278,10 +295,18 @@ export function CalendarView() {
           <span
             className={`text-xs font-bold leading-snug line-clamp-2 break-words flex-1 min-w-0 ${t.isCompleted ? "line-through" : ""}`}
           >
+            {t.isLockedDate && (
+              <span
+                className="inline-flex items-center mr-1 text-[10px] align-baseline"
+                title="この日に固定中"
+              >
+                📌
+              </span>
+            )}
             {info.label}
           </span>
         </div>
-        {/* 2段目: 教科・宿題・セットバッジ ＋ 右寄せの時間・理解度ボタン */}
+        {/* 2段目: 教科・宿題・セットバッジ ＋ 右寄せの時間・移動ボタン */}
         <div className="flex items-center justify-between gap-1.5 pl-5">
           <div className="flex items-center gap-1 flex-wrap min-w-0">
             <span
@@ -316,13 +341,18 @@ export function CalendarView() {
             <span className="text-[10px] font-bold text-slate-400 shrink-0">
               {t.estimatedMinutes}分
             </span>
-            {t.materialId && t.sectionId && (
-              <UnderstandingButtons
-                value={t.understanding}
-                size="sm"
-                onChange={(next) => updateTask(t.id, { understanding: next })}
-              />
-            )}
+            <button
+              type="button"
+              onClick={(evt) => {
+                evt.stopPropagation();
+                openMoveTaskModal(t);
+              }}
+              aria-label={`${info.label}を移動・固定`}
+              title="日付を移動・固定"
+              className="px-1.5 py-0.5 rounded-md text-[11px] font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 hover:bg-indigo-500/15 hover:text-indigo-500 border border-slate-200 dark:border-slate-700 transition cursor-pointer leading-none"
+            >
+              ⇄
+            </button>
           </div>
         </div>
       </div>
@@ -639,7 +669,9 @@ export function CalendarView() {
       vacationCapacity: capacityProfiles.vacation,
       planMode,
       todayKey,
-      startDateKey: planStartDateKey || undefined,
+      startDateKey:
+        planStartDateKey || plannerOverrides.startDateKey || undefined,
+      plannerOverrides,
       previousTasks: tasks,
     });
     replaceTasks(generated.tasks, todayKey);
@@ -1125,7 +1157,34 @@ export function CalendarView() {
             <div className="grid grid-cols-7 gap-1">
               {monthCells.map((c, i) => {
                 if (!c) return <div key={`e-${i}`} className="min-h-[76px]" />;
-                const count = (tasksByDate.get(c.key) ?? []).length;
+                const dayTasks = tasksByDate.get(c.key) ?? [];
+                const count = dayTasks.length;
+                const dayTotalMinutes = dayTasks.reduce(
+                  (acc, t) => acc + t.estimatedMinutes,
+                  0,
+                );
+                const dayCap = getDayCapacity(c.key);
+                const hasCap = typeof dayCap === "number";
+                const loadRatio =
+                  hasCap && dayCap > 0
+                    ? dayTotalMinutes / dayCap
+                    : hasCap && dayCap === 0 && dayTotalMinutes > 0
+                      ? 2
+                      : 0;
+                const isOverCap =
+                  hasCap && dayTotalMinutes > 0 && dayTotalMinutes > dayCap;
+                const isNearCap =
+                  hasCap && dayCap > 0 && !isOverCap && loadRatio >= 0.8;
+                const loadBadgeClass = isOverCap
+                  ? "bg-rose-500/20 text-rose-600 dark:text-rose-400"
+                  : isNearCap
+                    ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                    : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400";
+                const loadBarClass = isOverCap
+                  ? "bg-rose-500"
+                  : isNearCap
+                    ? "bg-amber-500"
+                    : "bg-emerald-500";
                 const evs = eventsByDate.get(c.key) ?? [];
                 const dayMiniGoals = miniGoalsByDate.get(c.key) ?? [];
                 const dayBreaks = getBreaksForDate(c.key);
@@ -1152,11 +1211,30 @@ export function CalendarView() {
                         )}
                       </div>
                       {count > 0 && (
-                        <span className="text-[9px] font-bold px-1 rounded bg-indigo-500/15 text-indigo-500 shrink-0">
-                          {count}件
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span
+                            className={`text-[9px] font-black px-1 rounded ${loadBadgeClass}`}
+                            title={
+                              typeof dayCap === "number" && dayCap > 0
+                                ? `${count}件 / 合計${dayTotalMinutes}分（上限${dayCap}分）`
+                                : `${count}件 / 合計${dayTotalMinutes}分`
+                            }
+                          >
+                            {formatCompactHours(dayTotalMinutes)}
+                          </span>
+                        </div>
                       )}
                     </div>
+                    {count > 0 && typeof dayCap === "number" && dayCap > 0 && (
+                      <div className="w-full h-1 rounded-full bg-slate-200/80 dark:bg-slate-700/80 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${loadBarClass}`}
+                          style={{
+                            width: `${Math.min(100, Math.round(loadRatio * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
                     {(holidayName || dayBreaks.length > 0) && (
                       <div className="flex flex-col gap-0.5 overflow-hidden">
                         {holidayName && (
@@ -1339,6 +1417,121 @@ export function CalendarView() {
           setFeedbackTargetTask(null);
         }}
       />
+
+      {moveTargetTask && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setMoveTargetTask(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xl"
+            onClick={(evt) => evt.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-black flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
+                <span>⇄</span>
+                <span>タスクの移動・固定</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMoveTargetTask(null)}
+                aria-label="モーダルを閉じる"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer px-1"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+
+            <div className="text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2">
+              <p className="line-clamp-2 break-words">
+                {formatTaskText(moveTargetTask).label}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                現在の日付: {moveTargetTask.date} /{" "}
+                {moveTargetTask.estimatedMinutes}分
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                ワンタップ移動（自動で固定されます）
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextDate = addDays(todayKey, 1);
+                    moveTaskToDate(moveTargetTask.id, nextDate, true);
+                    setMoveTargetTask(null);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 text-xs font-bold cursor-pointer transition"
+                >
+                  明日 ({addDays(todayKey, 1).slice(5)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextDate = addDays(todayKey, 2);
+                    moveTaskToDate(moveTargetTask.id, nextDate, true);
+                    setMoveTargetTask(null);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 text-xs font-bold cursor-pointer transition"
+                >
+                  明後日 ({addDays(todayKey, 2).slice(5)})
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                日付を選択して移動
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={moveCustomDate}
+                  onChange={(e) => setMoveCustomDate(e.target.value)}
+                  className="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200"
+                />
+                <button
+                  type="button"
+                  disabled={!moveCustomDate}
+                  onClick={() => {
+                    if (!moveCustomDate) return;
+                    moveTaskToDate(moveTargetTask.id, moveCustomDate, true);
+                    setMoveTargetTask(null);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition"
+                >
+                  移動
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-1 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  toggleTaskDateLock(moveTargetTask.id);
+                  setMoveTargetTask((prev) =>
+                    prev ? { ...prev, isLockedDate: !prev.isLockedDate } : null,
+                  );
+                }}
+                className={`w-full px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between cursor-pointer transition ${
+                  moveTargetTask.isLockedDate
+                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40"
+                    : "bg-slate-50 dark:bg-[#181d2c] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-500/40"
+                }`}
+              >
+                <span>📌 この日に固定する</span>
+                <span className="text-[10px] font-black">
+                  {moveTargetTask.isLockedDate ? "ON" : "OFF"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {planModalOpen && (
         <div

@@ -30,14 +30,28 @@ export function resolveUnderstandingRank(
 /**
  * 完全タイブレーク順序（Canonical Comparator）
  * 1. effectiveTier ASC (T0 -> T1 -> T3 -> T4 -> T5)
+ *   ※ ただし T0(fixed) 以外のとき、isPriorityBoosted が指定されているチャンクは最優先で先行させる
  * 2. deadlineDate ASC (締切が早い順、締切なしは最後)
- * 3. subjectWeight DESC (英数100 -> 物化70 -> 生50 -> 国40 -> 他20)
- * 4. understandingRank ASC (ng -> shaky -> 未設定 -> ok -> perfect)
- * 5. materialId ASC
- * 6. startUnit ASC
- * 7. chunkIndex ASC
+ * 3. hasPairLink DESC (セット課題＝linkedHomeworkIdを持つインプットおよびペア紐づきのある宿題を単体タスクより優先)
+ * 4. subjectWeight DESC (英数100 -> 物化70 -> 生50 -> 国40 -> 他20)
+ * 5. understandingRank ASC (ng -> shaky -> 未設定 -> ok -> perfect)
+ * 6. materialId ASC
+ * 7. startUnit ASC
+ * 8. chunkIndex ASC
  */
 export function comparePlanChunks(a: PlanChunk, b: PlanChunk): number {
+  const aIsFixed = a.effectiveTier === CATEGORY_TIER.fixed;
+  const bIsFixed = b.effectiveTier === CATEGORY_TIER.fixed;
+  if (aIsFixed !== bIsFixed) {
+    return aIsFixed ? -1 : 1;
+  }
+
+  const aBoost = a.isPriorityBoosted ? 1 : 0;
+  const bBoost = b.isPriorityBoosted ? 1 : 0;
+  if (aBoost !== bBoost) {
+    return bBoost - aBoost;
+  }
+
   if (a.effectiveTier !== b.effectiveTier) {
     return a.effectiveTier - b.effectiveTier;
   }
@@ -46,6 +60,12 @@ export function comparePlanChunks(a: PlanChunk, b: PlanChunk): number {
   const bDeadline = b.deadlineDate ?? "9999-12-31";
   if (aDeadline !== bDeadline) {
     return aDeadline.localeCompare(bDeadline);
+  }
+
+  const aPaired = a.hasPairLink ? 1 : 0;
+  const bPaired = b.hasPairLink ? 1 : 0;
+  if (aPaired !== bPaired) {
+    return bPaired - aPaired;
   }
 
   if (a.subjectWeight !== b.subjectWeight) {

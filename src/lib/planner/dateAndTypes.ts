@@ -3,6 +3,7 @@ import type {
   DayCapacity,
   Homework,
   Material,
+  PlannerOverrides,
   StudyBreak,
   StudyEvent,
   StudyTask,
@@ -300,6 +301,7 @@ export interface GenerateStudyPlanInput {
   planMode: PlanMode;
   todayKey: string;
   startDateKey?: string;
+  plannerOverrides?: PlannerOverrides;
   unallocatedPool?: StudyTask[];
   /** 差分サマリー算出用の前回タスク一覧（任意） */
   previousTasks?: StudyTask[];
