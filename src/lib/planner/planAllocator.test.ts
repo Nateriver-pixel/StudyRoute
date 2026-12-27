@@ -2416,4 +2416,225 @@ describe("Step 5: completed & locked task protection tests", () => {
     expect(day27.some((t) => t.subject === "math")).toBe(false);
     expect(day27.some((t) => t.subject === "english")).toBe(true);
   });
+
+  it("dayConstraints: onlyPaired: true の日にセット紐づきのある端数・余りチャンクも許可されること", () => {
+    const dates = ["2026-12-27", "2026-12-28"];
+    const items: PlannerInputItem[] = [
+      {
+        id: "paired-leftover",
+        materialId: "mat-kobun",
+        title: "古文単語インプット（端数）",
+        subject: "kobun",
+        category: "paired_input",
+        linkedHomeworkId: "hw-kobun-1",
+        linkMode: "pair_ratio",
+        pairRatio: 1,
+        deadlineDate: "2026-12-28",
+        estimatedMinutesTotal: 30,
+      },
+      {
+        id: "unpaired-other",
+        materialId: "mat-math",
+        title: "青チャート（単独）",
+        subject: "math",
+        category: "homework",
+        deadlineDate: "2026-12-28",
+        estimatedMinutesTotal: 40,
+      },
+    ];
+
+    const out = allocateSchedule({
+      items,
+      dates,
+      getRawMaxMinutes: () => 180,
+      dayConstraints: {
+        "2026-12-27": {
+          onlyPaired: true,
+          fillRemaining: false,
+        },
+      },
+    });
+
+    const day27 = out.tasks.filter((t) => t.date === "2026-12-27");
+    expect(day27.some((t) => t.itemId === "paired-leftover")).toBe(true);
+    expect(day27.some((t) => t.itemId === "unpaired-other")).toBe(false);
+  });
+
+  it("dayConstraints: 対象タスクが当日キャパを超える場合に超過許容で押し込まれること", () => {
+    const dates = ["2026-12-27", "2026-12-28"];
+    const items: PlannerInputItem[] = [
+      {
+        id: "math-heavy",
+        materialId: "mat-math",
+        title: "重い数学タスク",
+        subject: "math",
+        category: "homework",
+        deadlineDate: "2026-12-27",
+        estimatedMinutesTotal: 60,
+      },
+    ];
+
+    const out = allocateSchedule({
+      items,
+      dates,
+      getRawMaxMinutes: (d) => (d === "2026-12-27" ? 30 : 120),
+      bufferRatio: 0,
+      dayConstraints: {
+        "2026-12-27": {
+          allowedSubjects: ["math"],
+          fillRemaining: false,
+        },
+      },
+    });
+
+    const day27 = out.tasks.filter((t) => t.date === "2026-12-27");
+    expect(day27.some((t) => t.itemId === "math-heavy")).toBe(true);
+    expect(
+      out.diagnostics.some(
+        (d) =>
+          d.code === "CAPACITY_EXCEEDED" &&
+          d.date === "2026-12-27" &&
+          d.itemId === "math-heavy",
+      ),
+    ).toBe(true);
+  });
+
+  it("dayConstraints: isLockedDate: true の未完了タスクが教科除外・限定より優先されて元の日に残ること", () => {
+    const todayKey = "2026-12-27";
+    const lockedTask: StudyTask = {
+      id: "locked-math-task",
+      date: todayKey,
+      order: 0,
+      title: "数学ロック課題",
+      subject: "math",
+      estimatedMinutes: 30,
+      kind: "homework",
+      homeworkId: "hw-math-locked",
+      done: false,
+      isLockedDate: true,
+    };
+    const preserved = filterPreservedTasksOnRegenerate([lockedTask]);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0].isLockedDate).toBe(true);
+
+    const out = generateStudyPlanWithEngine({
+      todayKey,
+      planMode: "balanced",
+      materials: [],
+      events: [],
+      breaks: [],
+      homeworks: [
+        {
+          id: "hw-math-locked",
+          title: "数学ロック課題",
+          subject: "math",
+          dueDate: "2026-12-28",
+          estimatedMinutes: 30,
+          done: false,
+        },
+        {
+          id: "hw-eng",
+          title: "英語課題",
+          subject: "english",
+          dueDate: "2026-12-28",
+          estimatedMinutes: 30,
+          done: false,
+        },
+      ],
+      capacity: {
+        weekdayMinutes: {
+          sun: 120,
+          mon: 120,
+          tue: 120,
+          wed: 120,
+          thu: 120,
+          fri: 120,
+          sat: 120,
+        },
+        overrides: {},
+        bufferRatio: 0,
+      },
+      plannerOverrides: {
+        dayConstraints: {
+          [todayKey]: {
+            allowedSubjects: ["english"],
+            excludedSubjects: ["math"],
+            fillRemaining: false,
+          },
+        },
+      },
+      previousTasks: preserved,
+    });
+
+    const combined = [...preserved, ...out.tasks];
+    const lockedOnDay = combined.filter(
+      (t) => t.id === "locked-math-task" && t.date === todayKey,
+    );
+    expect(lockedOnDay).toHaveLength(1);
+    expect(lockedOnDay[0].isLockedDate).toBe(true);
+    expect(
+      out.tasks.some((t) => t.date === todayKey && t.subject === "math"),
+    ).toBe(false);
+  });
+
+  it("dayConstraints: 制約により他教科が締切超過する場合でも制約が守られ、deadline_exceeded 診断が出ること", () => {
+    const todayKey = "2026-12-27";
+    const out = generateStudyPlanWithEngine({
+      todayKey,
+      planMode: "balanced",
+      materials: [],
+      events: [],
+      breaks: [],
+      homeworks: [
+        {
+          id: "hw-eng-1",
+          title: "英語宿題",
+          subject: "english",
+          dueDate: todayKey,
+          estimatedMinutes: 30,
+          done: false,
+        },
+        {
+          id: "hw-math-1",
+          title: "数学宿題（締切当日）",
+          subject: "math",
+          dueDate: todayKey,
+          estimatedMinutes: 60,
+          done: false,
+        },
+      ],
+      capacity: {
+        weekdayMinutes: {
+          sun: 120,
+          mon: 120,
+          tue: 120,
+          wed: 120,
+          thu: 120,
+          fri: 120,
+          sat: 120,
+        },
+        overrides: {},
+        bufferRatio: 0,
+      },
+      plannerOverrides: {
+        dayConstraints: {
+          [todayKey]: {
+            allowedSubjects: ["english"],
+            fillRemaining: false,
+          },
+        },
+      },
+    });
+
+    const day27 = out.tasks.filter((t) => t.date === todayKey);
+    expect(day27.some((t) => t.subject === "english")).toBe(true);
+    expect(day27.some((t) => t.subject === "math")).toBe(false);
+    expect(out.diffSummary).toBeDefined();
+    expect(out.diffSummary!.unscheduled).toBeGreaterThan(0);
+    expect(
+      out.diffSummary!.unscheduledItems.some(
+        (item) => item.reason === "deadline_exceeded",
+      ),
+    ).toBe(true);
+  });
 });
