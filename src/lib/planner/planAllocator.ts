@@ -1,5 +1,6 @@
 // src/lib/planner/planAllocator.ts
 import { buildPlanChunks } from "./chunker";
+import { addDays } from "./dateAndTypes";
 import { evaluateSchedule } from "./evaluator";
 import {
   buildCapacityMap,
@@ -35,6 +36,8 @@ export interface AllocateScheduleInput {
   pairRatioOverrides?: Record<string, 1 | 2 | 3>; // セット課題（linkedHomeworkId）ごとの比率上書き
   dayConstraints?: Record<string, DayConstraint>; // 特定日の汎用制約（過去日は呼び出し元で除外）
   completedItemIds?: string[]; // すでに完了している前提アイテムID
+  completedSectionIds?: string[]; // すでに完了している前提単元ID
+  completedSectionLastDates?: Record<string, string>; // 完了済み単元の最終完了日（YYYY-MM-DD）
 }
 
 /**
@@ -104,6 +107,8 @@ export function allocateSchedule(
     pairRatioOverrides,
     dayConstraints,
     completedItemIds = [],
+    completedSectionIds = [],
+    completedSectionLastDates = {},
   } = input;
 
   const effectiveBufferRatio = ignoreBuffer ? 0 : bufferRatio;
@@ -521,7 +526,125 @@ export function allocateSchedule(
 
   const itemFirstScheduledDate = new Map<string, string>();
   const completedItemSet = new Set(completedItemIds);
+  const completedSectionSet = new Set(completedSectionIds);
   const dayOrderCounter = new Map<string, number>();
+
+  // sectionId -> dependsOnSectionId マップ（循環参照・自己参照は安全に無効化）
+  const rawDepBySectionId = new Map<string, string>();
+  for (const item of items) {
+    if (item.sectionId && item.dependsOnSectionId) {
+      rawDepBySectionId.set(item.sectionId, item.dependsOnSectionId);
+    }
+  }
+  const safeDepBySectionId = new Map<string, string>();
+  const ignoredCircularSections = new Set<string>();
+  for (const [secId, depId] of rawDepBySectionId.entries()) {
+    if (secId === depId) {
+      ignoredCircularSections.add(secId);
+      diagnostics.push({
+        code: "PREREQUISITE_BLOCKED",
+        message: `単元「${secId}」の前提単元が自分自身を参照しているため、依存設定を無視して配置しました。`,
+      });
+      continue;
+    }
+    const visited = new Set<string>([secId]);
+    let cur: string | undefined = depId;
+    let isCycle = false;
+    while (cur) {
+      if (visited.has(cur)) {
+        isCycle = true;
+        break;
+      }
+      visited.add(cur);
+      cur = rawDepBySectionId.get(cur);
+    }
+    if (isCycle) {
+      ignoredCircularSections.add(secId);
+      diagnostics.push({
+        code: "PREREQUISITE_BLOCKED",
+        message: `単元「${secId}」の前提単元設定に循環参照が見つかったため、依存設定を無視して配置しました。`,
+      });
+      continue;
+    }
+    safeDepBySectionId.set(secId, depId);
+  }
+
+  // sectionId -> 全チャンク（今回配置対象）
+  const chunksBySectionId = new Map<string, PlanChunk[]>();
+  for (const c of rawChunks) {
+    if (!c.sectionId) continue;
+    const list = chunksBySectionId.get(c.sectionId) ?? [];
+    list.push(c);
+    chunksBySectionId.set(c.sectionId, list);
+  }
+
+  // sectionId -> その単元に依存している単元ID一覧（改善ループ用）
+  const dependentSectionIdsByDep = new Map<string, string[]>();
+  for (const [secId, depId] of safeDepBySectionId.entries()) {
+    const list = dependentSectionIdsByDep.get(depId) ?? [];
+    list.push(secId);
+    dependentSectionIdsByDep.set(depId, list);
+  }
+
+  /**
+   * dependsOnSectionId による解禁日（YYYY-MM-DD）を算出する
+   * - null: 依存なし（または循環/自己参照で無効化済み）
+   * - undefined: 前提単元の全チャンクがまだ配置完了していない
+   * - string: 解禁日（この日以降のみ配置可能）
+   */
+  const getSectionDependencyUnlockDate = (
+    chunk: PlanChunk,
+  ): string | null | undefined => {
+    const depSectionId =
+      chunk.sectionId && safeDepBySectionId.has(chunk.sectionId)
+        ? safeDepBySectionId.get(chunk.sectionId)
+        : chunk.dependsOnSectionId &&
+            (!chunk.sectionId || !ignoredCircularSections.has(chunk.sectionId))
+          ? chunk.dependsOnSectionId
+          : undefined;
+    if (!depSectionId) return null;
+
+    const depChunks = chunksBySectionId.get(depSectionId) ?? [];
+    if (depChunks.length === 0) {
+      // 今回配置対象に前提単元のチャンクがない（全完了済み等）
+      const completedLast = completedSectionLastDates[depSectionId];
+      const firstDate = sortedDates[0];
+      if (!completedLast) return firstDate ?? null;
+      if (completedSectionSet.has(depSectionId) && firstDate && completedLast < firstDate) {
+        return firstDate;
+      }
+      if (firstDate && completedLast < firstDate) {
+        return firstDate;
+      }
+      return addDays(completedLast, 1);
+    }
+
+    // 前提単元の全チャンクが配置済みであること
+    for (const dc of depChunks) {
+      if (!placedChunkIds.has(dc.chunkId)) {
+        return undefined;
+      }
+    }
+
+    let maxDate = completedSectionLastDates[depSectionId] ?? "";
+    for (const t of tasks) {
+      if (t.sectionId === depSectionId && t.date > maxDate) {
+        maxDate = t.date;
+      }
+    }
+    if (!maxDate) return sortedDates[0] ?? null;
+    return addDays(maxDate, 1);
+  };
+
+  const isSectionDependencySatisfied = (
+    chunk: PlanChunk,
+    targetDate: string,
+  ): boolean => {
+    const unlockDate = getSectionDependencyUnlockDate(chunk);
+    if (unlockDate === null) return true;
+    if (unlockDate === undefined) return false;
+    return targetDate >= unlockDate;
+  };
   const usedMaterialCountByDate = new Map<string, number>();
   const pairedLockedChunkIds = new Set<string>();
 
@@ -763,6 +886,10 @@ export function allocateSchedule(
         valid = false;
         break;
       }
+      if (chunk && !isSectionDependencySatisfied(chunk, targetSlot.date)) {
+        valid = false;
+        break;
+      }
       t.date = targetSlot.date;
       t.isRelaxedPairing = targetSlot.isRelaxedPairing;
     }
@@ -838,10 +965,17 @@ export function allocateSchedule(
         )
           continue;
         if (
+          chunkEarlier &&
+          !isSectionDependencySatisfied(chunkEarlier, dateEarly)
+        )
+          continue;
+        if (
           chunkLater &&
           !laterUnitTask.isRelaxedPairing &&
           !isPrerequisiteSatisfied(chunkLater, dateLate)
         )
+          continue;
+        if (chunkLater && !isSectionDependencySatisfied(chunkLater, dateLate))
           continue;
 
         const slotEarly = capacityMap[dateEarly];
@@ -920,6 +1054,9 @@ export function allocateSchedule(
       ) {
         continue;
       }
+      if (!isSectionDependencySatisfied(chunk, date)) {
+        continue;
+      }
       if (!options.ignoreSubjectCap && !canFitSubjectCap(slot, chunk)) {
         continue;
       }
@@ -961,6 +1098,13 @@ export function allocateSchedule(
       const slot = capacityMap[date];
       if (!slot || slot.rawMaxMinutes <= 0) continue;
       if (!isGroupAllowedByDayConstraint([...pairedChunks, hwChunk], date)) {
+        continue;
+      }
+      if (
+        ![...pairedChunks, hwChunk].every((c) =>
+          isSectionDependencySatisfied(c, date),
+        )
+      ) {
         continue;
       }
       let combinedMinutes = getRequiredMinutesForSequenceOnDate(hwChunk, date);
@@ -1223,11 +1367,19 @@ export function allocateSchedule(
   }
 
   // 第2パス：保留分を段階緩和して配置（最初は早期ウィンドウ、無理なら締切当日まで解放）
+  // dependsOnSectionId の依存元が後から配置されるケースに備え、配置が進む限り複数ラウンド再試行する
   deferredForRetry.sort(comparePlanChunks);
   const splitPairChunkIds = new Set<string>();
+  const unscheduledChunkIds = new Set<string>();
 
-  for (const chunk of deferredForRetry) {
-    if (placedChunkIds.has(chunk.chunkId)) continue;
+  for (let retryRound = 0; retryRound < 5; retryRound++) {
+    const isFinalRound = retryRound === 4;
+    for (const chunk of deferredForRetry) {
+      if (placedChunkIds.has(chunk.chunkId)) continue;
+      // 依存元が未配置の間は最終ラウンドまで見送る
+      if (!isFinalRound && getSectionDependencyUnlockDate(chunk) === undefined) {
+        continue;
+      }
 
     if (isActivePairedInput(chunk) && !splitPairChunkIds.has(chunk.chunkId)) {
       const pairBundle = findPairedGroupAndHomework(chunk);
@@ -1480,6 +1632,11 @@ export function allocateSchedule(
     }
 
     // 4. 締切日以降へは流さず unscheduled へ入れ、警告を出す
+    if (unscheduledChunkIds.has(chunk.chunkId)) continue;
+    if (!isFinalRound && getSectionDependencyUnlockDate(chunk) === undefined) {
+      continue;
+    }
+    unscheduledChunkIds.add(chunk.chunkId);
     const message = chunk.deadlineDate
       ? `「${chunk.title}」（${chunk.estimatedMinutes}分）は締切（${chunk.deadlineDate}）までに物理的に収まらなかったため未配置になりました。`
       : `「${chunk.title}」（${chunk.estimatedMinutes}分）は対象期間の容量上限を超えたため配置できませんでした。`;
@@ -1494,6 +1651,8 @@ export function allocateSchedule(
       itemId: chunk.itemId,
       materialId: chunk.materialId,
     });
+    }
+    if (placedChunkIds.size === rawChunks.length) break;
   }
 
   // 第2.5パス：frontload_before_homework モードのインプットチャンクを、
@@ -1704,6 +1863,24 @@ export function allocateSchedule(
         const hwTask = tasks.find((t) => t.chunkId === linkedHwChunkId);
         if (hwTask && hwTask.date < maxSeqDate) {
           maxSeqDate = hwTask.date;
+        }
+      }
+      // このタスク自身の前提単元（dependsOnSectionId）の解禁日より前には動かさない
+      const depUnlockDate = getSectionDependencyUnlockDate(chunk);
+      if (depUnlockDate && depUnlockDate > minSeqDate) {
+        minSeqDate = depUnlockDate;
+      }
+      // このタスクが他の単元の前提単元になっている場合、依存先タスクの配置日より後（同日含む）には動かさない
+      if (task.sectionId) {
+        const depSecIds = dependentSectionIdsByDep.get(task.sectionId);
+        if (depSecIds && depSecIds.length > 0) {
+          for (const other of tasks) {
+            if (!other.sectionId || !depSecIds.includes(other.sectionId)) continue;
+            const prevDay = addDays(other.date, -1);
+            if (prevDay < maxSeqDate) {
+              maxSeqDate = prevDay;
+            }
+          }
         }
       }
       for (const other of tasks) {

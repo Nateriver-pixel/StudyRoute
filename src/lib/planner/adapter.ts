@@ -406,6 +406,8 @@ export function generateStudyPlanWithEngine(
           durationFactor: sec.durationFactor,
           paceFactor: mat.paceFactor ?? PLANNER_DEFAULTS.initialPaceFactor,
           prerequisiteItemId: sec.prerequisiteItemId,
+          dependsOnSectionId: sec.dependsOnSectionId,
+          round: sec.round,
           linkedHomeworkId: sec.linkedHomeworkId,
           linkMode: sec.linkMode,
           pairRatio: sec.pairRatio,
@@ -495,12 +497,22 @@ export function generateStudyPlanWithEngine(
   const dates = buildDateRange(effectiveStartKey, maxDeadline);
 
   // --- 3.5. ピン留め（isLockedDate）された未完了タスクの時間を固定枠として差し引く ---
+  // あわせて完了済みタスクの最終日付（sectionId単位）を収集し、周数依存（dependsOnSectionId）の解禁日算出に使う
   const fixedMinutesByDate: Record<string, number> = {};
+  const completedSectionLastDates: Record<string, string> = {};
+  const completedSectionIds = new Set<string>();
   if (input.previousTasks) {
     for (const prev of input.previousTasks) {
       if (!prev.isCompleted && prev.isLockedDate === true) {
         fixedMinutesByDate[prev.date] =
           (fixedMinutesByDate[prev.date] ?? 0) + prev.estimatedMinutes;
+      }
+      if (prev.isCompleted && prev.sectionId) {
+        completedSectionIds.add(prev.sectionId);
+        const curMax = completedSectionLastDates[prev.sectionId];
+        if (!curMax || prev.date > curMax) {
+          completedSectionLastDates[prev.sectionId] = prev.date;
+        }
       }
     }
   }
@@ -523,6 +535,8 @@ export function generateStudyPlanWithEngine(
           ),
         )
       : undefined,
+    completedSectionIds: [...completedSectionIds],
+    completedSectionLastDates,
   });
 
   // --- 5. 出力型の変換 ---

@@ -93,6 +93,8 @@ export const MaterialSectionSchema = z.object({
   eventIds: z.array(z.string()).default([]),
   category: PlanCategorySchema.optional(),
   prerequisiteItemId: z.string().optional(),
+  dependsOnSectionId: z.string().optional(),
+  round: z.number().int().min(1).optional(),
   linkedHomeworkId: z.string().optional(),
   linkMode: LinkModeSchema.optional(),
   pairRatio: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),

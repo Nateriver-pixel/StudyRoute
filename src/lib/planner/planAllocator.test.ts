@@ -2638,3 +2638,183 @@ describe("Step 5: completed & locked task protection tests", () => {
     ).toBe(true);
   });
 });
+
+describe("dependsOnSectionId / round (周数・前提単元機能)", () => {
+  const dates = [
+    "2026-12-27",
+    "2026-12-28",
+    "2026-12-29",
+    "2026-12-30",
+    "2026-12-31",
+    "2027-01-01",
+    "2027-01-02",
+  ];
+
+  it("1. 2周目が1周目の最終配置日より前・同じ日に配置されず、翌日以降に配置されること", () => {
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "sec_eiken_r1",
+          materialId: "eiken-past",
+          sectionId: "sec-r1",
+          title: "英検過去問 1周目",
+          subject: "english",
+          category: "eiken",
+          round: 1,
+          estimatedMinutesTotal: 120,
+          deadlineDate: "2026-12-30",
+        },
+        {
+          id: "sec_eiken_r2",
+          materialId: "eiken-past",
+          sectionId: "sec-r2",
+          dependsOnSectionId: "sec-r1",
+          title: "英検過去問 2周目",
+          subject: "english",
+          category: "eiken",
+          round: 2,
+          estimatedMinutesTotal: 60,
+          deadlineDate: "2027-01-02",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 120,
+      bufferRatio: 0,
+    });
+
+    const r1Tasks = result.tasks.filter((t) => t.sectionId === "sec-r1");
+    const r2Tasks = result.tasks.filter((t) => t.sectionId === "sec-r2");
+    expect(r1Tasks.length).toBeGreaterThan(0);
+    expect(r2Tasks.length).toBeGreaterThan(0);
+
+    const r1LastDate = r1Tasks.reduce(
+      (max, t) => (t.date > max ? t.date : max),
+      "",
+    );
+    const r2FirstDate = r2Tasks.reduce(
+      (min, t) => (t.date < min ? t.date : min),
+      "9999-12-31",
+    );
+    expect(r2FirstDate > r1LastDate).toBe(true);
+  });
+
+  it("2. 1周目のキャパ変更等で後ろにズレたとき、2周目も自動で後ろにズレること", () => {
+    const baseItems: PlannerInputItem[] = [
+      {
+        id: "sec_eiken_r1",
+        materialId: "eiken-past",
+        sectionId: "sec-r1",
+        title: "英検過去問 1周目",
+        subject: "english",
+        category: "eiken",
+        round: 1,
+        estimatedMinutesTotal: 60,
+        deadlineDate: "2026-12-30",
+      },
+      {
+        id: "sec_eiken_r2",
+        materialId: "eiken-past",
+        sectionId: "sec-r2",
+        dependsOnSectionId: "sec-r1",
+        title: "英検過去問 2周目",
+        subject: "english",
+        category: "eiken",
+        round: 2,
+        estimatedMinutesTotal: 60,
+        deadlineDate: "2027-01-02",
+      },
+    ];
+
+    const normal = allocateSchedule({
+      items: baseItems,
+      dates,
+      getRawMaxMinutes: () => 120,
+      bufferRatio: 0,
+    });
+    const delayed = allocateSchedule({
+      items: baseItems,
+      dates,
+      // 初日2日を0分にして1周目を後ろにズラす
+      getRawMaxMinutes: (d) =>
+        d === "2026-12-27" || d === "2026-12-28" ? 0 : 120,
+      bufferRatio: 0,
+    });
+
+    const normalR1 = normal.tasks.find((t) => t.sectionId === "sec-r1")!;
+    const normalR2 = normal.tasks.find((t) => t.sectionId === "sec-r2")!;
+    const delayedR1 = delayed.tasks.find((t) => t.sectionId === "sec-r1")!;
+    const delayedR2 = delayed.tasks.find((t) => t.sectionId === "sec-r2")!;
+
+    expect(delayedR1.date > normalR1.date).toBe(true);
+    expect(delayedR2.date > normalR2.date).toBe(true);
+    expect(delayedR2.date > delayedR1.date).toBe(true);
+  });
+
+  it("3. 1周目がすべて完了済みの場合、2周目が計画開始日から配置可能になること", () => {
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "sec_eiken_r2",
+          materialId: "eiken-past",
+          sectionId: "sec-r2",
+          dependsOnSectionId: "sec-r1",
+          title: "英検過去問 2周目",
+          subject: "english",
+          category: "eiken",
+          round: 2,
+          estimatedMinutesTotal: 60,
+          deadlineDate: "2027-01-02",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 120,
+      bufferRatio: 0,
+      completedSectionIds: ["sec-r1"],
+      completedSectionLastDates: {
+        "sec-r1": "2026-12-20", // 計画開始日(2026-12-27)より前に完了済み
+      },
+    });
+
+    const r2Tasks = result.tasks.filter((t) => t.sectionId === "sec-r2");
+    expect(r2Tasks).toHaveLength(1);
+    expect(r2Tasks[0].date).toBe("2026-12-27");
+  });
+
+  it("4. 循環参照（A→B→A）でも無限ループせず安全にフォールバックすること", () => {
+    const result = allocateSchedule({
+      items: [
+        {
+          id: "sec_a",
+          materialId: "mat-cycle",
+          sectionId: "sec-a",
+          dependsOnSectionId: "sec-b",
+          title: "単元A",
+          subject: "english",
+          category: "eiken",
+          estimatedMinutesTotal: 30,
+          deadlineDate: "2026-12-30",
+        },
+        {
+          id: "sec_b",
+          materialId: "mat-cycle",
+          sectionId: "sec-b",
+          dependsOnSectionId: "sec-a",
+          title: "単元B",
+          subject: "english",
+          category: "eiken",
+          estimatedMinutesTotal: 30,
+          deadlineDate: "2026-12-30",
+        },
+      ],
+      dates,
+      getRawMaxMinutes: () => 120,
+      bufferRatio: 0,
+    });
+
+    expect(result.tasks.length).toBe(2);
+    expect(result.unscheduled).toHaveLength(0);
+    expect(
+      result.diagnostics.some((d) => d.message.includes("循環参照")),
+    ).toBe(true);
+  });
+});

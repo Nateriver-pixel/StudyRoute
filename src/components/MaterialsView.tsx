@@ -230,6 +230,8 @@ export function MaterialsView() {
   const [secLinkedHomeworkId, setSecLinkedHomeworkId] = useState("");
   const [secLinkMode, setSecLinkMode] = useState<LinkMode>("pair_ratio");
   const [secPairRatio, setSecPairRatio] = useState<1 | 2 | 3>(1);
+  const [secDependsOnSectionId, setSecDependsOnSectionId] = useState("");
+  const [secRound, setSecRound] = useState<number | "">("");
   const [secDurationFactor, setSecDurationFactor] = useState<number>(1.0);
   const [secEst, setSecEst] = useState<EstimatedMinutesValue>({
     estimatedMinutes: 30,
@@ -1263,6 +1265,40 @@ export function MaterialsView() {
                           </option>
                         ))}
                       </select>
+                      <select
+                        value={secDependsOnSectionId}
+                        onChange={(e) =>
+                          setSecDependsOnSectionId(e.target.value)
+                        }
+                        title="前提単元（この単元の全チャンクが終わってから開始）"
+                        aria-label="前提単元"
+                        className="sm:w-52 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                      >
+                        <option value="">前提単元: なし</option>
+                        {m.sections.map((otherSec) => (
+                          <option key={otherSec.id} value={otherSec.id}>
+                            前提: {otherSec.title}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={secRound}
+                        onChange={(e) =>
+                          setSecRound(
+                            e.target.value ? Number(e.target.value) : "",
+                          )
+                        }
+                        title="周数（任意・表示用）"
+                        aria-label="周数"
+                        className="sm:w-28 shrink-0 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                      >
+                        <option value="">周数: なし</option>
+                        {[1, 2, 3, 4, 5].map((r) => (
+                          <option key={r} value={r}>
+                            {r}周目
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
@@ -1366,6 +1402,12 @@ export function MaterialsView() {
                               Math.abs(secDurationFactor - 1.0) > 0.001
                                 ? secDurationFactor
                                 : undefined,
+                            dependsOnSectionId:
+                              secDependsOnSectionId || undefined,
+                            round:
+                              typeof secRound === "number" && secRound >= 1
+                                ? secRound
+                                : undefined,
                             unitCount: secEst.unitCount,
                             unitLabel: secEst.unitLabel,
                             minutesPerUnit: secEst.minutesPerUnit,
@@ -1378,6 +1420,8 @@ export function MaterialsView() {
                           setSecLinkedHomeworkId("");
                           setSecLinkMode("pair_ratio");
                           setSecPairRatio(1);
+                          setSecDependsOnSectionId("");
+                          setSecRound("");
                           setSecDurationFactor(1.0);
                           setSecMiniGoal(false);
                           setSecMiniGoalMode("");
@@ -1706,6 +1750,49 @@ export function MaterialsView() {
                               {DURATION_FACTOR_OPTIONS.map((opt) => (
                                 <option key={opt.value} value={opt.value}>
                                   {opt.shortLabel}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={s.dependsOnSectionId ?? ""}
+                              onChange={(e) => {
+                                updateMaterialSection(m.id, s.id, {
+                                  dependsOnSectionId:
+                                    e.target.value || undefined,
+                                  updatedAt: Date.now(),
+                                });
+                              }}
+                              title="前提単元（この単元の全チャンクが終わってから開始）"
+                              aria-label="前提単元"
+                              className="max-w-full min-w-0 px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
+                            >
+                              <option value="">前提単元: なし</option>
+                              {m.sections
+                                .filter((other) => other.id !== s.id)
+                                .map((other) => (
+                                  <option key={other.id} value={other.id}>
+                                    前提: {other.title}
+                                  </option>
+                                ))}
+                            </select>
+                            <select
+                              value={s.round ?? ""}
+                              onChange={(e) => {
+                                updateMaterialSection(m.id, s.id, {
+                                  round: e.target.value
+                                    ? Number(e.target.value)
+                                    : undefined,
+                                  updatedAt: Date.now(),
+                                });
+                              }}
+                              title="周数（任意・表示用）"
+                              aria-label="周数"
+                              className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-violet-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                            >
+                              <option value="">周数: なし</option>
+                              {[1, 2, 3, 4, 5].map((r) => (
+                                <option key={r} value={r}>
+                                  {r}周目
                                 </option>
                               ))}
                             </select>

@@ -114,6 +114,8 @@ export interface PlannerInputItem {
   durationFactor?: number; // 単元別の所要時間係数（例: 読むだけ=0.5、デフォルト1.0）
   paceFactor?: number; // 教材別補正係数（未指定時は 1.0）
   prerequisiteItemId?: string; // 前提となるアイテムID（例：国語宿題→富井・早覚え）
+  dependsOnSectionId?: string; // 前提となる単元ID（この単元の全チャンク終了後に開始）
+  round?: number; // 表示用の周数（例: 1, 2）
   linkedHomeworkId?: string; // T2がどのT1宿題に紐付くか
   linkMode?: LinkMode; // セット紐付け時の配分モード（デフォルト "pair_ratio"）
   pairRatio?: 1 | 2 | 3; // 宿題1チャンクに対するインプット教材のセットチャンク数（デフォルト1）
@@ -158,6 +160,8 @@ export interface PlanChunk {
   units: number[];
   estimatedMinutes: number; // 5分単位切り上げ済み（最低5分）
   prerequisiteItemId?: string;
+  dependsOnSectionId?: string;
+  round?: number;
   linkedHomeworkId?: string;
   hasPairLink?: boolean;
   isPriorityBoosted?: boolean;
