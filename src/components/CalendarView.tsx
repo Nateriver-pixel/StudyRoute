@@ -1225,25 +1225,29 @@ export function CalendarView() {
                   <div
                     key={c.key}
                     onClick={() => setSelectedDetailDate(c.key)}
-                    className={`min-h-[82px] rounded-lg border p-1.5 flex flex-col gap-1 transition cursor-pointer ${getCellBaseBg(c.weekday, isToday, isHoliday, dayBreaks)}`}
+                    className={`min-h-[82px] rounded-lg border p-1 sm:p-1.5 flex flex-col gap-1 overflow-hidden transition cursor-pointer ${getCellBaseBg(c.weekday, isToday, isHoliday, dayBreaks)}`}
                   >
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-1 min-w-0">
                       <div className="flex items-center gap-1 min-w-0">
                         <span
-                          className={`text-[10px] font-black ${isToday ? "text-indigo-500" : getWeekdayTextColor(c.weekday, isHoliday)}`}
+                          className={`text-[10px] font-black leading-none ${
+                            isToday
+                              ? "inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-600 text-white sm:w-auto sm:h-auto sm:rounded-none sm:bg-transparent sm:text-indigo-500"
+                              : getWeekdayTextColor(c.weekday, isHoliday)
+                          }`}
                         >
                           {c.num}
                         </span>
                         {isToday && (
-                          <span className="px-1 py-0.5 rounded bg-indigo-600 text-white text-[8px] font-black leading-none shrink-0">
+                          <span className="hidden sm:inline-block px-1 py-0.5 rounded bg-indigo-600 text-white text-[8px] font-black leading-none shrink-0">
                             今日
                           </span>
                         )}
                       </div>
                       {count > 0 && (
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1 max-w-full min-w-0 shrink-0">
                           <span
-                            className={`text-[9px] font-black px-1 rounded ${loadBadgeClass}`}
+                            className={`text-[8px] sm:text-[9px] font-black tabular-nums leading-tight px-0.5 sm:px-1 rounded truncate ${loadBadgeClass}`}
                             title={
                               typeof dayCap === "number" && dayCap > 0
                                 ? `${count}件 / 合計${dayTotalMinutes}分（上限${dayCap}分）`
@@ -1266,10 +1270,10 @@ export function CalendarView() {
                       </div>
                     )}
                     {(holidayName || dayBreaks.length > 0) && (
-                      <div className="flex flex-col gap-0.5 overflow-hidden">
+                      <div className="flex flex-col gap-0.5 w-full min-w-0 overflow-hidden">
                         {holidayName && (
                           <span
-                            className="truncate text-[8px] font-bold px-1 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                            className="w-full truncate text-[8px] font-bold px-0.5 sm:px-1 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400"
                             title={holidayName}
                           >
                             {holidayName}
@@ -1287,7 +1291,7 @@ export function CalendarView() {
                                 evt.stopPropagation();
                                 openEditBreakModal(brk);
                               }}
-                              className={`w-full text-left truncate text-[8px] font-bold px-1 py-0.5 rounded border cursor-pointer ${
+                              className={`w-full text-left truncate text-[8px] font-bold px-0.5 sm:px-1 py-0.5 rounded border cursor-pointer ${
                                 brk.kind === "long_break"
                                   ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/35"
                                   : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
@@ -1301,7 +1305,7 @@ export function CalendarView() {
                         })}
                       </div>
                     )}
-                    <div className="flex flex-col gap-0.5 overflow-hidden">
+                    <div className="flex flex-col gap-0.5 w-full min-w-0 overflow-hidden">
                       {evs.slice(0, 2).map((e) => (
                         <button
                           key={e.id}
