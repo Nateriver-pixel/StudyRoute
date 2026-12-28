@@ -140,6 +140,7 @@ export function LogModal({
     } else {
       addLog({
         appId: "studyroute",
+        taskId: task?.id,
         subject,
         materialId: selectedMaterialId || undefined,
         materialName: finalName,

@@ -54,6 +54,7 @@ export type TaskFeedback = z.infer<typeof TaskFeedbackSchema>;
 export const StudyLogSchema = z.object({
   id: z.string(),
   appId: z.enum(["tagetomo", "studyroute", "kobun", "chemistry", "other"]),
+  taskId: z.string().optional(),
   subject: SubjectSchema,
   materialId: z.string().optional(),
   materialName: z.string(),

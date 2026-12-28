@@ -11,8 +11,15 @@ import type {
   Material,
   StudyBreak,
   StudyEvent,
+  StudyLog,
   StudyTask,
 } from "../../types/schemas";
+import { StudyLogSchema } from "../../types/schemas";
+import {
+  getStudyStreak,
+  getWeeklyReviewSummary,
+  getWeeklyStudyMinutes,
+} from "../../utils/analytics";
 import { generateStudyPlanWithEngine } from "./adapter";
 import {
   buildPlanChunks,
@@ -2816,5 +2823,157 @@ describe("dependsOnSectionId / round (周数・前提単元機能)", () => {
     expect(
       result.diagnostics.some((d) => d.message.includes("循環参照")),
     ).toBe(true);
+  });
+});
+
+describe("task completion and StudyLog auto-sync tests", () => {
+  it("完了時にStudyLogが自動追加・集計反映され、スキップ除外・二重計上防止・未完了戻し時の除去・既存ログ互換性が保たれること", () => {
+    const prevState = useStudyStore.getState();
+    try {
+      // 1. taskId を持たない既存の StudyLog データが StudyLogSchema を通ること
+      const legacyLogParse = StudyLogSchema.safeParse({
+        id: "log_legacy_1",
+        appId: "studyroute",
+        subject: "english",
+        materialName: "ターゲット1900",
+        durationSec: 600,
+        isUnplanned: false,
+        date: "2026-12-27",
+        timestamp: 1700000000000,
+      });
+      expect(legacyLogParse.success).toBe(true);
+
+      const tasks: StudyTask[] = [
+        {
+          id: "task-log-1",
+          date: "2026-12-28",
+          title: "青チャート P.10〜20",
+          subject: "math",
+          materialId: "mat-1",
+          estimatedMinutes: 30,
+          isCompleted: false,
+          isBufferSlot: false,
+        },
+        {
+          id: "task-log-skip",
+          date: "2026-12-28",
+          title: "スキップ対象タスク",
+          subject: "english",
+          estimatedMinutes: 25,
+          isCompleted: false,
+          isBufferSlot: false,
+        },
+        {
+          id: "task-log-timer",
+          date: "2026-12-28",
+          title: "タイマー計測済みタスク",
+          subject: "science",
+          estimatedMinutes: 40,
+          isCompleted: false,
+          isBufferSlot: false,
+        },
+      ];
+
+      useStudyStore.setState({
+        tasks,
+        logs: [legacyLogParse.data!],
+        materials: [],
+      });
+
+      // 2. completeTaskWithFeedback（実測45分）で (45 * 60 = 2700秒) のログが自動追加されること
+      useStudyStore
+        .getState()
+        .completeTaskWithFeedback("task-log-1", 45, "too_slow", {
+          rating: "circle",
+          actualMinutes: 45,
+        });
+
+      let curLogs = useStudyStore.getState().logs;
+      const autoLog = curLogs.find((l) => l.taskId === "task-log-1");
+      expect(autoLog).toBeDefined();
+      expect(autoLog?.durationSec).toBe(2700);
+      expect(autoLog?.date).toBe("2026-12-28");
+
+      // HomeView / WeeklyReviewCard / AnalyticsSection が使う集計関数にそのまま反映されること
+      const streak = getStudyStreak(curLogs, "2026-12-28");
+      expect(streak.currentStreak).toBe(2); // 12/27(legacy) + 12/28(auto)
+      const weekly = getWeeklyStudyMinutes(curLogs, "2026-12-28");
+      expect(weekly[weekly.length - 1]?.minutes).toBe(45);
+      const summary = getWeeklyReviewSummary(
+        curLogs,
+        useStudyStore.getState().tasks,
+        [],
+        "2026-12-28",
+      );
+      expect(summary.totalMinutes).toBe(55); // 10分 + 45分
+
+      // 3. スキップ扱い（rating: "square"）での完了時はログが追加されないこと
+      useStudyStore
+        .getState()
+        .completeTaskWithFeedback("task-log-skip", undefined, undefined, {
+          rating: "square",
+        });
+      expect(
+        useStudyStore.getState().logs.find((l) => l.taskId === "task-log-skip"),
+      ).toBeUndefined();
+
+      // 4. 手動・タイマー計測済みログ（同一 taskId）がある状態で toggleTaskCompleted しても二重計上されないこと
+      const manualTimerLog: StudyLog = {
+        id: "log_manual_timer_1",
+        appId: "studyroute",
+        taskId: "task-log-timer",
+        subject: "science",
+        materialName: "タイマー計測済みタスク",
+        durationSec: 754,
+        isUnplanned: false,
+        date: "2026-12-28",
+        timestamp: 1700000001000,
+      };
+      useStudyStore.setState((s) => ({ logs: [manualTimerLog, ...s.logs] }));
+      useStudyStore.getState().toggleTaskCompleted("task-log-timer");
+
+      const timerLogs = useStudyStore
+        .getState()
+        .logs.filter((l) => l.taskId === "task-log-timer");
+      expect(timerLogs).toHaveLength(1);
+      expect(timerLogs[0].durationSec).toBe(754);
+
+      // 5. 完了 → 未完了に戻したとき、自動生成ログ（task-log-1）が除去されること
+      useStudyStore.getState().toggleTaskCompleted("task-log-1");
+      expect(
+        useStudyStore.getState().logs.find((l) => l.taskId === "task-log-1"),
+      ).toBeUndefined();
+
+      // 6. 実測時間未指定（toggleTaskCompleted）で再完了したときは estimatedMinutes * 60 秒が追加されること
+      useStudyStore.getState().toggleTaskCompleted("task-log-1");
+      const toggledLog = useStudyStore
+        .getState()
+        .logs.find((l) => l.taskId === "task-log-1");
+      expect(toggledLog?.durationSec).toBe(1800);
+
+      // 7. すでに同じ taskId のログが存在する状態で再完了・実測更新された場合、重複追加せずそのログが更新されること
+      useStudyStore.setState((s) => ({
+        tasks: s.tasks.map((t) =>
+          t.id === "task-log-1" ? { ...t, isCompleted: false } : t,
+        ),
+      }));
+      useStudyStore
+        .getState()
+        .completeTaskWithFeedback("task-log-1", 20, "too_fast", {
+          rating: "double_circle",
+          actualMinutes: 20,
+        });
+      const updatedTask1Logs = useStudyStore
+        .getState()
+        .logs.filter((l) => l.taskId === "task-log-1");
+      expect(updatedTask1Logs).toHaveLength(1);
+      expect(updatedTask1Logs[0].durationSec).toBe(1200);
+    } finally {
+      useStudyStore.setState({
+        tasks: prevState.tasks,
+        logs: prevState.logs,
+        materials: prevState.materials,
+      });
+    }
   });
 });

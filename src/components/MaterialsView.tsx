@@ -239,6 +239,10 @@ export function MaterialsView() {
   const [secTimeDrafts, setSecTimeDrafts] = useState<Record<string, string>>(
     {},
   );
+  const [editingRangeSecId, setEditingRangeSecId] = useState<string | null>(
+    null,
+  );
+  const [editSecRangeText, setEditSecRangeText] = useState("");
   const [manualDateSecIds, setManualDateSecIds] = useState<
     Record<string, boolean>
   >({});
@@ -471,6 +475,22 @@ export function MaterialsView() {
     });
     setName("");
     setTotalAmount("");
+  };
+
+  // 既存単元のページ・問題範囲（rangeText）を更新保存する
+  const saveSectionRange = (materialId: string, section: MaterialSection) => {
+    const trimmed = editSecRangeText.trim();
+    const wasTitleSameAsRange =
+      Boolean(section.rangeText?.trim()) &&
+      section.title.trim() === section.rangeText!.trim();
+    updateMaterialSection(materialId, section.id, {
+      ...(wasTitleSameAsRange && trimmed ? { title: trimmed } : {}),
+      rangeText: trimmed || undefined,
+      startUnit: 0,
+      endUnit: 0,
+      updatedAt: Date.now(),
+    });
+    setEditingRangeSecId(null);
   };
 
   return (
@@ -1510,10 +1530,57 @@ export function MaterialsView() {
                             <span className="text-xs font-bold break-words">
                               {s.title}
                             </span>
-                            {rangeLabel && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 shrink-0">
-                                {rangeLabel}
-                              </span>
+                            {editingRangeSecId === s.id ? (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  saveSectionRange(m.id, s);
+                                }}
+                                className="inline-flex items-center gap-1 flex-wrap"
+                              >
+                                <input
+                                  type="text"
+                                  value={editSecRangeText}
+                                  onChange={(e) =>
+                                    setEditSecRangeText(e.target.value)
+                                  }
+                                  placeholder="範囲（例: P.100〜112）"
+                                  aria-label={`${s.title}の範囲`}
+                                  autoFocus
+                                  className="w-36 px-2 py-0.5 text-[11px] rounded bg-white dark:bg-[#121622] border border-indigo-400 text-slate-800 dark:text-slate-100"
+                                />
+                                <button
+                                  type="submit"
+                                  className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  保存
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingRangeSecId(null)}
+                                  className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold cursor-pointer"
+                                >
+                                  キャンセル
+                                </button>
+                              </form>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingRangeSecId(s.id);
+                                  setEditSecRangeText(rangeLabel);
+                                }}
+                                title="範囲を編集"
+                                aria-label={`${s.title}の範囲を編集`}
+                                className={
+                                  rangeLabel
+                                    ? "inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 hover:bg-indigo-500/15 hover:text-indigo-600 dark:hover:text-indigo-300 shrink-0 cursor-pointer transition-colors"
+                                    : "inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-indigo-500/15 hover:text-indigo-600 dark:hover:text-indigo-300 border border-dashed border-slate-300 dark:border-slate-700 shrink-0 cursor-pointer transition-colors"
+                                }
+                              >
+                                <span>{rangeLabel || "＋範囲"}</span>
+                                <i className="fa-solid fa-pen text-[8px] opacity-70"></i>
+                              </button>
                             )}
                             <span
                               className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0"
