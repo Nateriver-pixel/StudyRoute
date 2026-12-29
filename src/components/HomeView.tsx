@@ -815,7 +815,13 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                 目安合計 {reviewResult.totalMinutes}分 / 上限{" "}
                 {reviewResult.budgetMinutes}分（キャパの60%）
               </div>
-              {reviewResult.picked.map((c) => (
+              {reviewResult.picked.map((c) => {
+                // 同じ単元の復習タスクが今日すでに追加済みなら重複追加を防ぐ
+                const alreadyAdded = todayTasks.some(
+                  (t) =>
+                    t.sectionId === c.section.id && t.title.startsWith("復習:"),
+                );
+                return (
                 <div
                   key={`${c.materialId}_${c.section.id}`}
                   className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 space-y-2"
@@ -849,7 +855,9 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                     />
                     <button
                       type="button"
+                      disabled={alreadyAdded}
                       onClick={() =>
+                        !alreadyAdded &&
                         addTask({
                           date: todayKey,
                           title: `復習: ${c.materialName} / ${c.section.title}`,
@@ -861,13 +869,14 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
                           isBufferSlot: true,
                         })
                       }
-                      className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[10px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[10px] font-bold cursor-pointer disabled:opacity-50 disabled:cursor-default"
                     >
-                      ＋今日のタスク
+                      {alreadyAdded ? "追加済み" : "＋今日のタスク"}
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               {reviewResult.overflowCount > 0 && (
                 <p className="text-[11px] font-bold text-amber-500 text-center">
                   他{reviewResult.overflowCount}件は翌週送り

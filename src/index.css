@@ -227,11 +227,26 @@ select {
   -webkit-touch-callout: none;
 }
 
-/* スマホの入力フォーカス時に画面がズームして崩れるのを防ぎ、文字サイズを最適化 */
-input[type="text"],
-input[type="number"],
-select {
-  font-size: 16px !important;
+/*
+ * iOS Safari のフォーカス時ズーム対策（タッチ端末のみ）。
+ * @layer base に置くことで、text-xs / text-[11px] 等を明示した小さなインライン入力欄は
+ * Tailwind ユーティリティ側が優先され、16px 強制による枠はみ出しを防ぐ。
+ * （フォーカスズーム自体は index.html の viewport maximum-scale=1 でも抑止されている）
+ */
+@layer base {
+  @media (pointer: coarse) {
+    input[type="text"],
+    input[type="number"],
+    input[type="date"],
+    input[type="time"],
+    input[type="email"],
+    input[type="password"],
+    input[type="search"],
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
 }
 
 /* ===== 正解・不正解の視覚エフェクト強化 ===== */

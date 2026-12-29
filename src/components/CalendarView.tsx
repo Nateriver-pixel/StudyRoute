@@ -174,7 +174,8 @@ export function CalendarView() {
     };
   }, []);
 
-  const todayKey = useMemo(() => toKey(new Date()), []);
+  // 日付をまたいでも正しい「今日」を参照できるよう、レンダー毎に算出する
+  const todayKey = toKey(new Date());
   const year = cursorDate.getFullYear();
   const month = cursorDate.getMonth();
 

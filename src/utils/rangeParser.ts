@@ -10,7 +10,8 @@ export interface ParsedRange {
  * パースできない場合は null を返す。
  */
 export function parseRangeUnits(text: string): ParsedRange | null {
-  const trimmed = text.trim();
+  // NFKC 正規化で全角英数・記号（例: Ｐ．１０〜２０）を半角へ揃える
+  const trimmed = text.normalize("NFKC").trim();
   if (!trimmed) return null;
 
   // 括弧や前後の装飾を考慮しつつ、先頭の接頭辞（数字および区間記号の手前まで）を抽出
@@ -39,7 +40,8 @@ export function parseRangeUnits(text: string): ParsedRange | null {
   // 区間記号前後の空白や、二重プレフィックス（例: P1〜P150の2つ目のP）を綺麗にする
   // 例: "1〜P150" や "1〜150"
   const normalizedBody = rawBody
-    .replace(/[PＰpｐ]\s*/gi, "")
+    // 英単語の一部（例: Step）を削らないよう、英字に続かない数字直前の P / P. のみ除去
+    .replace(/(?<![A-Za-z])[Pp]\.?\s*(?=\d)/g, "")
     .replace(/\s*([~〜\-ー–—～to]|TO)\s*/gi, "$1");
 
   // 区切り文字（カンマ, 読点, 中黒, セミコロン, 空白）で分割

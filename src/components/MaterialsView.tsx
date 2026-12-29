@@ -243,6 +243,12 @@ export function MaterialsView() {
     null,
   );
   const [editSecRangeText, setEditSecRangeText] = useState("");
+  // 単元名・メモのインライン編集用
+  const [editingInfoSecId, setEditingInfoSecId] = useState<string | null>(
+    null,
+  );
+  const [editSecInfoTitle, setEditSecInfoTitle] = useState("");
+  const [editSecInfoMemo, setEditSecInfoMemo] = useState("");
   const [manualDateSecIds, setManualDateSecIds] = useState<
     Record<string, boolean>
   >({});
@@ -856,7 +862,14 @@ export function MaterialsView() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => deleteHomework(h.id)}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `宿題「${h.title}」を削除しますか？`,
+                                    )
+                                  )
+                                    deleteHomework(h.id);
+                                }}
                                 className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
                                 aria-label="宿題を削除"
                               >
@@ -1165,7 +1178,14 @@ export function MaterialsView() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteMaterial(m.id)}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `教材「${m.name}」とその単元（${m.sections.length}件）を削除しますか？`,
+                        )
+                      )
+                        deleteMaterial(m.id);
+                    }}
                     className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
                   >
                     <i className="fa-solid fa-trash text-xs"></i>
@@ -1527,9 +1547,71 @@ export function MaterialsView() {
                       >
                         <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-bold break-words">
-                              {s.title}
-                            </span>
+                            {editingInfoSecId === s.id ? (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const t = editSecInfoTitle.trim();
+                                  if (!t) return;
+                                  updateMaterialSection(m.id, s.id, {
+                                    title: t,
+                                    memo: editSecInfoMemo.trim() || undefined,
+                                    updatedAt: Date.now(),
+                                  });
+                                  setEditingInfoSecId(null);
+                                }}
+                                className="flex items-center gap-1 flex-wrap w-full"
+                              >
+                                <input
+                                  type="text"
+                                  value={editSecInfoTitle}
+                                  onChange={(e) =>
+                                    setEditSecInfoTitle(e.target.value)
+                                  }
+                                  placeholder="単元名"
+                                  aria-label="単元名"
+                                  autoFocus
+                                  className="flex-1 min-w-[120px] px-2 py-0.5 text-[11px] rounded bg-white dark:bg-[#121622] border border-indigo-400 text-slate-800 dark:text-slate-100"
+                                />
+                                <input
+                                  type="text"
+                                  value={editSecInfoMemo}
+                                  onChange={(e) =>
+                                    setEditSecInfoMemo(e.target.value)
+                                  }
+                                  placeholder="メモ（任意）"
+                                  aria-label="メモ"
+                                  className="flex-1 min-w-[100px] px-2 py-0.5 text-[11px] rounded bg-white dark:bg-[#121622] border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100"
+                                />
+                                <button
+                                  type="submit"
+                                  className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  保存
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingInfoSecId(null)}
+                                  className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold cursor-pointer"
+                                >
+                                  キャンセル
+                                </button>
+                              </form>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingInfoSecId(s.id);
+                                  setEditSecInfoTitle(s.title);
+                                  setEditSecInfoMemo(s.memo ?? "");
+                                }}
+                                title="単元名・メモを編集"
+                                className="text-xs font-bold break-words text-left cursor-pointer hover:text-indigo-500 inline-flex items-center gap-1"
+                              >
+                                {s.title}
+                                <i className="fa-solid fa-pen text-[8px] opacity-50"></i>
+                              </button>
+                            )}
                             {editingRangeSecId === s.id ? (
                               <form
                                 onSubmit={(e) => {
@@ -1973,7 +2055,14 @@ export function MaterialsView() {
                           />
                           <button
                             type="button"
-                            onClick={() => deleteMaterialSection(m.id, s.id)}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `単元「${s.title}」を削除しますか？`,
+                                )
+                              )
+                                deleteMaterialSection(m.id, s.id);
+                            }}
                             className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
                             title="単元を削除"
                           >

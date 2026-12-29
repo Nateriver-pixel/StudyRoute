@@ -85,6 +85,8 @@ export function TocImageModal({
         title: d.title.trim(),
         startUnit: start,
         endUnit: Number(d.endUnit) || start,
+        // 手入力フォームと同様に考査範囲をデフォルトONにする
+        isExamScope: true,
         eventIds: [],
       });
     }
