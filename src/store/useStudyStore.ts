@@ -69,6 +69,46 @@ const BackupPayloadSchema = z.object({
 
 export type ImportBackupResult = { ok: true } | { ok: false; error: string };
 
+export type BackupSyncPayload = Pick<
+  StudyStoreState,
+  | "materials"
+  | "events"
+  | "breaks"
+  | "homeworks"
+  | "tasks"
+  | "logs"
+  | "activeProfile"
+  | "capacityProfiles"
+  | "planMode"
+  | "plannerOverrides"
+  | "theme"
+  | "showMajorGoalCountdown"
+  | "frameworkHistory"
+>;
+
+/**
+ * JSONバックアップ出力およびクラウド同期で共通利用する保存対象データを抽出する
+ */
+export function buildBackupPayload(
+  state: BackupSyncPayload,
+): BackupSyncPayload {
+  return {
+    materials: state.materials,
+    events: state.events,
+    breaks: state.breaks,
+    homeworks: state.homeworks,
+    tasks: state.tasks,
+    logs: state.logs,
+    activeProfile: state.activeProfile,
+    capacityProfiles: state.capacityProfiles,
+    planMode: state.planMode,
+    plannerOverrides: state.plannerOverrides,
+    theme: state.theme,
+    showMajorGoalCountdown: state.showMajorGoalCountdown,
+    frameworkHistory: state.frameworkHistory,
+  };
+}
+
 const DEFAULT_REGULAR: DayCapacity = {
   profileName: "regular",
   weekdayMinutes: {
@@ -1106,6 +1146,7 @@ export const useStudyStore = create<StudyStoreState>()(
           planMode: parsed.data.planMode,
           plannerOverrides: parsed.data.plannerOverrides ?? {},
           theme: parsed.data.theme,
+          showMajorGoalCountdown: parsed.data.showMajorGoalCountdown ?? true,
           frameworkHistory: (parsed.data.frameworkHistory ?? []).slice(
             0,
             MAX_FRAMEWORK_HISTORY,

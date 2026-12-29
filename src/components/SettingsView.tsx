@@ -1,5 +1,9 @@
 import { useRef, useState, type ChangeEvent } from "react";
-import { useStudyStore, type WeekdayKey } from "../store/useStudyStore";
+import {
+  buildBackupPayload,
+  useStudyStore,
+  type WeekdayKey,
+} from "../store/useStudyStore";
 import type { StudyEvent } from "../types/schemas";
 import { getTodayKey } from "../utils/analytics";
 import { convertTagetomoLogsToStudyLogs } from "../utils/externalSync";
@@ -27,10 +31,7 @@ const EVT: Record<StudyEvent["type"], string> = {
 
 export function SettingsView() {
   const {
-    materials,
     events,
-    homeworks,
-    tasks,
     logs,
     activeProfile,
     capacityProfiles,
@@ -116,17 +117,7 @@ export function SettingsView() {
   };
 
   const handleExport = () => {
-    const payload = {
-      materials,
-      events,
-      homeworks,
-      tasks,
-      logs,
-      activeProfile,
-      capacityProfiles,
-      planMode,
-      theme,
-    };
+    const payload = buildBackupPayload(useStudyStore.getState());
     const json = JSON.stringify(payload, null, 2);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);

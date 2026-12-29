@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useStudyStore } from "../store/useStudyStore";
+import { buildBackupPayload, useStudyStore } from "../store/useStudyStore";
 import {
   isFirebaseConfigured,
   loginWithGoogle,
@@ -54,17 +54,6 @@ export function AuthModal({
   lastSyncedAt,
   onSyncComplete,
 }: AuthModalProps) {
-  const {
-    materials,
-    events,
-    homeworks,
-    tasks,
-    logs,
-    activeProfile,
-    capacityProfiles,
-    planMode,
-    theme,
-  } = useStudyStore();
   const [nickname, setNickname] = useState("");
   const [inputNickname, setInputNickname] = useState("");
   const [email, setEmail] = useState("");
@@ -156,15 +145,7 @@ export function AuthModal({
     try {
       const ok = await syncStateToCloud(ownerUid, {
         nickname,
-        materials,
-        events,
-        homeworks,
-        tasks,
-        logs,
-        activeProfile,
-        capacityProfiles,
-        planMode,
-        theme,
+        ...buildBackupPayload(useStudyStore.getState()),
       });
       if (ok) {
         onSyncComplete?.(Date.now());

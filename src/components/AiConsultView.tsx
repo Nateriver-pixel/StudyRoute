@@ -700,12 +700,12 @@ ${itemsSummary}`;
                     if (c.onlyPaired) labels.push("セットのみ");
                     if (c.allowedSubjects?.length) {
                       labels.push(
-                        `${c.allowedSubjects.map((s) => subjectOptions.find((o) => o.value === s)?.label ?? s).join("・")}のみ`,
+                        `${c.allowedSubjects.map((s) => SUBJECT_OPTIONS.find((o) => o.value === s)?.label ?? s).join("・")}のみ`,
                       );
                     }
                     if (c.excludedSubjects?.length) {
                       labels.push(
-                        `${c.excludedSubjects.map((s) => subjectOptions.find((o) => o.value === s)?.label ?? s).join("・")}除外`,
+                        `${c.excludedSubjects.map((s) => SUBJECT_OPTIONS.find((o) => o.value === s)?.label ?? s).join("・")}除外`,
                       );
                     }
                     if (c.fillRemaining === false) labels.push("余白残す");

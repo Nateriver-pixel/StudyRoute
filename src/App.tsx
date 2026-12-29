@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useStudyStore } from "./store/useStudyStore";
+import { buildBackupPayload, useStudyStore } from "./store/useStudyStore";
 import { HomeView } from "./components/HomeView";
 import { CalendarView } from "./components/CalendarView";
 import { MaterialsView } from "./components/MaterialsView";
@@ -35,8 +35,10 @@ export default function App() {
     activeProfile,
     capacityProfiles,
     planMode,
+    plannerOverrides,
     theme,
     showMajorGoalCountdown,
+    frameworkHistory,
     toggleTheme,
     importBackupData,
   } = useStudyStore();
@@ -50,7 +52,9 @@ export default function App() {
   const syncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    let active = true;
     const unsubscribe = subscribeAuthState(async (user) => {
+      if (!active) return;
       setCurrentUser(user);
       if (!user) {
         setIsCloudLoaded(false);
@@ -60,20 +64,32 @@ export default function App() {
       setIsCloudLoaded(false);
       try {
         const cloudData = await fetchStateFromCloud(user.uid);
+        if (!active) return;
         if (cloudData) {
-          importBackupData(cloudData);
-          // クラウドデータの読み込みに成功した場合のみ自動保存を許可する
-          setIsCloudLoaded(true);
+          const result = importBackupData(cloudData);
+          if (result.ok) {
+            // クラウドデータの読み込み・検証に成功した場合のみ自動保存を許可する
+            setIsCloudLoaded(true);
+          } else {
+            // 形式不正時はローカルデータでクラウド側を誤って上書きしないよう自動同期を止める
+            console.warn("クラウドデータの検証に失敗しました:", result.error);
+            setSyncStatus("error");
+          }
         } else {
-          // 未存在または空レスポンスの場合は自動上書きを防ぐ
+          // クラウド未作成（新規アカウント等）の場合は以降の自動同期を有効化する
+          setIsCloudLoaded(true);
           setSyncStatus("idle");
         }
       } catch (err) {
+        if (!active) return;
         console.warn("クラウドからの初回データ取得に失敗しました:", err);
         setSyncStatus("error");
       }
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [importBackupData]);
 
   useEffect(() => {
@@ -82,9 +98,11 @@ export default function App() {
     if (
       materials.length === 0 &&
       events.length === 0 &&
+      breaks.length === 0 &&
       homeworks.length === 0 &&
       tasks.length === 0 &&
-      logs.length === 0
+      logs.length === 0 &&
+      frameworkHistory.length === 0
     ) {
       return;
     }
@@ -93,19 +111,24 @@ export default function App() {
     syncTimerRef.current = window.setTimeout(async () => {
       setSyncStatus("syncing");
       try {
-        const ok = await syncStateToCloud(currentUser.uid, {
-          materials,
-          events,
-          breaks,
-          homeworks,
-          tasks,
-          logs,
-          activeProfile,
-          capacityProfiles,
-          planMode,
-          theme,
-          showMajorGoalCountdown,
-        });
+        const ok = await syncStateToCloud(
+          currentUser.uid,
+          buildBackupPayload({
+            materials,
+            events,
+            breaks,
+            homeworks,
+            tasks,
+            logs,
+            activeProfile,
+            capacityProfiles,
+            planMode,
+            plannerOverrides,
+            theme,
+            showMajorGoalCountdown,
+            frameworkHistory,
+          }),
+        );
         if (ok) {
           setLastSyncedAt(Date.now());
           setSyncStatus("synced");
@@ -132,8 +155,10 @@ export default function App() {
     activeProfile,
     capacityProfiles,
     planMode,
+    plannerOverrides,
     theme,
     showMajorGoalCountdown,
+    frameworkHistory,
   ]);
 
   const syncLabel = !currentUser
