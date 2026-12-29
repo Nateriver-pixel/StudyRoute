@@ -195,6 +195,13 @@ export function allocateSchedule(
     const constraint = activeDayConstraints.get(date);
     if (!constraint) return true;
     if (isDayConstraintFillPass && constraint.fillRemaining !== false) {
+      if (
+        constraint.excludedSubjects &&
+        constraint.excludedSubjects.length > 0 &&
+        expandConstraintSubjects(constraint.excludedSubjects).has(chunk.subject)
+      ) {
+        return false;
+      }
       return true;
     }
     return matchesDayConstraint(chunk, constraint, hwIdsWithPairedLink);
@@ -274,14 +281,15 @@ export function allocateSchedule(
     }
   }
 
-  // 同一教材・同一カテゴリ内でページ/チャンク順序を保証するシーケンスグループキー
+  // 同一教材・同一カテゴリ・同一周数レイヤー内でページ/チャンク順序を保証するシーケンスグループキー
   const getSequenceGroupKey = (chunk: PlanChunk): string => {
     if (chunk.units.length > 0) {
       const linkKey =
         chunk.category === "paired_input"
           ? (linkedHomeworkByItemId.get(chunk.itemId) ?? "")
           : "";
-      return `ranged__${chunk.materialId}__${chunk.category}__${linkKey}`;
+      const depKey = `${chunk.round ?? ""}__${chunk.dependsOnSectionId ?? ""}`;
+      return `ranged__${chunk.materialId}__${chunk.category}__${linkKey}__${depKey}`;
     }
     return `item__${chunk.itemId}`;
   };
@@ -1184,22 +1192,29 @@ export function allocateSchedule(
   const deferredSeqGroups = new Set<string>();
 
   // 第0.5パス：dayConstraints がある日付に対象タスク（ペア単位）を優先配置する
-  // 入りきらない場合は仕様 2B としてキャパ超過を許容して押し込む
+  // 前提単元・前提アイテム制約および当日の usableMinutes 上限を守り、超過分は後続パスへ回す
   if (activeDayConstraints.size > 0) {
-    const constrainedDates = [...activeDayConstraints.keys()].sort((a, b) =>
-      a.localeCompare(b),
-    );
-    for (const targetDate of constrainedDates) {
+    const tryPopulateConstrainedDate = (
+      targetDate: string,
+      constraint: DayConstraint,
+      relaxCaps: boolean,
+    ) => {
       const slot = capacityMap[targetDate];
-      if (!slot || slot.rawMaxMinutes <= 0) continue;
-      const constraint = activeDayConstraints.get(targetDate)!;
-      const allowOverCapacity = true;
+      if (!slot || slot.rawMaxMinutes <= 0 || slot.usableMinutes <= 0) return;
+      const skippedSeqGroupsOnDate = new Set<string>();
 
       for (const chunk of sortedChunks) {
         if (placedChunkIds.has(chunk.chunkId)) continue;
         if (chunk.effectiveTier === CATEGORY_TIER.fixed) continue;
         if (isFrontloadPairedInput(chunk)) continue;
-        if (chunk.deadlineDate && targetDate > chunk.deadlineDate) continue;
+
+        const seqKey = getSequenceGroupKey(chunk);
+        if (skippedSeqGroupsOnDate.has(seqKey)) continue;
+
+        if (chunk.deadlineDate && targetDate > chunk.deadlineDate) {
+          skippedSeqGroupsOnDate.add(seqKey);
+          continue;
+        }
         if (!matchesDayConstraint(chunk, constraint, hwIdsWithPairedLink)) {
           continue;
         }
@@ -1208,40 +1223,93 @@ export function allocateSchedule(
           const pairBundle = findPairedGroupAndHomework(chunk);
           if (pairBundle) {
             const { pairedChunks, hwChunk: linkedHw } = pairBundle;
-            const pairDeadline = getEarliestDeadline([
-              ...pairedChunks,
-              linkedHw,
-            ]);
-            if (pairDeadline && targetDate > pairDeadline) continue;
+            const bundleChunks = [...pairedChunks, linkedHw];
+            const pairDeadline = getEarliestDeadline(bundleChunks);
+            if (pairDeadline && targetDate > pairDeadline) {
+              for (const bc of bundleChunks) {
+                skippedSeqGroupsOnDate.add(getSequenceGroupKey(bc));
+              }
+              continue;
+            }
             if (
-              !isGroupAllowedByDayConstraint(
-                [...pairedChunks, linkedHw],
-                targetDate,
-              )
+              !isGroupAllowedByDayConstraint(bundleChunks, targetDate)
             ) {
               continue;
             }
-            const groupMinutes =
-              pairedChunks.reduce((sum, p) => sum + p.estimatedMinutes, 0) +
-              linkedHw.estimatedMinutes;
-            const overMinutes =
-              slot.assignedMinutes + groupMinutes - slot.usableMinutes;
-            if (allowOverCapacity || overMinutes <= 0) {
-              for (const p of pairedChunks) {
-                placeChunk(p, targetDate, false);
-                pairedLockedChunkIds.add(p.chunkId);
+            const pairedItemIds = new Set(pairedChunks.map((p) => p.itemId));
+            const prereqOk =
+              pairedChunks.every((p) =>
+                isPrerequisiteSatisfied(p, targetDate),
+              ) &&
+              (!linkedHw.prerequisiteItemId ||
+                pairedItemIds.has(linkedHw.prerequisiteItemId) ||
+                isPrerequisiteSatisfied(linkedHw, targetDate));
+            const secDepOk = bundleChunks.every((bc) =>
+              isSectionDependencySatisfied(bc, targetDate),
+            );
+            if (!prereqOk || !secDepOk) {
+              for (const bc of bundleChunks) {
+                skippedSeqGroupsOnDate.add(getSequenceGroupKey(bc));
               }
-              placeChunk(linkedHw, targetDate, false);
-              pairedLockedChunkIds.add(linkedHw.chunkId);
-              if (overMinutes > 0) {
-                diagnostics.push({
-                  code: "CAPACITY_EXCEEDED",
-                  message: `日別制約の優先配置のため、${targetDate} に通常容量を ${overMinutes}分 超えてペア配置しました（${pairedChunks.map((p) => p.title).join("・")} / ${linkedHw.title}）。`,
-                  date: targetDate,
-                  itemId: chunk.itemId,
-                  materialId: chunk.materialId,
-                });
+              continue;
+            }
+
+            let requiredMinutes = getRequiredMinutesForSequenceOnDate(
+              linkedHw,
+              targetDate,
+            );
+            for (const p of pairedChunks) {
+              requiredMinutes += getRequiredMinutesForSequenceOnDate(
+                p,
+                targetDate,
+              );
+            }
+            if (!canFitCapacity(slot, requiredMinutes)) {
+              for (const bc of bundleChunks) {
+                skippedSeqGroupsOnDate.add(getSequenceGroupKey(bc));
               }
+              continue;
+            }
+
+            if (!relaxCaps) {
+              const neededByMaterial = new Map<string, number>();
+              for (const bc of bundleChunks) {
+                neededByMaterial.set(
+                  bc.materialId,
+                  (neededByMaterial.get(bc.materialId) ?? 0) + 1,
+                );
+              }
+              let materialOk = true;
+              for (const [matId, needed] of neededByMaterial.entries()) {
+                const cap = Math.max(
+                  PLANNER_DEFAULTS.maxSameMaterialChunksPerDay,
+                  getMaterialTargetOnDate(targetDate, matId),
+                  needed,
+                );
+                if (getMaterialCountOnDate(targetDate, matId) + needed > cap) {
+                  materialOk = false;
+                  break;
+                }
+              }
+              if (!materialOk) {
+                for (const bc of bundleChunks) {
+                  skippedSeqGroupsOnDate.add(getSequenceGroupKey(bc));
+                }
+                continue;
+              }
+            }
+
+            for (const p of pairedChunks) {
+              placeChunk(p, targetDate, false);
+              pairedLockedChunkIds.add(p.chunkId);
+            }
+            placeChunk(linkedHw, targetDate, false);
+            pairedLockedChunkIds.add(linkedHw.chunkId);
+            const seqKeysToNormalize = new Set<string>(
+              bundleChunks.map((bc) => getSequenceGroupKey(bc)),
+            );
+            for (const k of seqKeysToNormalize) {
+              normalizeSequenceGroup(k);
             }
             continue;
           }
@@ -1251,23 +1319,54 @@ export function allocateSchedule(
           chunk.category === "homework" &&
           hasUnplacedLinkedPairedInput(chunk)
         ) {
+          skippedSeqGroupsOnDate.add(seqKey);
           continue;
         }
 
-        const overMinutes =
-          slot.assignedMinutes + chunk.estimatedMinutes - slot.usableMinutes;
-        if (allowOverCapacity || overMinutes <= 0) {
-          placeChunk(chunk, targetDate, false);
-          if (overMinutes > 0) {
-            diagnostics.push({
-              code: "CAPACITY_EXCEEDED",
-              message: `日別制約の優先配置のため、${targetDate} に通常容量を ${overMinutes}分 超えて配置しました（${chunk.title}）。`,
-              date: targetDate,
-              itemId: chunk.itemId,
-              materialId: chunk.materialId,
-            });
-          }
+        if (
+          !isPrerequisiteSatisfied(chunk, targetDate) ||
+          !isSectionDependencySatisfied(chunk, targetDate)
+        ) {
+          skippedSeqGroupsOnDate.add(seqKey);
+          continue;
         }
+
+        const requiredMinutes = getRequiredMinutesForSequenceOnDate(
+          chunk,
+          targetDate,
+        );
+        if (!canFitCapacity(slot, requiredMinutes)) {
+          skippedSeqGroupsOnDate.add(seqKey);
+          continue;
+        }
+
+        if (
+          !relaxCaps &&
+          (!canFitMaterialCap(targetDate, chunk) ||
+            !canFitSubjectCap(slot, chunk))
+        ) {
+          skippedSeqGroupsOnDate.add(seqKey);
+          continue;
+        }
+
+        placeChunk(chunk, targetDate, false);
+        normalizeSequenceGroup(seqKey);
+      }
+    };
+
+    const constrainedDates = [...activeDayConstraints.keys()].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    for (const targetDate of constrainedDates) {
+      const constraint = activeDayConstraints.get(targetDate)!;
+      // まず教材・教科キャップを守りながら usableMinutes 内で配置
+      tryPopulateConstrainedDate(targetDate, constraint, false);
+      // 特定教科限定・セット課題限定でまだ usableMinutes に余白がある場合、usableMinutes 上限内でキャップを緩和して埋める
+      if (
+        constraint.onlyPaired ||
+        (constraint.allowedSubjects && constraint.allowedSubjects.length > 0)
+      ) {
+        tryPopulateConstrainedDate(targetDate, constraint, true);
       }
     }
     // 対象タスク配置後、fillRemaining !== false の日は空き枠に通常タスクを配置できるよう開放する

@@ -313,10 +313,14 @@ export function buildPlanChunks(items: PlannerInputItem[]): PlanChunk[] {
 
     // 3. 上限50ページ（maxPagesPerChunk）および上限60分（maxChunkMinutes）の両方で分割
     const prefix = parsedRange?.prefix || "p.";
+    const totalRangeUnitCount =
+      parsedRange && parsedRange.units.length > 0
+        ? parsedRange.units.length
+        : remainingUnits.length;
     const minutesPerUnit =
       item.minutesPerUnit ??
       (item.estimatedMinutesTotal !== undefined
-        ? item.estimatedMinutesTotal / Math.max(1, remainingUnits.length)
+        ? item.estimatedMinutesTotal / Math.max(1, totalRangeUnitCount)
         : PLANNER_DEFAULTS.defaultChartMinutesPerPage);
 
     const chunkPlan = computeRangedChunkPlan({

@@ -47,6 +47,9 @@ const detectDiagnosticMeta = (warning: string): DiagnosticBadgeMeta | null => {
   return null;
 };
 
+const stripDiagnosticCodePrefix = (warning: string): string =>
+  warning.replace(/^\[[A-Z_]+\]\s*/, "");
+
 export function DiagnosticsBadgeList({
   warnings,
   unallocated,
@@ -86,7 +89,9 @@ export function DiagnosticsBadgeList({
                     {meta.label}
                   </span>
                 )}
-                <span className="leading-relaxed break-words">{w}</span>
+                <span className="leading-relaxed break-words">
+                  {meta ? stripDiagnosticCodePrefix(w) : w}
+                </span>
               </li>
             );
           })}

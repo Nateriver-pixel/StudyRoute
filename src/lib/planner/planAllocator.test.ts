@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildConsultAiPlanPrompt } from "../../services/prompts/consultPrompt";
 import {
   filterPreservedTasksOnRegenerate,
+  mergePlannerOverrides,
   useStudyStore,
 } from "../../store/useStudyStore";
 import type {
@@ -2010,6 +2011,31 @@ describe("understanding priority allocation tests", () => {
         ],
         updatedAt: 1,
       },
+      {
+        id: "m-unset",
+        name: "数学問題集E",
+        subject: "math",
+        unit: "page",
+        totalAmount: 10,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 6,
+        priority: "medium",
+        eventIds: ["ev-mock"],
+        sections: [
+          {
+            id: "sec-unset",
+            title: "ベクトル",
+            startUnit: 0,
+            endUnit: 0,
+            isExamScope: true,
+            estimatedMinutes: 60,
+            understanding: undefined,
+            eventIds: ["ev-mock"],
+          },
+        ],
+        updatedAt: 1,
+      },
     ];
 
     const plan = generateStudyPlanWithEngine({
@@ -2023,6 +2049,7 @@ describe("understanding priority allocation tests", () => {
 
     const idxNg = plan.tasks.findIndex((t) => t.sectionId === "sec-ng");
     const idxShaky = plan.tasks.findIndex((t) => t.sectionId === "sec-shaky");
+    const idxUnset = plan.tasks.findIndex((t) => t.sectionId === "sec-unset");
     const idxOk = plan.tasks.findIndex((t) => t.sectionId === "sec-ok");
     const idxPerfect = plan.tasks.findIndex(
       (t) => t.sectionId === "sec-perfect",
@@ -2030,13 +2057,14 @@ describe("understanding priority allocation tests", () => {
 
     expect(idxNg).toBeGreaterThanOrEqual(0);
     expect(idxShaky).toBeGreaterThanOrEqual(0);
-    expect(idxOk).toBeGreaterThanOrEqual(0);
-    expect(idxPerfect).toBeGreaterThanOrEqual(0);
+    expect(idxUnset).toBeGreaterThanOrEqual(0);
+    // 完了済み（ok / perfect）の単元は balanced モードでもスキップされること
+    expect(idxOk).toBe(-1);
+    expect(idxPerfect).toBe(-1);
 
-    // 全体の配置順（日付昇順→日内順）で ng < shaky < ok < perfect の順に配置されること
+    // 全体の配置順（日付昇順→日内順）で ng < shaky < 未設定 の順に配置されること
     expect(idxNg).toBeLessThan(idxShaky);
-    expect(idxShaky).toBeLessThan(idxOk);
-    expect(idxOk).toBeLessThan(idxPerfect);
+    expect(idxShaky).toBeLessThan(idxUnset);
   });
 });
 
@@ -2511,13 +2539,14 @@ describe("Step 5: completed & locked task protection tests", () => {
     const lockedTask: StudyTask = {
       id: "locked-math-task",
       date: todayKey,
-      order: 0,
+      orderInDay: 0,
       title: "数学ロック課題",
       subject: "math",
       estimatedMinutes: 30,
-      kind: "homework",
+      category: "homework",
       homeworkId: "hw-math-locked",
-      done: false,
+      isCompleted: false,
+      isBufferSlot: false,
       isLockedDate: true,
     };
     const preserved = filterPreservedTasksOnRegenerate([lockedTask]);
@@ -2535,20 +2564,27 @@ describe("Step 5: completed & locked task protection tests", () => {
           id: "hw-math-locked",
           title: "数学ロック課題",
           subject: "math",
+          rangeText: "",
           dueDate: "2026-12-28",
           estimatedMinutes: 30,
-          done: false,
+          isDone: false,
+          priority: "high",
+          createdAt: 1,
         },
         {
           id: "hw-eng",
           title: "英語課題",
           subject: "english",
+          rangeText: "",
           dueDate: "2026-12-28",
           estimatedMinutes: 30,
-          done: false,
+          isDone: false,
+          priority: "high",
+          createdAt: 1,
         },
       ],
       capacity: {
+        profileName: "vacation",
         weekdayMinutes: {
           sun: 120,
           mon: 120,
@@ -2560,6 +2596,7 @@ describe("Step 5: completed & locked task protection tests", () => {
         },
         overrides: {},
         bufferRatio: 0,
+        bufferWeekdays: [],
       },
       plannerOverrides: {
         dayConstraints: {
@@ -2597,20 +2634,27 @@ describe("Step 5: completed & locked task protection tests", () => {
           id: "hw-eng-1",
           title: "英語宿題",
           subject: "english",
+          rangeText: "",
           dueDate: todayKey,
           estimatedMinutes: 30,
-          done: false,
+          isDone: false,
+          priority: "high",
+          createdAt: 1,
         },
         {
           id: "hw-math-1",
           title: "数学宿題（締切当日）",
           subject: "math",
+          rangeText: "",
           dueDate: todayKey,
           estimatedMinutes: 60,
-          done: false,
+          isDone: false,
+          priority: "high",
+          createdAt: 1,
         },
       ],
       capacity: {
+        profileName: "vacation",
         weekdayMinutes: {
           sun: 120,
           mon: 120,
@@ -2622,6 +2666,7 @@ describe("Step 5: completed & locked task protection tests", () => {
         },
         overrides: {},
         bufferRatio: 0,
+        bufferWeekdays: [],
       },
       plannerOverrides: {
         dayConstraints: {
@@ -2975,5 +3020,324 @@ describe("task completion and StudyLog auto-sync tests", () => {
         materials: prevState.materials,
       });
     }
+  });
+});
+
+describe("Batch 2: regeneration accuracy, dayConstraints bounds, and clearDayConstraints", () => {
+  const cap120: DayCapacity = {
+    profileName: "vacation",
+    weekdayMinutes: {
+      mon: 120,
+      tue: 120,
+      wed: 120,
+      thu: 120,
+      fri: 120,
+      sat: 120,
+      sun: 120,
+    },
+    overrides: {},
+    bufferRatio: 0,
+    bufferWeekdays: [],
+  };
+
+  it("1. 一部チャンク完了済み／日付固定済みタスクがある状態で再生成しても、完了済み・固定済み範囲が二重配置されず復習・手動タスク分の容量も天引きされること", () => {
+    const todayKey = "2026-12-28";
+    const homeworks: Homework[] = [
+      {
+        id: "hw-range-100",
+        title: "青チャート1A",
+        subject: "math",
+        rangeText: "P.1〜100",
+        dueDate: "2027-01-04",
+        estimatedMinutes: 100, // 1分/p -> P.1〜50(50m), P.51〜100(50m)
+        isDone: false,
+        priority: "high",
+        createdAt: 1,
+      },
+      {
+        id: "hw-split-180",
+        title: "英語長文プリント",
+        subject: "english",
+        rangeText: "",
+        dueDate: "2027-01-04",
+        estimatedMinutes: 180, // 60m * 3チャンク
+        isDone: false,
+        priority: "high",
+        createdAt: 2,
+      },
+    ];
+
+    const materials: Material[] = [
+      {
+        id: "mat-sec",
+        name: "物理エッセンス",
+        subject: "science",
+        unit: "page",
+        totalAmount: 100,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 2,
+        priority: "high",
+        eventIds: [],
+        updatedAt: 1,
+        sections: [
+          {
+            id: "sec-done",
+            title: "力学（完了済み）",
+            startUnit: 1,
+            endUnit: 20,
+            isExamScope: true,
+            understanding: "perfect",
+            eventIds: [],
+          },
+          {
+            id: "sec-partial",
+            title: "波動",
+            rangeText: "P.21〜80", // 60p * 2m = 120m -> P.21〜50(60m), P.51〜80(60m)
+            startUnit: 21,
+            endUnit: 80,
+            isExamScope: true,
+            eventIds: [],
+          },
+        ],
+      },
+    ];
+
+    const first = generateStudyPlanWithEngine({
+      materials,
+      events: [],
+      homeworks,
+      capacity: cap120,
+      planMode: "balanced",
+      todayKey,
+    });
+
+    // 初回生成では sec-done（perfect）は既にスキップされていること
+    expect(first.tasks.some((t) => t.sectionId === "sec-done")).toBe(false);
+
+    const hwRangeFirstChunk = first.tasks.find(
+      (t) => t.homeworkId === "hw-range-100" && t.title.includes("1〜50"),
+    )!;
+    const hwSplitFirstChunk = first.tasks.find(
+      (t) => t.homeworkId === "hw-split-180" && t.title.includes("(1/3)"),
+    )!;
+    const secPartialFirstChunk = first.tasks.find(
+      (t) => t.sectionId === "sec-partial" && t.title.includes("21〜50"),
+    )!;
+    expect(hwRangeFirstChunk).toBeDefined();
+    expect(hwSplitFirstChunk).toBeDefined();
+    expect(secPartialFirstChunk).toBeDefined();
+
+    // P.1〜50 を完了済み、(1/3) を完了済み、波動 P.21〜50 を 12/29 にピン留め固定し、さらに 12/28 に復習タスク(40m)＋手動タスク(40m)がある状態で同日再生成
+    const existingTasks: StudyTask[] = [
+      { ...hwRangeFirstChunk, isCompleted: true },
+      { ...hwSplitFirstChunk, isCompleted: true },
+      {
+        ...secPartialFirstChunk,
+        date: "2026-12-29",
+        isLockedDate: true,
+        isCompleted: false,
+      },
+      {
+        id: "review_prev_2026-12-28",
+        date: todayKey,
+        title: "[復習] 青チャート1A (P.1〜50)",
+        subject: "math",
+        materialId: "mat-sec",
+        sectionId: "sec-partial",
+        estimatedMinutes: 40,
+        isCompleted: false,
+        isBufferSlot: false,
+      },
+      {
+        id: "task_manual_1",
+        date: todayKey,
+        title: "小テスト見直し",
+        subject: "other",
+        estimatedMinutes: 40,
+        isCompleted: false,
+        isBufferSlot: false,
+      },
+      ...first.tasks.filter(
+        (t) =>
+          t.id !== hwRangeFirstChunk.id &&
+          t.id !== hwSplitFirstChunk.id &&
+          t.id !== secPartialFirstChunk.id,
+      ),
+    ];
+
+    const second = generateStudyPlanWithEngine({
+      materials,
+      events: [],
+      homeworks,
+      capacity: cap120,
+      planMode: "balanced",
+      todayKey,
+      previousTasks: existingTasks,
+    });
+
+    const preserved = filterPreservedTasksOnRegenerate(existingTasks);
+    const combined = [...preserved, ...second.tasks];
+
+    // 1) 青チャート1A: P.1〜50 は再生成タスクに含まれず、P.51〜100 の1チャンク(50m)のみ新規生成されること
+    const regenHwRange = second.tasks.filter(
+      (t) => t.homeworkId === "hw-range-100",
+    );
+    expect(regenHwRange).toHaveLength(1);
+    expect(regenHwRange[0].title).toContain("51〜100");
+    expect(regenHwRange[0].estimatedMinutes).toBe(50);
+
+    // 2) 英語長文プリント: 完了した60m分が差し引かれ、残り120m（60m×2チャンク）のみ新規生成されること
+    const regenHwSplit = second.tasks.filter(
+      (t) => t.homeworkId === "hw-split-180",
+    );
+    expect(regenHwSplit).toHaveLength(2);
+    expect(
+      regenHwSplit.reduce((sum, t) => sum + t.estimatedMinutes, 0),
+    ).toBe(120);
+
+    // 3) 物理エッセンス 波動: ピン留め済みの P.21〜50 は再生成されず、P.51〜80 の1チャンク(60m)のみ新規生成されること
+    const regenSecPartial = second.tasks.filter(
+      (t) => t.sectionId === "sec-partial",
+    );
+    expect(regenSecPartial).toHaveLength(1);
+    expect(regenSecPartial[0].title).toContain("51〜80");
+
+    // 4) 同日再生成でも保持タスクと新規生成タスクの間で task.id の重複が一切ないこと
+    const allIds = combined.map((t) => t.id);
+    expect(new Set(allIds).size).toBe(allIds.length);
+
+    // 5) 12/28 は復習(40m)＋手動(40m)＝80m天引きされるため、新規配置分は残り40m以下に抑えられること
+    const newlyAssignedOnToday = second.tasks
+      .filter((t) => t.date === todayKey)
+      .reduce((sum, t) => sum + t.estimatedMinutes, 0);
+    expect(newlyAssignedOnToday).toBeLessThanOrEqual(40);
+  });
+
+  it("2. dayConstraints 設定日でも dependsOnSectionId の順序が守られ、当日キャパを無制限に超過しないこと", () => {
+    const dates = [
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+    ];
+    const items: PlannerInputItem[] = [
+      {
+        id: "eng-r2",
+        materialId: "mat-eiken",
+        sectionId: "sec-eng-r2",
+        dependsOnSectionId: "sec-eng-r1",
+        round: 2,
+        title: "英検過去問 2周目",
+        subject: "english",
+        category: "eiken",
+        understanding: "ng", // 理解度優先度が高くても1周目より先に入らないことを検証
+        rangeText: "P.1〜30",
+        minutesPerUnit: 2, // 60m
+        deadlineDate: "2027-01-02",
+      },
+      {
+        id: "eng-r1",
+        materialId: "mat-eiken",
+        sectionId: "sec-eng-r1",
+        round: 1,
+        title: "英検過去問 1周目",
+        subject: "english",
+        category: "eiken",
+        rangeText: "P.1〜30",
+        minutesPerUnit: 2, // 60m
+        deadlineDate: "2027-01-01",
+      },
+      {
+        id: "eng-bulk",
+        materialId: "mat-eng-vocab",
+        title: "英単語総復習",
+        subject: "english",
+        category: "eiken",
+        estimatedMinutesTotal: 300, // 60m * 5チャンク（合計英語 420m）
+        deadlineDate: "2027-01-02",
+      },
+    ];
+
+    const out = allocateSchedule({
+      items,
+      dates,
+      getRawMaxMinutes: () => 120, // usable = 120m/日
+      bufferRatio: 0,
+      dayConstraints: {
+        "2026-12-28": {
+          allowedSubjects: ["english"],
+          fillRemaining: false,
+        },
+      },
+    });
+
+    // 1) 12/28 の配置合計が usableMinutes (120分) 以内に収まり、420分すべてが押し込まれないこと
+    const day28Tasks = out.tasks.filter((t) => t.date === "2026-12-28");
+    const day28Minutes = day28Tasks.reduce(
+      (sum, t) => sum + t.estimatedMinutes,
+      0,
+    );
+    expect(day28Minutes).toBeLessThanOrEqual(120);
+    expect(out.unscheduled).toHaveLength(0);
+
+    // 2) 1周目完了日の翌日以降に2周目が配置されていること（12/28 に1周目と2周目が同時押し込みされない）
+    const r1Task = out.tasks.find((t) => t.sectionId === "sec-eng-r1")!;
+    const r2Task = out.tasks.find((t) => t.sectionId === "sec-eng-r2")!;
+    expect(r1Task).toBeDefined();
+    expect(r2Task).toBeDefined();
+    expect(r2Task.date > r1Task.date).toBe(true);
+  });
+
+  it("3. clearDayConstraints が mergePlannerOverrides で正しく削除され、診断コードが warnings に付与されること", () => {
+    const base = {
+      ignoreBuffer: true,
+      dayConstraints: {
+        "2026-12-28": { allowedSubjects: ["english"], fillRemaining: false },
+        "2026-12-29": { onlyPaired: true },
+      },
+    };
+
+    // 12/28 のみ解除 -> 12/29 は残る
+    const partialCleared = mergePlannerOverrides(base, {
+      clearDayConstraints: ["2026-12-28"],
+    });
+    expect(partialCleared.dayConstraints).toEqual({
+      "2026-12-29": { onlyPaired: true },
+    });
+    expect(partialCleared.ignoreBuffer).toBe(true);
+
+    // 残りもすべて解除 -> dayConstraints は undefined に正規化
+    const allCleared = mergePlannerOverrides(partialCleared, {
+      clearDayConstraints: ["2026-12-29"],
+    });
+    expect(allCleared.dayConstraints).toBeUndefined();
+
+    // adapter.ts の warnings に診断コードが含まれること
+    const missedPlan = generateStudyPlanWithEngine({
+      materials: [],
+      events: [],
+      homeworks: [
+        {
+          id: "hw-overflow-warn",
+          title: "当日超過宿題",
+          subject: "math",
+          rangeText: "",
+          dueDate: "2026-12-28",
+          estimatedMinutes: 300,
+          isDone: false,
+          priority: "high",
+          createdAt: 1,
+        },
+      ],
+      capacity: cap120,
+      planMode: "balanced",
+      todayKey: "2026-12-28",
+    });
+    expect(
+      missedPlan.warnings.some((w) => w.startsWith("[DEADLINE_MISSED]")),
+    ).toBe(true);
   });
 });
