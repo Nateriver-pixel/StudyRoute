@@ -58,6 +58,27 @@ const UNITS: Record<MaterialUnit, string> = {
   section: "単元",
   minute: "分",
 };
+const PRIORITY_OPTIONS: ReadonlyArray<{
+  value: Material["priority"];
+  label: string;
+  badgeClass: string;
+}> = [
+  {
+    value: "high",
+    label: "高",
+    badgeClass: "bg-rose-500/15 text-rose-600 dark:text-rose-400",
+  },
+  {
+    value: "medium",
+    label: "中",
+    badgeClass: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300",
+  },
+  {
+    value: "low",
+    label: "低",
+    badgeClass: "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500",
+  },
+];
 const DURATION_FACTOR_OPTIONS: ReadonlyArray<{
   value: number;
   label: string;
@@ -215,11 +236,15 @@ export function MaterialsView() {
   const [subjectName, setSubjectName] = useState<MasterSubject>("数IIB探求");
   const [unit, setUnit] = useState<MaterialUnit>("page");
   const [totalAmount, setTotalAmount] = useState<string>("");
+  const [matPriority, setMatPriority] = useState<Material["priority"]>("medium");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingMatId, setEditingMatId] = useState<string | null>(null);
   const [editMatName, setEditMatName] = useState("");
   const [editMatSubjectName, setEditMatSubjectName] =
     useState<MasterSubject>("数IIB探求");
+  const [editMatPriority, setEditMatPriority] =
+    useState<Material["priority"]>("medium");
+  const [editMatEventIds, setEditMatEventIds] = useState<string[]>([]);
   const [secTitle, setSecTitle] = useState("");
   const [secRange, setSecRange] = useState("");
   const [secMemo, setSecMemo] = useState("");
@@ -475,12 +500,13 @@ export function MaterialsView() {
       completedAmount: 0,
       currentLap: 1,
       minutesPerUnit: unit === "section" ? 30 : 5,
-      priority: "medium",
+      priority: matPriority,
       sections: [],
       eventIds: [],
     });
     setName("");
     setTotalAmount("");
+    setMatPriority("medium");
   };
 
   // 既存単元のページ・問題範囲（rangeText）を更新保存する
@@ -943,7 +969,7 @@ export function MaterialsView() {
               </select>
             </label>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <label className="space-y-1">
               <span className="text-[10px] font-bold text-slate-500">
                 総量（任意）
@@ -969,6 +995,25 @@ export function MaterialsView() {
                 {(Object.keys(UNITS) as MaterialUnit[]).map((k) => (
                   <option key={k} value={k}>
                     {UNITS[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold text-slate-500">
+                優先度
+              </span>
+              <select
+                value={matPriority}
+                onChange={(e) =>
+                  setMatPriority(e.target.value as Material["priority"])
+                }
+                aria-label="教材の優先度"
+                className="w-full px-2 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800"
+              >
+                {PRIORITY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -1086,7 +1131,60 @@ export function MaterialsView() {
                             ))}
                           </select>
                         </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold text-slate-500">
+                            優先度（minimumモードは「高」を保持）
+                          </span>
+                          <select
+                            value={editMatPriority}
+                            onChange={(e) =>
+                              setEditMatPriority(
+                                e.target.value as Material["priority"],
+                              )
+                            }
+                            aria-label="優先度を編集"
+                            className="w-full px-2 py-1 text-xs rounded-lg bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-700"
+                          >
+                            {PRIORITY_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                       </div>
+                      {activeEvents.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-slate-500 block">
+                            対象イベント（未選択ならデフォルト締切）
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {activeEvents.map((ev) => {
+                              const selected = editMatEventIds.includes(ev.id);
+                              return (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditMatEventIds((prev) =>
+                                      prev.includes(ev.id)
+                                        ? prev.filter((id) => id !== ev.id)
+                                        : [...prev, ev.id],
+                                    )
+                                  }
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                                    selected
+                                      ? "bg-indigo-600 text-white border-indigo-600"
+                                      : "bg-white dark:bg-[#121622] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                                  }`}
+                                >
+                                  {ev.title}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <div className="flex justify-end gap-1.5 pt-1">
                         <button
                           type="button"
@@ -1103,6 +1201,8 @@ export function MaterialsView() {
                               name: editMatName.trim(),
                               subjectName: editMatSubjectName,
                               subject: toSubjectCategory(editMatSubjectName),
+                              priority: editMatPriority,
+                              eventIds: editMatEventIds,
                               updatedAt: Date.now(),
                             });
                             setEditingMatId(null);
@@ -1119,6 +1219,33 @@ export function MaterialsView() {
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500">
                           {getDisplaySubjectName(m.subject, m.subjectName)}
                         </span>
+                        {(() => {
+                          const pOpt =
+                            PRIORITY_OPTIONS.find(
+                              (opt) => opt.value === m.priority,
+                            ) ?? PRIORITY_OPTIONS[1];
+                          return (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${pOpt.badgeClass}`}
+                            >
+                              優先度: {pOpt.label}
+                            </span>
+                          );
+                        })()}
+                        {m.eventIds &&
+                          m.eventIds.length > 0 &&
+                          m.eventIds.map((eid) => {
+                            const ev = eventMap.get(eid);
+                            if (!ev) return null;
+                            return (
+                              <span
+                                key={eid}
+                                className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"
+                              >
+                                {ev.title}
+                              </span>
+                            );
+                          })}
                         {examCount > 0 && (
                           <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">
                             考査範囲 {examCount}
@@ -1169,6 +1296,8 @@ export function MaterialsView() {
                           (m.subjectName as MasterSubject) ||
                             MASTER_SUBJECTS[0],
                         );
+                        setEditMatPriority(m.priority);
+                        setEditMatEventIds(m.eventIds ?? []);
                       }}
                       className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold cursor-pointer text-slate-700 dark:text-slate-200"
                       title="教材名や教科を編集"
@@ -1700,6 +1829,41 @@ export function MaterialsView() {
                               </span>
                             )}
                           </div>
+                          {activeEvents.length > 0 && (
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                                対象イベント:
+                              </span>
+                              {activeEvents.map((ev) => {
+                                const selected = (s.eventIds ?? []).includes(
+                                  ev.id,
+                                );
+                                return (
+                                  <button
+                                    key={ev.id}
+                                    type="button"
+                                    onClick={() => {
+                                      const prev = s.eventIds ?? [];
+                                      const next = prev.includes(ev.id)
+                                        ? prev.filter((id) => id !== ev.id)
+                                        : [...prev, ev.id];
+                                      updateMaterialSection(m.id, s.id, {
+                                        eventIds: next,
+                                        updatedAt: Date.now(),
+                                      });
+                                    }}
+                                    className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border transition-colors cursor-pointer ${
+                                      selected
+                                        ? "bg-indigo-600 text-white border-indigo-600"
+                                        : "bg-white dark:bg-[#121622] text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                                    }`}
+                                  >
+                                    {ev.title}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                           <div className="text-[10px] text-slate-400 flex items-center gap-2 flex-wrap">
                             <label className="flex items-center gap-1 font-bold text-slate-600 dark:text-slate-300 cursor-pointer shrink-0">
                               <input

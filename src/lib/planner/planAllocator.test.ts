@@ -3386,4 +3386,113 @@ describe("Batch 2: regeneration accuracy, dayConstraints bounds, and clearDayCon
       rangeText: undefined,
     });
   });
+
+  it("複数イベントがあるとき sec.eventIds / mat.eventIds の締切日解決と minimum モードの priority=high 保持が正しく機能すること", () => {
+    const todayKey = "2026-12-20";
+    const events: StudyEvent[] = [
+      {
+        id: "evt-eiken",
+        title: "英検",
+        type: "eiken",
+        targetDate: "2026-12-25",
+        isArchived: false,
+      },
+      {
+        id: "evt-exam",
+        title: "期末考査",
+        type: "exam",
+        targetDate: "2027-01-10",
+        isArchived: false,
+      },
+    ];
+    const materials: Material[] = [
+      {
+        id: "mat-high",
+        name: "数II問題集",
+        subject: "math",
+        unit: "page",
+        totalAmount: 20,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 5,
+        priority: "high",
+        eventIds: ["evt-exam"],
+        sections: [
+          {
+            id: "sec-linked",
+            title: "微積分",
+            startUnit: 1,
+            endUnit: 6,
+            isExamScope: true,
+            eventIds: ["evt-exam"],
+          },
+          {
+            id: "sec-fallback",
+            title: "ベクトル",
+            startUnit: 7,
+            endUnit: 12,
+            isExamScope: true,
+            eventIds: [],
+          },
+        ],
+        updatedAt: Date.now(),
+      },
+      {
+        id: "mat-low",
+        name: "サブ教材",
+        subject: "other",
+        unit: "page",
+        totalAmount: 10,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 5,
+        priority: "low",
+        eventIds: [],
+        sections: [
+          {
+            id: "sec-low",
+            title: "雑学",
+            startUnit: 1,
+            endUnit: 4,
+            isExamScope: true,
+            eventIds: [],
+          },
+        ],
+        updatedAt: Date.now(),
+      },
+    ];
+    const capacity: DayCapacity = {
+      profileName: "regular",
+      weekdayMinutes: {
+        mon: 60,
+        tue: 60,
+        wed: 60,
+        thu: 60,
+        fri: 60,
+        sat: 60,
+        sun: 60,
+      },
+      overrides: {},
+      bufferRatio: 0.1,
+      bufferWeekdays: [],
+    };
+
+    const result = generateStudyPlanWithEngine({
+      materials,
+      events,
+      homeworks: [],
+      capacity,
+      planMode: "minimum",
+      todayKey,
+    });
+
+    // priority: "high" の単元のみ残り、priority: "low" は minimum モードで除外される
+    expect(result.tasks.some((t) => t.sectionId === "sec-linked")).toBe(true);
+    expect(result.tasks.some((t) => t.sectionId === "sec-fallback")).toBe(true);
+    expect(result.tasks.some((t) => t.sectionId === "sec-low")).toBe(false);
+
+    // 期末考査 (2027-01-10) に紐づいているため、英検 (2026-12-25) 以降にも配置可能（締切超過にならない）
+    const linkedTasks = result.tasks.filter((t) => t.sectionId === "sec-linked");
+    expect(linkedTasks.every((t) => t.date <= "2027-01-10")).toBe(true);
+  });
 });
