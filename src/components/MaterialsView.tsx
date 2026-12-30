@@ -1133,7 +1133,7 @@ export function MaterialsView() {
                         </label>
                         <label className="space-y-1">
                           <span className="text-[10px] font-bold text-slate-500">
-                            優先度（minimumモードは「高」を保持）
+                            優先度（厳選モードは「高」を保持）
                           </span>
                           <select
                             value={editMatPriority}

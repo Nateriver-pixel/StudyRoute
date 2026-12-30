@@ -553,7 +553,7 @@ export function HomeView({ onNavigateToMaterials }: HomeViewProps) {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-black">直近3日の予定</h2>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800">
-            {planMode === "minimum" ? "最低限" : "バランス"}
+            {planMode === "minimum" ? "厳選" : "通常"}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-2">

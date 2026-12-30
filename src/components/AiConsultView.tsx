@@ -803,7 +803,7 @@ ${itemsSummary}`;
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">
                   計画再生成プレビュー（
-                  {planMode === "minimum" ? "最低限" : "バランス"}）
+                  {planMode === "minimum" ? "厳選" : "通常"}）
                 </span>
                 <span className="text-[11px] font-bold text-slate-500">
                   {planPreview.tasks.length}件 / 合計 {previewTotalMinutes}分

@@ -170,20 +170,27 @@ export function SettingsView() {
 
       <section className="rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 p-4 space-y-3">
         <h2 className="text-sm font-black">表示・計画モード</h2>
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold">計画モード</span>
-          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#181d2c] p-0.5">
-            {(["minimum", "balanced"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setPlanMode(m)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${planMode === m ? "bg-indigo-600 text-white" : "text-slate-500"}`}
-              >
-                {m === "minimum" ? "最低限" : "バランス"}
-              </button>
-            ))}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold">計画モード</span>
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#181d2c] p-0.5 shrink-0">
+              {(["minimum", "balanced"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPlanMode(m)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${planMode === m ? "bg-indigo-600 text-white" : "text-slate-500"}`}
+                >
+                  {m === "minimum" ? "厳選" : "通常"}
+                </button>
+              ))}
+            </div>
           </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {planMode === "minimum"
+              ? "厳選（優先度「高」のみ）：忙しい時期向け。優先度「高」の教材・宿題と、理解度 ×/△ の単元だけを計画に残します"
+              : "通常（全教材）：未完了の単元・宿題をひと通り計画に含めます"}
+          </p>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold">テーマ</span>

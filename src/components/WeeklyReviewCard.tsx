@@ -105,7 +105,7 @@ export function WeeklyReviewCard({ todayKey }: WeeklyReviewCardProps) {
                       : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                   }`}
                 >
-                  {m === "minimum" ? "最低限" : "バランス"}
+                  {m === "minimum" ? "厳選" : "通常"}
                 </button>
               ))}
             </div>
