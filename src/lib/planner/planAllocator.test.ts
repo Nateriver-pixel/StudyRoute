@@ -21,6 +21,7 @@ import {
   getWeeklyReviewSummary,
   getWeeklyStudyMinutes,
 } from "../../utils/analytics";
+import { parseRangeUnits } from "../../utils/rangeParser";
 import { generateStudyPlanWithEngine } from "./adapter";
 import {
   buildPlanChunks,
@@ -3339,5 +3340,50 @@ describe("Batch 2: regeneration accuracy, dayConstraints bounds, and clearDayCon
     expect(
       missedPlan.warnings.some((w) => w.startsWith("[DEADLINE_MISSED]")),
     ).toBe(true);
+  });
+
+  it("saveSectionRange 相当の範囲編集パース分岐で startUnit / endUnit が誤消去されないこと", () => {
+    const computeNextSectionRangePatch = (
+      existing: { startUnit: number; endUnit: number; rangeText?: string },
+      rawInput: string,
+    ) => {
+      const trimmed = rawInput.trim();
+      const parsed = trimmed ? parseRangeUnits(trimmed) : null;
+      const nextUnits =
+        parsed && parsed.units.length > 0
+          ? {
+              startUnit: parsed.units[0],
+              endUnit: parsed.units[parsed.units.length - 1],
+            }
+          : {};
+      return {
+        ...existing,
+        rangeText: trimmed || undefined,
+        ...nextUnits,
+      };
+    };
+
+    const base = { startUnit: 10, endUnit: 20, rangeText: "P.10〜20" };
+
+    // 1. 通常の範囲文字列へ変更 -> startUnit / endUnit も新範囲へ更新
+    expect(computeNextSectionRangePatch(base, "P.30〜45")).toEqual({
+      startUnit: 30,
+      endUnit: 45,
+      rangeText: "P.30〜45",
+    });
+
+    // 2. パースできない自由記述へ変更 -> 既存の startUnit / endUnit を維持
+    expect(computeNextSectionRangePatch(base, "第3章 演習")).toEqual({
+      startUnit: 10,
+      endUnit: 20,
+      rangeText: "第3章 演習",
+    });
+
+    // 3. 空文字で保存 -> rangeText は undefined、startUnit / endUnit は既存を維持
+    expect(computeNextSectionRangePatch(base, "   ")).toEqual({
+      startUnit: 10,
+      endUnit: 20,
+      rangeText: undefined,
+    });
   });
 });

@@ -14,7 +14,7 @@ import type {
   MaterialUnit,
   Subject,
 } from "../types/schemas";
-import { parseSectionRange } from "../utils/rangeParser";
+import { parseRangeUnits, parseSectionRange } from "../utils/rangeParser";
 import {
   getDisplaySubjectName,
   MASTER_SUBJECTS,
@@ -489,11 +489,18 @@ export function MaterialsView() {
     const wasTitleSameAsRange =
       Boolean(section.rangeText?.trim()) &&
       section.title.trim() === section.rangeText!.trim();
+    const parsed = trimmed ? parseRangeUnits(trimmed) : null;
+    const nextUnits =
+      parsed && parsed.units.length > 0
+        ? {
+            startUnit: parsed.units[0],
+            endUnit: parsed.units[parsed.units.length - 1],
+          }
+        : {};
     updateMaterialSection(materialId, section.id, {
       ...(wasTitleSameAsRange && trimmed ? { title: trimmed } : {}),
       rangeText: trimmed || undefined,
-      startUnit: 0,
-      endUnit: 0,
+      ...nextUnits,
       updatedAt: Date.now(),
     });
     setEditingRangeSecId(null);
