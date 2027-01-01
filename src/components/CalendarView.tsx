@@ -898,8 +898,34 @@ export function CalendarView() {
                 list.length === 0 &&
                 evs.length === 0 &&
                 dayMiniGoals.length === 0;
+              const dayConstraint =
+                d.key >= todayKey
+                  ? plannerOverrides.dayConstraints?.[d.key]
+                  : undefined;
+              const dayConstraintLabels: string[] = [];
+              if (dayConstraint) {
+                if (dayConstraint.onlyPaired) {
+                  dayConstraintLabels.push("セットのみ");
+                }
+                if (dayConstraint.allowedSubjects?.length) {
+                  dayConstraintLabels.push(
+                    `${dayConstraint.allowedSubjects.map((s) => SUBJECT_LABELS[s] ?? s).join("・")}のみ`,
+                  );
+                }
+                if (dayConstraint.excludedSubjects?.length) {
+                  dayConstraintLabels.push(
+                    `${dayConstraint.excludedSubjects.map((s) => SUBJECT_LABELS[s] ?? s).join("・")}除外`,
+                  );
+                }
+                if (dayConstraint.fillRemaining === false) {
+                  dayConstraintLabels.push("余白残す");
+                }
+              }
               const isCompactEmptyDay =
-                isEmptyDay && !holidayName && dayBreaks.length === 0;
+                isEmptyDay &&
+                !holidayName &&
+                dayBreaks.length === 0 &&
+                dayConstraintLabels.length === 0;
               return (
                 <div
                   key={d.key}
@@ -928,35 +954,6 @@ export function CalendarView() {
                         今日
                       </span>
                     )}
-                    {(() => {
-                      const c =
-                        d.key >= todayKey
-                          ? plannerOverrides.dayConstraints?.[d.key]
-                          : undefined;
-                      if (!c) return null;
-                      const labels: string[] = [];
-                      if (c.onlyPaired) labels.push("セットのみ");
-                      if (c.allowedSubjects?.length) {
-                        labels.push(`${c.allowedSubjects.join("・")}のみ`);
-                      }
-                      if (c.excludedSubjects?.length) {
-                        labels.push(`${c.excludedSubjects.join("・")}除外`);
-                      }
-                      if (labels.length === 0) return null;
-                      return (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeDayConstraint(d.key);
-                          }}
-                          className="mt-1 px-1 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[8px] font-bold leading-tight hover:bg-amber-500/30 cursor-pointer"
-                          title={`${labels.join("・")}（タップで解除）`}
-                        >
-                          {labels[0]} ×
-                        </button>
-                      );
-                    })()}
                   </div>
                   <div
                     className={`flex-1 min-w-0 ${isCompactEmptyDay ? "" : "space-y-1.5"}`}
@@ -986,6 +983,20 @@ export function CalendarView() {
                               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
                                 {holidayName}
                               </span>
+                            )}
+                            {dayConstraintLabels.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  removeDayConstraint(d.key);
+                                }}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35 hover:bg-amber-500/30 cursor-pointer"
+                                title={`${dayConstraintLabels.join("・")}（タップで解除）`}
+                              >
+                                <span>{dayConstraintLabels.join("・")}</span>
+                                <span aria-hidden="true">×</span>
+                              </button>
                             )}
                             {dayBreaks.map((brk) => {
                               const isEnd =

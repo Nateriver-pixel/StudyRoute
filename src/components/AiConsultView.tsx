@@ -38,23 +38,23 @@ const EVENT_TYPES: StudyEvent["type"][] = [
 
 const QUICK_CONSULT_ITEMS = [
   {
-    title: "今日の残りを明日以降へ移動",
-    desc: "今日消化しきれなかった分を先送りしてリスケする",
+    title: "今日のキャパを減らして明日以降へ回す",
+    desc: "今日の勉強可能時間を上書きして無理なく調整する",
     icon: "fa-calendar-day text-amber-500",
   },
   {
-    title: "所要時間を1.5倍に見直し",
-    desc: "思ったより時間がかかるため余裕を持たせる",
-    icon: "fa-clock text-blue-500",
+    title: "復習バッファを無視して詰め込む",
+    desc: "締切に間に合わせるため余裕枠も使って配置する",
+    icon: "fa-bolt text-blue-500",
   },
   {
-    title: "追加の宿題を空き枠へ配置",
-    desc: "急に入った課題をスケジュールに組み込む",
-    icon: "fa-calendar-plus text-emerald-500",
+    title: "特定の教科・教材を優先して配置",
+    desc: "大事な教科や教材を優先ブーストして先に組む",
+    icon: "fa-star text-emerald-500",
   },
   {
-    title: "取り組む順番・優先度を再調整",
-    desc: "締切や重要度に応じてタスクの順序を変える",
+    title: "曜日・日ごとの制約やセット比率を調整",
+    desc: "その日の教科制限や宿題とのセット比率を変更する",
     icon: "fa-list-check text-indigo-500",
   },
 ];
@@ -1020,7 +1020,7 @@ ${itemsSummary}`;
                   rows={2}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="例: 明日の数学を金曜日に移動したい / 英単語の時間を1.5倍に増やして / 数学の宿題を半分に分割して..."
+                  placeholder="例: 木曜日はキャパを60分にして / 英語を優先して / 金曜日は数学のみにして / 開始日を明日にずらして..."
                   className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 resize-none"
                 />
                 <button
@@ -1033,7 +1033,7 @@ ${itemsSummary}`;
               </div>
               <p className="text-[10px] text-slate-400 dark:text-slate-500 px-1">
                 💡
-                日程移動・時間調整・タスクの削除や分割などを自由に指示できます。送信後、反映前に
+                日別キャパ調整・開始日変更・セット比率変更・バッファ無視・優先教科/教材指定・日別制約の追加や解除を指示できます。送信後、反映前に
                 Before / After プレビューで内容を確認してから適用できます。
               </p>
             </form>

@@ -211,6 +211,26 @@ export function getMaterialProgressList(
   materials: Material[],
 ): MaterialProgressItem[] {
   return materials.map((m) => {
+    if (m.totalAmount === 0 && m.sections.length > 0) {
+      const done = m.sections.filter(
+        (s) => s.understanding === "perfect" || s.understanding === "ok",
+      ).length;
+      const totalSections = m.sections.length;
+      const progressPercent = Math.min(
+        100,
+        Math.max(0, Math.round((done / totalSections) * 100)),
+      );
+      return {
+        id: m.id,
+        name: m.name,
+        subject: m.subject,
+        unit: m.unit,
+        completedAmount: done,
+        totalAmount: totalSections,
+        remainingAmount: Math.max(0, totalSections - done),
+        progressPercent,
+      };
+    }
     const total = Math.max(1, m.totalAmount);
     const completed = Math.max(0, m.completedAmount);
     const rawPercent = (completed / total) * 100;

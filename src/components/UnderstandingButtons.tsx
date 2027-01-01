@@ -44,7 +44,9 @@ export function UnderstandingButtons({
   className = "",
 }: UnderstandingButtonsProps) {
   const isSm = size === "sm";
-  const btnSizeCls = isSm ? "w-5 h-5 text-[10px]" : "w-7 h-7 text-xs";
+  const btnSizeCls = isSm
+    ? "min-w-8 min-h-8 px-1.5 text-[11px]"
+    : "min-w-8 min-h-8 px-2 text-xs";
 
   const handleClick = (e: MouseEvent, optKey: Understanding) => {
     e.stopPropagation();

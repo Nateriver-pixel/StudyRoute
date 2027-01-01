@@ -1935,7 +1935,7 @@ export function MaterialsView() {
                                     }
                                   }}
                                   title="ミニ目標の期限"
-                                  className="max-w-full min-w-0 px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                  className="max-w-full min-w-0 px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
                                 >
                                   <option value="">
                                     未指定（直近イベントに自動追従）
@@ -1961,7 +1961,7 @@ export function MaterialsView() {
                                       })
                                     }
                                     title="ミニ目標の目標日（任意）"
-                                    className="max-w-full px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                    className="max-w-full px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
                                   />
                                 )}
                               </>
@@ -1984,7 +1984,7 @@ export function MaterialsView() {
                                 });
                               }}
                               title="セットで進める宿題"
-                              className="max-w-full min-w-0 px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
+                              className="max-w-full min-w-0 px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200"
                             >
                               <option value="">セット宿題: なし</option>
                               {homeworks.map((hw) => (
@@ -2014,7 +2014,7 @@ export function MaterialsView() {
                                   }}
                                   title="宿題リンク時の配分モード"
                                   aria-label="配分モード"
-                                  className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                                  className="px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
                                 >
                                   <option value="pair_ratio">同日セット</option>
                                   <option value="frontload_before_homework">
@@ -2035,7 +2035,7 @@ export function MaterialsView() {
                                       }}
                                       title="同日セットのタスク（チャンク）数比：宿題1回に対してこの教材を同日に何回並べるか（容量不足の日は1:1へ自動縮小）"
                                       aria-label="セット比率"
-                                      className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                                      className="px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-indigo-400/60 text-slate-700 dark:text-slate-200 shrink-0"
                                     >
                                       <option value={1}>比率 1:1 (回)</option>
                                       <option value={2}>比率 1:2 (回)</option>
@@ -2065,7 +2065,7 @@ export function MaterialsView() {
                               }}
                               title="チャンク所要時間の係数（元データの合計時間は変更しません）"
                               aria-label="時間係数"
-                              className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-sky-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                              className="px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-sky-400/60 text-slate-700 dark:text-slate-200 shrink-0"
                             >
                               {DURATION_FACTOR_OPTIONS.map((opt) => (
                                 <option key={opt.value} value={opt.value}>
@@ -2084,7 +2084,7 @@ export function MaterialsView() {
                               }}
                               title="前提単元（この単元の全チャンクが終わってから開始）"
                               aria-label="前提単元"
-                              className="max-w-full min-w-0 px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
+                              className="max-w-full min-w-0 px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
                             >
                               <option value="">前提単元: なし</option>
                               {m.sections
@@ -2107,7 +2107,7 @@ export function MaterialsView() {
                               }}
                               title="周数（任意・表示用）"
                               aria-label="周数"
-                              className="px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-[#121622] border border-violet-400/60 text-slate-700 dark:text-slate-200 shrink-0"
+                              className="px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-violet-400/60 text-slate-700 dark:text-slate-200 shrink-0"
                             >
                               <option value="">周数: なし</option>
                               {[1, 2, 3, 4, 5].map((r) => (
@@ -2156,7 +2156,7 @@ export function MaterialsView() {
                                       return next;
                                     });
                                   }}
-                                  className="w-12 px-1 py-0.5 text-[10px] text-center rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
+                                  className="w-12 px-1.5 py-1 text-[10px] text-center rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
                                 />
                                 <span>分/{unitLabel}</span>
                               </label>
@@ -2206,7 +2206,7 @@ export function MaterialsView() {
                                       return next;
                                     });
                                   }}
-                                  className="w-12 px-1 py-0.5 text-[10px] text-center rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
+                                  className="w-12 px-1.5 py-1 text-[10px] text-center rounded bg-white dark:bg-[#121622] border border-emerald-400/60 text-slate-700 dark:text-slate-200"
                                 />
                                 <span>分</span>
                               </label>

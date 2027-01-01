@@ -170,7 +170,7 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                   教材の登録とペース補正
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  教材は「教材名・教科」から登録できます。ペース補正係数（<code>paceFactor</code>）は初期値 1.0 から始まり、完了フィードバックの実測時間に応じて 0.6〜1.8 の範囲で EMA 自動調整されます。
+                  教材は「教材名・教科・優先度」から登録でき、編集画面から優先度の変更や対象イベント（<code>eventIds</code>）の紐付けも行えます。ペース補正係数（<code>paceFactor</code>）は初期値 1.0 から始まり、完了フィードバックの実測時間に応じて 0.6〜1.8 の範囲で EMA 自動調整されます。
                 </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
@@ -179,7 +179,7 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                   単元・範囲・メモ・ペア配置
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  単元ごとに名前・範囲・メモ・理解度（◎/〇/△/×）・考査範囲ON/OFF・ミニ目標を設定できます。前提単元（<code>dependsOnSectionId</code>）や周数（<code>round</code>）を指定すると順序を守って配置され、宿題に紐付けた前提インプット教材は同日ペアロック（比率1〜3）または前倒し配置されます。
+                  単元ごとに名前・範囲・メモ・理解度（◎/〇/△/×）・考査範囲ON/OFF・ミニ目標・対象イベント（<code>eventIds</code>）を設定できます。前提単元（<code>dependsOnSectionId</code>）や周数（<code>round</code>）を指定すると順序を守って配置され、宿題に紐付けた前提インプット教材は同日ペアロック（比率1〜3）または前倒し配置されます。
                 </p>
               </div>
               <div className="rounded-xl bg-slate-50 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 p-3 space-y-1">
@@ -194,10 +194,10 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
               <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-1 text-[11px] text-amber-800 dark:text-amber-200">
                 <p className="font-bold">
                   <i className="fa-solid fa-circle-exclamation mr-1.5"></i>
-                  現在未対応の編集（仕様上の割り切り）
+                  宿題の完了トグルに関する注意
                 </p>
                 <p>
-                  イベント個別紐付け（<code>eventIds</code>）の編集UIや、教材ごとの優先度変更UIは現在未対応です。宿題本体の完了トグルは「宿題の完了管理のみ」で、<code>StudyLog</code> には自動連動しません。
+                  宿題本体の完了トグルは「宿題の完了管理のみ」で、<code>StudyLog</code> には自動連動しません。学習時間の記録を残す場合はタスク側で完了記録を行ってください。
                 </p>
               </div>
             </>

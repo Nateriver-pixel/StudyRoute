@@ -35,9 +35,13 @@ const SUBJECT_OPTIONS: { value: Subject; label: string }[] = [
   { value: "info", label: "情報" },
 ];
 const fmtDur = (sec: number) => {
-  const m = Math.floor(sec / 60);
-  if (m >= 60) return `${Math.floor(m / 60)}時間${m % 60}分`;
-  return m > 0 ? `${m}分` : `${sec}秒`;
+  const m = Math.round(Math.max(0, sec) / 60);
+  if (m >= 60) {
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem > 0 ? `${h}時間${rem}分` : `${h}時間`;
+  }
+  return `${m}分`;
 };
 
 const toKey = (offset = 0) => {

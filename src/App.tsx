@@ -214,9 +214,16 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowAuthModal(true)}
+              title={syncLabel ?? "アカウント"}
               className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-[#181d2c] border border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 cursor-pointer"
             >
               <i className="fa-solid fa-user text-xs"></i>
+              {syncStatus === "error" && (
+                <span
+                  className="w-2 h-2 rounded-full bg-rose-500 sm:hidden"
+                  aria-label="同期エラー"
+                />
+              )}
               <span className="hidden sm:inline">
                 {syncLabel ?? "アカウント"}
               </span>
