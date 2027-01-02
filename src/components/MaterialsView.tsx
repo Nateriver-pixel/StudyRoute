@@ -1648,6 +1648,18 @@ export function MaterialsView() {
                         : "";
                     const miniGoalBadgeLabel =
                       linkedMiniGoalEvent?.title || s.miniGoalTargetDate || "";
+                    const isInheritingMatEvents =
+                      (s.eventIds ?? []).length === 0 &&
+                      (m.eventIds ?? []).length > 0;
+                    const hasMiniGoalDeadline = Boolean(
+                      s.miniGoalEventId || s.miniGoalTargetDate?.trim(),
+                    );
+                    const isMiniGoalDeadlineOverriddenByExam = Boolean(
+                      s.isExamScope && s.isMiniGoal,
+                    );
+                    const isEventDeadlineOverriddenByMiniGoal = Boolean(
+                      !s.isExamScope && s.isMiniGoal && hasMiniGoalDeadline,
+                    );
                     const durationFactorBadge = formatDurationFactorBadge(
                       s.durationFactor,
                     );
@@ -1834,6 +1846,11 @@ export function MaterialsView() {
                               <span className="text-[10px] font-bold text-slate-500 shrink-0">
                                 対象イベント:
                               </span>
+                              {isInheritingMatEvents && (
+                                <span className="text-[9px] text-indigo-500/80 dark:text-indigo-300/80 shrink-0">
+                                  （教材設定を継承中）
+                                </span>
+                              )}
                               {activeEvents.map((ev) => {
                                 const selected = (s.eventIds ?? []).includes(
                                   ev.id,
@@ -1862,6 +1879,11 @@ export function MaterialsView() {
                                   </button>
                                 );
                               })}
+                              {isEventDeadlineOverriddenByMiniGoal && (
+                                <span className="text-[9px] text-teal-600/90 dark:text-teal-300/90 basis-full sm:basis-auto break-words">
+                                  ※締切はミニ目標を優先（イベントは英検/模試の種別判定に使用）
+                                </span>
+                              )}
                             </div>
                           )}
                           <div className="text-[10px] text-slate-400 flex items-center gap-2 flex-wrap">
@@ -1935,7 +1957,12 @@ export function MaterialsView() {
                                     }
                                   }}
                                   title="ミニ目標の期限"
-                                  className="max-w-full min-w-0 px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                  disabled={isMiniGoalDeadlineOverriddenByExam}
+                                  className={`max-w-full min-w-0 px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200 ${
+                                    isMiniGoalDeadlineOverriddenByExam
+                                      ? "opacity-50 cursor-not-allowed"
+                                      : ""
+                                  }`}
                                 >
                                   <option value="">
                                     未指定（直近イベントに自動追従）
@@ -1953,6 +1980,7 @@ export function MaterialsView() {
                                   <input
                                     type="date"
                                     value={s.miniGoalTargetDate ?? ""}
+                                    disabled={isMiniGoalDeadlineOverriddenByExam}
                                     onChange={(e) =>
                                       updateMaterialSection(m.id, s.id, {
                                         miniGoalTargetDate:
@@ -1961,8 +1989,17 @@ export function MaterialsView() {
                                       })
                                     }
                                     title="ミニ目標の目標日（任意）"
-                                    className="max-w-full px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200"
+                                    className={`max-w-full px-2 py-1 text-[10px] rounded bg-white dark:bg-[#121622] border border-teal-400/60 text-slate-700 dark:text-slate-200 ${
+                                      isMiniGoalDeadlineOverriddenByExam
+                                        ? "opacity-50 cursor-not-allowed"
+                                        : ""
+                                    }`}
                                   />
+                                )}
+                                {isMiniGoalDeadlineOverriddenByExam && (
+                                  <span className="text-[9px] text-amber-600/90 dark:text-amber-300/90 basis-full sm:basis-auto">
+                                    ※締切は対象イベントを優先
+                                  </span>
                                 )}
                               </>
                             )}

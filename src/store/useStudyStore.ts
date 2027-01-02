@@ -577,19 +577,62 @@ export const useStudyStore = create<StudyStoreState>()(
           ),
         })),
       updateMaterialSection: (materialId, sectionId, patch) =>
-        set((s) => ({
-          materials: s.materials.map((m) =>
+        set((s) => {
+          const isUnlinkingHomework =
+            "linkedHomeworkId" in patch && !patch.linkedHomeworkId;
+          const nextMaterials = s.materials.map((m) =>
             m.id === materialId
               ? {
                   ...m,
-                  sections: m.sections.map((sec) =>
-                    sec.id === sectionId ? { ...sec, ...patch } : sec,
-                  ),
+                  sections: m.sections.map((sec) => {
+                    if (sec.id !== sectionId) return sec;
+                    // 明示的に undefined が渡されたキーを削除し、古い値の残存を防ぐ
+                    const nextSec = { ...sec, ...patch } as Record<
+                      string,
+                      unknown
+                    >;
+                    for (const [key, value] of Object.entries(patch)) {
+                      if (value === undefined) {
+                        delete nextSec[key];
+                      }
+                    }
+                    return nextSec as MaterialSection;
+                  }),
                   updatedAt: Date.now(),
                 }
               : m,
-          ),
-        })),
+          );
+          if (!isUnlinkingHomework) {
+            return { materials: nextMaterials };
+          }
+          // セット解除時、同一単元の未完了タスク（ピン留め済み含む）から古いセット関連フラグをクリアする
+          const nextTasks = s.tasks.map((t) => {
+            if (
+              t.isCompleted ||
+              t.sectionId !== sectionId ||
+              (t.materialId && t.materialId !== materialId)
+            ) {
+              return t;
+            }
+            if (
+              !t.linkedHomeworkId &&
+              !t.isPairedLocked &&
+              t.category !== "paired_input"
+            ) {
+              return t;
+            }
+            return {
+              ...t,
+              linkedHomeworkId: undefined,
+              isPairedLocked: undefined,
+              category: t.category === "paired_input" ? "other" : t.category,
+            };
+          });
+          return {
+            materials: nextMaterials,
+            tasks: nextTasks,
+          };
+        }),
       deleteMaterialSection: (materialId, sectionId) =>
         set((s) => ({
           materials: s.materials.map((m) =>
