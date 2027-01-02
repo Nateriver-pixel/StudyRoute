@@ -660,7 +660,9 @@ export function generateStudyPlanWithEngine(
           title,
           subject: mat.subject,
           category:
-            sec.category ?? inferCategory(nearestEvent, mat.name, rawTitle),
+            sec.category === "paired_input" && !sec.linkedHomeworkId
+              ? inferCategory(nearestEvent, mat.name, rawTitle)
+              : (sec.category ?? inferCategory(nearestEvent, mat.name, rawTitle)),
           deadlineDate,
           rangeText: rangeText || undefined,
           startUnit,
@@ -718,35 +720,6 @@ export function generateStudyPlanWithEngine(
       estimatedMinutesTotal: deducted.estimatedMinutesTotal,
       paceFactor: matPaceFactor,
     });
-  }
-
-  // --- 2.3. 既存データ救済用の自動リンク ---
-  for (const hw of items) {
-    if (hw.category !== "homework") continue;
-    const hwTitle = hw.title;
-    const targetHwId = hw.homeworkId ?? hw.id;
-
-    if (hwTitle.includes("古典文法") || hwTitle.includes("新しい古典文法")) {
-      for (const item of items) {
-        if (item.category === "homework") continue;
-        if (item.linkedHomeworkId) continue;
-        if (item.title.includes("富井")) {
-          item.category = "paired_input";
-          item.linkedHomeworkId = targetHwId;
-        }
-      }
-    }
-
-    if (hwTitle.includes("漢文必携")) {
-      for (const item of items) {
-        if (item.category === "homework") continue;
-        if (item.linkedHomeworkId) continue;
-        if (item.title.includes("早覚え")) {
-          item.category = "paired_input";
-          item.linkedHomeworkId = targetHwId;
-        }
-      }
-    }
   }
 
   // --- 2.5. minimum モード等で参照先 homework が除外された孤立 paired_input を単体扱い(T2)に正規化 ---

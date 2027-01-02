@@ -3495,4 +3495,121 @@ describe("Batch 2: regeneration accuracy, dayConstraints bounds, and clearDayCon
     const linkedTasks = result.tasks.filter((t) => t.sectionId === "sec-linked");
     expect(linkedTasks.every((t) => t.date <= "2027-01-10")).toBe(true);
   });
+
+  it("任意の教材で linkedHomeworkId を解除した後に再生成しても、新規生成タスクに paired_input / linkedHomeworkId / isPairedLocked が付かないこと", () => {
+    const todayKey = "2026-12-20";
+    const capacity: DayCapacity = {
+      profileName: "regular",
+      weekdayMinutes: {
+        mon: 120,
+        tue: 120,
+        wed: 120,
+        thu: 120,
+        fri: 120,
+        sat: 120,
+        sun: 120,
+      },
+      overrides: {},
+      bufferRatio: 0.1,
+      bufferWeekdays: [],
+    };
+    const homeworks: Homework[] = [
+      {
+        id: "hw-math-1",
+        title: "数学問題集",
+        subject: "math",
+        rangeText: "P.1〜10",
+        dueDate: "2026-12-25",
+        estimatedMinutes: 30,
+        isDone: false,
+        priority: "high",
+        createdAt: Date.now(),
+      },
+    ];
+    const linkedMaterials: Material[] = [
+      {
+        id: "mat-math-input",
+        name: "数学基礎インプット",
+        subject: "math",
+        unit: "page",
+        totalAmount: 0,
+        completedAmount: 0,
+        currentLap: 1,
+        minutesPerUnit: 3,
+        priority: "high",
+        eventIds: [],
+        sections: [
+          {
+            id: "sec-math-1",
+            title: "二次関数",
+            startUnit: 1,
+            endUnit: 10,
+            rangeText: "P.1〜10",
+            isExamScope: true,
+            category: "paired_input",
+            linkedHomeworkId: "hw-math-1",
+            linkMode: "pair_ratio",
+            pairRatio: 1,
+            eventIds: [],
+          },
+        ],
+        updatedAt: Date.now(),
+      },
+    ];
+
+    // 1. セット設定時は paired_input / linkedHomeworkId / isPairedLocked が付く
+    const pairedResult = generateStudyPlanWithEngine({
+      materials: linkedMaterials,
+      events: [],
+      homeworks,
+      capacity,
+      planMode: "balanced",
+      todayKey,
+    });
+    const pairedSecTasks = pairedResult.tasks.filter(
+      (t) => t.sectionId === "sec-math-1",
+    );
+    expect(pairedSecTasks.length).toBeGreaterThan(0);
+    expect(pairedSecTasks.some((t) => t.category === "paired_input")).toBe(true);
+    expect(pairedSecTasks.some((t) => t.linkedHomeworkId === "hw-math-1")).toBe(
+      true,
+    );
+
+    // 2. MaterialsView の解除処理と同等に linkedHomeworkId / category / linkMode / pairRatio をクリアして再生成
+    const unlinkedMaterials: Material[] = linkedMaterials.map((m) => ({
+      ...m,
+      sections: m.sections.map((s) => ({
+        ...s,
+        linkedHomeworkId: undefined,
+        category: undefined,
+        linkMode: undefined,
+        pairRatio: undefined,
+      })),
+    }));
+    const unlinkedResult = generateStudyPlanWithEngine({
+      materials: unlinkedMaterials,
+      events: [],
+      homeworks,
+      capacity,
+      planMode: "balanced",
+      todayKey,
+      previousTasks: pairedResult.tasks,
+    });
+    const unlinkedSecTasks = unlinkedResult.tasks.filter(
+      (t) => t.sectionId === "sec-math-1",
+    );
+    expect(unlinkedSecTasks.length).toBeGreaterThan(0);
+    expect(unlinkedSecTasks.every((t) => t.category !== "paired_input")).toBe(
+      true,
+    );
+    expect(unlinkedSecTasks.every((t) => !t.linkedHomeworkId)).toBe(true);
+    expect(unlinkedSecTasks.every((t) => !t.isPairedLocked)).toBe(true);
+
+    // 宿題側の新規生成タスクにもペアロックが付かないこと
+    const unlinkedHwTasks = unlinkedResult.tasks.filter(
+      (t) => t.homeworkId === "hw-math-1",
+    );
+    expect(unlinkedHwTasks.length).toBeGreaterThan(0);
+    expect(unlinkedHwTasks.every((t) => !t.isPairedLocked)).toBe(true);
+  });
 });

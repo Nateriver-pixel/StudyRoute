@@ -343,7 +343,8 @@ export function DayDetailModal({
                 {tasks.map((t) => {
                   const info = formatTaskText(t);
                   const isPaired = Boolean(
-                    t.isPairedLocked || t.category === "paired_input",
+                    t.isPairedLocked ||
+                      (t.category === "paired_input" && t.linkedHomeworkId),
                   );
                   return (
                     <div
